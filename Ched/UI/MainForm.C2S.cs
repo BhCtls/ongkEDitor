@@ -17,7 +17,7 @@ namespace Ched.UI
         /// </summary>
         public string CheckIllegalPos()
         {
-            return 0;
+            return null;
             // 这是音击写谱器，和中二无关
             var errors = new List<string>();
             var notes = NoteView.Notes;
@@ -76,7 +76,8 @@ namespace Ched.UI
 
         /// <summary>
         /// 把变体 HOLD 替换为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线，可撤销）。
-        /// 4key 段落暂不可用、宽度不合法、位置超出游戏区、或挂有 AIR 的 HOLD 会保留原样并给出提示。
+        /// 宽度不合法、位置超出游戏区、或挂有 AIR 的 HOLD 会保留原样并给出提示。
+        /// 4key 段落刻意不替换（不提示）。
         /// </summary>
         private List<string> ReplaceHoldVariants()
         {
@@ -87,6 +88,9 @@ namespace Ched.UI
 
             foreach (var hold in notes.Holds.Where(h => h.Variant != HoldVariant.Normal).ToList())
             {
+                // 替换是为了让段落的线变成 Slide、写谱时能与其他 Slide 合并；4key 不需要合并，保留 PATTERN 本身
+                if (hold.Variant == HoldVariant.Key4) continue;
+
                 string name = HoldVariants.DisplayName(hold.Variant);
                 if (!HoldVariants.IsAvailable(hold.Variant))
                 {

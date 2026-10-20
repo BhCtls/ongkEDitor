@@ -131,6 +131,16 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
+        /// 左右镜像（以游戏区 0〜LanesCount 的中心为轴）。只改变几何位置，种类不变。
+        /// </summary>
+        public void Flip()
+        {
+            position = Constants.LanesCount - position;
+            foreach (var step in steps)
+                step.PositionOffset = -step.PositionOffset;
+        }
+
+        /// <summary>
         /// 按时间顺序返回路径上的所有点（含起点）。
         /// </summary>
         public IEnumerable<LinePoint> GetPoints()

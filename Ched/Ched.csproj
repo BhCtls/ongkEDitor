@@ -489,6 +489,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\hold.png" />
+    <None Include="Resources\chip.png" />
+    <None Include="Resources\long.png" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\slide.png" />

@@ -165,7 +165,7 @@ namespace Ched.UI
             });
 
             commandSource.RegisterCommand(Commands.SelectTap, "TAP", () => NoteView.NewNoteType = NoteType.Tap);
-            commandSource.RegisterCommand(Commands.SelectExTap, "ExTAP", () => NoteView.NewNoteType = NoteType.ExTap);
+            commandSource.RegisterCommand(Commands.SelectExTap, "BELL", () => NoteView.NewNoteType = NoteType.ExTap);
             commandSource.RegisterCommand(Commands.SelectHold, "HOLD", () => NoteView.NewNoteType = NoteType.Hold);
             commandSource.RegisterCommand(Commands.SelectSlide, "SLIDE", () =>
             {

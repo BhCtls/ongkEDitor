@@ -169,6 +169,23 @@ namespace Ched.Core
         }
 
         /// <summary>
+        /// 譜面に含まれるすべてのノートのうち、最後の tick を取得します。
+        /// </summary>
+        public int GetLastTick()
+        {
+            var shortNotes = GetShortNotes().ToList();
+            var longNotes = Holds.Cast<ILongNote>().Concat(Slides).Concat(AirActions).ToList();
+            int lastShortNoteTick = shortNotes.Count == 0 ? 0 : shortNotes.Max(p => p.Tick);
+            int lastLongNoteTick = longNotes.Count == 0 ? 0 : longNotes.Max(p => p.StartTick + p.GetDuration());
+            int lastAirSlideTick = AirSlides.Count == 0 ? 0 : AirSlides.Max(p => p.StartTick + p.GetDuration());
+            int lastCrushTick = Crushes.Count == 0 ? 0 : Crushes.Max(p => p.EndTick);
+            int lastSlaTick = Slas.Count == 0 ? 0 : Slas.Max(p => p.EndTick);
+            int lastLineTick = Lines.Count == 0 ? 0 : Lines.Max(p => p.StartTick + p.GetDuration());
+            int lastBoundTick = Math.Max(LineChips.Count == 0 ? 0 : LineChips.Max(p => p.Tick), LineLongs.Count == 0 ? 0 : LineLongs.Max(p => p.EndTick));
+            return Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastAirSlideTick, lastCrushTick)), lastSlaTick), lastLineTick), lastBoundTick);
+        }
+
+        /// <summary>
         /// Air 系ノートの親として参照できるすべてのノートを取得します。
         /// </summary>
         public IEnumerable<IAirable> GetAirables()

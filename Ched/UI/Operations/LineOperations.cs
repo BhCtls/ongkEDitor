@@ -36,4 +36,36 @@ namespace Ched.UI.Operations
         public void Redo() { collection.Remove(note); }
         public void Undo() { collection.Add(note); }
     }
+
+    /// <summary>Line 的左右镜像（自逆）。</summary>
+    public class FlipLineOperation : IOperation
+    {
+        private readonly Line note;
+
+        public string Description { get { return "翻转 Line"; } }
+
+        public FlipLineOperation(Line note)
+        {
+            this.note = note;
+        }
+
+        public void Redo() { note.Flip(); }
+        public void Undo() { note.Flip(); }
+    }
+
+    /// <summary>FLICK 方向左右互换（自逆）。</summary>
+    public class FlipFlickDirectionOperation : IOperation
+    {
+        private readonly Flick note;
+
+        public string Description { get { return "翻转 FLICK 方向"; } }
+
+        public FlipFlickDirectionOperation(Flick note)
+        {
+            this.note = note;
+        }
+
+        public void Redo() { note.FlipDirection(); }
+        public void Undo() { note.FlipDirection(); }
+    }
 }

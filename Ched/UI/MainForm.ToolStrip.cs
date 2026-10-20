@@ -79,7 +79,8 @@ namespace Ched.UI
             var shortcutItemBuilder = new ToolStripButtonBuilder(ShortcutManager);
 
             var tapButton = shortcutItemBuilder.BuildItem(Commands.SelectTap, "TAP", Resources.TapIcon);
-            var exTapButton = shortcutItemBuilder.BuildItem(Commands.SelectExTap, "ExTAP", Resources.ExTapIcon);
+            // ExTAP は BELL として扱う（幅 1 固定）
+            var exTapButton = shortcutItemBuilder.BuildItem(Commands.SelectExTap, "BELL", CreateBellIcon());
             var holdButton = shortcutItemBuilder.BuildItem(Commands.SelectHold, "HOLD", Resources.HoldIcon);
             var slideButton = shortcutItemBuilder.BuildItem(Commands.SelectSlide, "SLIDE", Resources.SlideIcon);
             var slideStepButton = shortcutItemBuilder.BuildItem(Commands.SelectSlideStep, MainFormStrings.SlideStep, Resources.SlideStepIcon);
@@ -142,11 +143,11 @@ namespace Ched.UI
             }));
 
             // CHIP / LONG（绑定在 Slide / PATTERN / LINE 的线上的音符）
-            var lineChipButton = new ToolStripButton("CHIP", Resources.TapIcon, (s, e) => noteView.NewNoteType = NoteType.LineChip)
+            var lineChipButton = new ToolStripButton("CHIP", Resources.ChipIcon, (s, e) => noteView.NewNoteType = NoteType.LineChip)
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
-            var lineLongButton = new ToolStripButton("LONG", Resources.HoldIcon, (s, e) => noteView.NewNoteType = NoteType.LineLong)
+            var lineLongButton = new ToolStripButton("LONG", Resources.LongIcon, (s, e) => noteView.NewNoteType = NoteType.LineLong)
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
@@ -211,7 +212,46 @@ namespace Ched.UI
                 selectSlideVariant(lastSlideVariant);
             }));
             var airActionButton = shortcutItemBuilder.BuildItem(Commands.SelectAirAction, "AIR-ACTION", Resources.AirActionIcon);
-            var flickButton = shortcutItemBuilder.BuildItem(Commands.SelectFlick, "FLICK", Resources.FlickIcon);
+            // FLICK（幅固定、左右方向）。ドロップダウンで方向を選ぶ
+            var flickLeftIcon = CreateFlickIcon(FlickDirection.Left);
+            var flickRightIcon = CreateFlickIcon(FlickDirection.Right);
+            var flickButton = new CheckableToolStripSplitButton()
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                Text = "FLICK",
+                Image = flickLeftIcon
+            };
+            Action<FlickDirection> selectFlick = direction =>
+            {
+                noteView.NewNoteType = NoteType.Flick;
+                noteView.NewFlickDirection = direction;
+            };
+            flickButton.Click += (s, e) => selectFlick(noteView.NewFlickDirection);
+            flickButton.DropDown.Items.AddRange(new ToolStripItem[]
+            {
+                new ToolStripMenuItem("FLICK ← (左)", flickLeftIcon, (s, e) => selectFlick(FlickDirection.Left)),
+                new ToolStripMenuItem("FLICK → (右)", flickRightIcon, (s, e) => selectFlick(FlickDirection.Right))
+            });
+            ShortcutManager.ShortcutUpdated += (s, e) =>
+            {
+                if (ShortcutManager.ResolveShortcutKey(Commands.SelectFlick, out Keys key))
+                {
+                    flickButton.Text = $"FLICK ({key.ToShortcutChar()})";
+                    return;
+                }
+                flickButton.Text = "FLICK";
+            };
+
+            // 复制/粘贴/镜像必须经由手持过滤，只作用于手上的种类（物件 / 轨道）。默认关闭，关闭时这些操作不执行
+            var handFilterButton = new ToolStripButton("按手上种类复制/粘贴/镜像")
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Text,
+                Text = "手持过滤",
+                ToolTipText = "复制/剪切/粘贴/镜像必须经由手持过滤。\n开启：手上是物件(CHIP/LONG/BELL/FLICK)时只操作物件，手上是轨道(HOLD/SLIDE/LINE)时只操作轨道。\n关闭：这些操作不执行（意图不明确）。",
+                CheckOnClick = true,
+                Checked = noteView.FilterOperationsByHand
+            };
+            handFilterButton.CheckedChanged += (s, e) => noteView.FilterOperationsByHand = handFilterButton.Checked;
             var damageButton = shortcutItemBuilder.BuildItem(Commands.SelectDamage, "DAMAGE", Resources.DamgeIcon);
             var airSlideButton = shortcutItemBuilder.BuildItem(Commands.SelectAirSlide, "AIR-SLIDE", Resources.AirSlideIcon);
             var slaButton = shortcutItemBuilder.BuildItem(Commands.SelectSla, "SLA", Resources.SlaIcon);
@@ -327,6 +367,7 @@ namespace Ched.UI
                 UpdateAirKindImage();
                 airActionButton.Checked = noteView.NewNoteType.HasFlag(NoteType.AirAction);
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
+                flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
                 lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
@@ -383,9 +424,53 @@ namespace Ched.UI
             // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]
             {
-                 lineChipButton, lineLongButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, flickButton, damageButton, lineButton,tapButton,holdButton, slaButton,
-                quantizeComboBox
+                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, lineButton,tapButton,holdButton, slaButton,
+                quantizeComboBox, new ToolStripSeparator(), handFilterButton
             });
+        }
+
+        /// <summary>BELL のアイコン（黄色い丸）。</summary>
+        private static Bitmap CreateBellIcon()
+        {
+            var bmp = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(bmp))
+            using (var brush = new SolidBrush(Color.FromArgb(255, 220, 40)))
+            using (var edge = new Pen(Color.FromArgb(150, 110, 0), 1.5f))
+            using (var shine = new SolidBrush(Color.FromArgb(220, 255, 255, 230)))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.FillEllipse(brush, 2, 2, 12, 12);
+                g.DrawEllipse(edge, 2, 2, 12, 12);
+                g.FillEllipse(shine, 5, 4, 4, 3);
+            }
+            return bmp;
+        }
+
+        /// <summary>FLICK のアイコン（方向を指す矢印）。</summary>
+        private static Bitmap CreateFlickIcon(FlickDirection direction)
+        {
+            var bmp = new Bitmap(16, 16);
+            float d = direction == FlickDirection.Left ? -1 : 1;
+            var arrow = new[]
+            {
+                new PointF(8 + d * 7, 8),
+                new PointF(8 + d * 1, 2),
+                new PointF(8 + d * 1, 5.5f),
+                new PointF(8 - d * 7, 5.5f),
+                new PointF(8 - d * 7, 10.5f),
+                new PointF(8 + d * 1, 10.5f),
+                new PointF(8 + d * 1, 14)
+            };
+            var color = direction == FlickDirection.Left ? Color.FromArgb(255, 90, 200) : Color.FromArgb(80, 190, 255);
+            using (var g = Graphics.FromImage(bmp))
+            using (var brush = new SolidBrush(color))
+            using (var edge = new Pen(Color.FromArgb(80, 80, 80), 1))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.FillPolygon(brush, arrow);
+                g.DrawPolygon(edge, arrow);
+            }
+            return bmp;
         }
     }
 }

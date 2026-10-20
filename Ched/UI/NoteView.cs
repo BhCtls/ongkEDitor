@@ -317,6 +317,75 @@ namespace Ched.UI
             }
         }
 
+        private FlickDirection newFlickDirection = FlickDirection.Left;
+
+        /// <summary>
+        /// 新たに追加するFLICKの方向を設定します。
+        /// </summary>
+        public FlickDirection NewFlickDirection
+        {
+            get { return newFlickDirection; }
+            set
+            {
+                newFlickDirection = value;
+                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>
+        /// 手持过滤：复制/剪切/粘贴/镜像只作用于“手上”的种类（物件 / 轨道）。
+        /// 这些操作必须经由手持过滤，关闭时（默认）它们不执行，见 <see cref="EnsureHandFilter"/>。
+        /// </summary>
+        public bool FilterOperationsByHand { get; set; } = false;
+
+        /// <summary>
+        /// 当前手上（NewNoteType）的种类。
+        /// 物件：CHIP / LONG / BELL(ExTAP) / FLICK；轨道：HOLD(含段落) / SLIDE / LINE。
+        /// </summary>
+        public HandKind CurrentHand
+        {
+            get
+            {
+                if (!FilterOperationsByHand) return HandKind.None;
+                switch (NewNoteType)
+                {
+                    case NoteType.LineChip:
+                    case NoteType.LineLong:
+                    case NoteType.ExTap:
+                    case NoteType.Flick:
+                        return HandKind.Object;
+                    case NoteType.Hold:
+                    case NoteType.Slide:
+                    case NoteType.SlideCurve:
+                    case NoteType.Line:
+                        return HandKind.Track;
+                    default:
+                        return HandKind.None;
+                }
+            }
+        }
+
+        /// <summary>BELL(ExTAP) の固定幅。</summary>
+        public const int BellWidth = 1;
+
+        /// <summary>
+        /// FLICK の固定幅（暂定 8 lane = 24k 的三分之一，待对照 OngekiFumenEditor 修正）。
+        /// </summary>
+        public const int FlickWidth = 8;
+
+        /// <summary>BELL / FLICK は幅固定。固定幅を返し、それ以外は 0。</summary>
+        private static int GetFixedWidth(TappableBase note)
+        {
+            if (note is ExTap) return BellWidth;
+            if (note is Flick) return FlickWidth;
+            return 0;
+        }
+
+        private static bool IsFixedWidthNote(TappableBase note)
+        {
+            return GetFixedWidth(note) > 0;
+        }
+
         private LineKind newLineKind = LineKind.Red;
         private Color newLineColor = Color.White;
 
@@ -681,11 +750,22 @@ namespace Ched.UI
 
                     var shortNotes = Enumerable.Empty<TappableBase>()
                         .Concat(Notes.Damages.Reverse())
-                        .Concat(Notes.ExTaps.Reverse())
                         .Concat(Notes.Taps.Reverse())
+                        .Where(q => visibleTick(q.Tick))
+                        .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
+
+                    // BELL / FLICK は幅固定なので端をつかんでも移動のみ
+                    var fixedWidthNotes = Enumerable.Empty<TappableBase>()
+                        .Concat(Notes.ExTaps.Reverse())
                         .Concat(Notes.Flicks.Reverse())
                         .Where(q => visibleTick(q.Tick))
                         .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
+                    foreach (RectangleF rect in fixedWidthNotes)
+                    {
+                        if (!rect.Contains(pos)) continue;
+                        Cursor = Cursors.SizeAll;
+                        return;
+                    }
 
                     var slides = Notes.Slides.Reverse()
                         .SelectMany(q => q.StepNotes.OrderByDescending(r => r.TickOffset).Concat(new LongNoteTapBase[] { q.StartNote }))
@@ -922,8 +1002,9 @@ namespace Ched.UI
                     IObservable<MouseEventArgs> shortNoteHandler(TappableBase note)
                     {
                         RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                        bool resizable = !IsFixedWidthNote(note);
                         // ノートの左側
-                        if (rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
+                        if (resizable && rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                         {
                             var beforePos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
                             return tappableNoteLeftThumbHandler(note)
@@ -936,7 +1017,7 @@ namespace Ched.UI
                         }
 
                         // ノートの右側
-                        if (rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
+                        if (resizable && rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                         {
                             var beforePos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
                             return tappableNoteRightThumbHandler(note)
@@ -2337,7 +2418,7 @@ namespace Ched.UI
                                 break;
 
                             case NoteType.Flick:
-                                var flick = new Flick();
+                                var flick = new Flick() { Direction = NewFlickDirection };
                                 Notes.Add(flick);
                                 newNote = flick;
                                 op = new InsertFlickOperation(Notes, flick);
@@ -2350,9 +2431,19 @@ namespace Ched.UI
                                 op = new InsertDamageOperation(Notes, damage);
                                 break;
                         }
-                        newNote.Width = LastWidth;
                         newNote.Tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), 0);
-                        newNote.LaneIndex = GetNewNoteLaneIndex(scorePos.X, newNote.Width);
+                        int fixedWidth = GetFixedWidth(newNote);
+                        if (fixedWidth > 0)
+                        {
+                            // BELL / FLICK：幅固定、クリック位置を中心に置く
+                            int lane = (int)Math.Floor(scorePos.X / (UnitLaneWidth + BorderThickness) - (fixedWidth - 1) / 2f);
+                            newNote.SetPosition(Math.Min(Constants.LaneMaxExclusive - fixedWidth, Math.Max(Constants.LaneMin, lane)), fixedWidth);
+                        }
+                        else
+                        {
+                            newNote.Width = LastWidth;
+                            newNote.LaneIndex = GetNewNoteLaneIndex(scorePos.X, newNote.Width);
+                        }
                         Invalidate();
                         return moveTappableNoteHandler(newNote)
                             .Finally(() => OperationManager.Push(op));
@@ -3149,6 +3240,60 @@ namespace Ched.UI
             };
         }
 
+        /// <summary>
+        /// BELL(ExTAP)：レーン中央の黄色い丸。
+        /// </summary>
+        private void DrawBellNote(Graphics g, RectangleF rect)
+        {
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float d = ShortNoteHeight * 1.5f;
+            var center = new PointF(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+            var circle = new RectangleF(center.X - d / 2, center.Y - d / 2, d, d);
+            using (var brush = new SolidBrush(Color.FromArgb(255, 220, 40)))
+            using (var edge = new Pen(Color.FromArgb(150, 110, 0), 1.5f))
+            using (var shine = new SolidBrush(Color.FromArgb(200, 255, 255, 230)))
+            {
+                g.FillEllipse(brush, circle);
+                g.DrawEllipse(edge, circle);
+                g.FillEllipse(shine, circle.Left + d * 0.22f, circle.Top + d * 0.18f, d * 0.3f, d * 0.24f);
+            }
+            g.SmoothingMode = prevMode;
+        }
+
+        /// <summary>
+        /// FLICK：レーン中央を中心に、方向を指す矢印（幅 2 レーン分）。
+        /// </summary>
+        private void DrawFlickNote(Graphics g, RectangleF rect, FlickDirection direction)
+        {
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = rect.Left + rect.Width / 2;
+            float cy = rect.Top + rect.Height / 2;
+            float halfW = Math.Max(rect.Width, (UnitLaneWidth + BorderThickness) * 2) / 2;
+            float halfH = ShortNoteHeight * 0.8f;
+            float dir = direction == FlickDirection.Left ? -1 : 1;
+            // 矢じり（先端）と後ろの軸
+            var arrow = new[]
+            {
+                new PointF(cx + dir * halfW, cy),
+                new PointF(cx + dir * halfW * 0.1f, cy - halfH),
+                new PointF(cx + dir * halfW * 0.1f, cy - halfH * 0.45f),
+                new PointF(cx - dir * halfW, cy - halfH * 0.45f),
+                new PointF(cx - dir * halfW, cy + halfH * 0.45f),
+                new PointF(cx + dir * halfW * 0.1f, cy + halfH * 0.45f),
+                new PointF(cx + dir * halfW * 0.1f, cy + halfH)
+            };
+            var color = direction == FlickDirection.Left ? Color.FromArgb(255, 90, 200) : Color.FromArgb(80, 190, 255);
+            using (var brush = new SolidBrush(Color.FromArgb(230, color)))
+            using (var edge = new Pen(Color.White, 1.5f) { LineJoin = LineJoin.Round })
+            {
+                g.FillPolygon(brush, arrow);
+                g.DrawPolygon(edge, arrow);
+            }
+            g.SmoothingMode = prevMode;
+        }
+
         private void FillLineBoundShape(Graphics g, PointF[] shape, Color color)
         {
             using (var brush = new SolidBrush(color))
@@ -3231,6 +3376,25 @@ namespace Ched.UI
             }
 
             g.SmoothingMode = prevMode;
+        }
+
+        /// <summary>
+        /// 4key PATTERN の彩色線（红 1u / 绿 2u・4u / 蓝 5u）。4key は内部 Slide を持たないので線を直接描く。
+        /// </summary>
+        private void DrawKey4PatternLines(DrawingContext dc, IEnumerable<Hold> patternHolds)
+        {
+            float lineWidth = ShortNoteHeight * 0.4f;
+            foreach (var hold in patternHolds.Where(p => p.Variant == HoldVariant.Key4))
+            {
+                float y1 = GetYPositionFromTick(hold.StartTick);
+                float y2 = GetYPositionFromTick(hold.StartTick + hold.Duration);
+                foreach (var line in HoldVariants.GetKey4Lines(hold))
+                {
+                    float x = (UnitLaneWidth + BorderThickness) * line.Value;
+                    using (var pen = new Pen(GetLineKindColor(line.Key, Color.White), lineWidth))
+                        dc.Graphics.DrawLine(pen, x, y1, x, y2);
+                }
+            }
         }
 
         /// <summary>
@@ -3368,6 +3532,7 @@ namespace Ched.UI
 
         /// <summary>
         /// PATTERN(段落变体 HOLD)の Ongeki Check 後の姿を返します。Check が置換できない HOLD(不可用/宽度或位置不合法/挂有 AIR)は false。
+        /// 4key は Check で置換しないが、その上に音符を書けるようプレビュー(場地)は表示する。
         /// </summary>
         private bool TryGetPatternPreview(Hold hold, out HoldVariants.CompileResult result)
         {
@@ -3429,6 +3594,16 @@ namespace Ched.UI
                 {
                     float x = i * (UnitLaneWidth + BorderThickness);
                     pe.Graphics.DrawLine(i % 2 == 0 ? lightPen : darkPen, x, GetYPositionFromTick(HeadTick), x, GetYPositionFromTick(tailTick));
+                }
+            }
+
+            // 三分割線：24k の 8 / 16 レーン境界に橙色の線
+            using (var thirdPen = new Pen(Color.FromArgb(220, 255, 140, 0), Math.Max(2f, BorderThickness * 2)))
+            {
+                for (int i = 1; i < 3; i++)
+                {
+                    float x = Constants.LanesCount * i / 3 * (UnitLaneWidth + BorderThickness);
+                    pe.Graphics.DrawLine(thirdPen, x, GetYPositionFromTick(HeadTick), x, GetYPositionFromTick(tailTick));
                 }
             }
 
@@ -3516,6 +3691,7 @@ namespace Ched.UI
 
             // SLIDE (場地Slideは最下層で描画済み)
             DrawSlideBackgrounds(dc, slides, tailTick, false);
+            DrawKey4PatternLines(dc, patternHolds);
             DrawLineNotes(dc, tailTick);
             DrawLineBoundNotes(dc, tailTick);
 
@@ -3581,10 +3757,10 @@ namespace Ched.UI
                 dc.DrawSlideBegin(GetRectFromNotePosition(slide.StartTick, slide.StartNote.LaneIndex, slide.StartWidth));
             }
 
-            // TAP, ExTAP, FLICK, DAMAGE
+            // TAP, BELL(ExTAP), FLICK, DAMAGE
             foreach (var note in Notes.Flicks.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
-                dc.DrawFlick(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                DrawFlickNote(pe.Graphics, GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width), note.Direction);
             }
 
             foreach (var note in Notes.Taps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -3594,7 +3770,7 @@ namespace Ched.UI
 
             foreach (var note in Notes.ExTaps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
-                dc.DrawExTap(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                DrawBellNote(pe.Graphics, GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
             }
 
             foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -4114,13 +4290,23 @@ namespace Ched.UI
 
         public void CutSelectedNotes()
         {
+            if (!EnsureHandFilter("剪切")) return;
+            var hand = CurrentHand;
             CopySelectedNotes();
-            RemoveSelectedNotes();
+            RemoveNotes(GetSelectedNotesForHand(hand));
         }
 
         public void CopySelectedNotes()
         {
-            var notes = GetSelectedNotes();
+            if (!EnsureHandFilter("复制")) return;
+            var hand = CurrentHand;
+            if (hand == HandKind.Object)
+            {
+                CopySelectedObjects();
+                return;
+            }
+
+            var notes = GetSelectedNotesForHand(hand);
             // 宿主不在复制范围内的绑定音符无法单独粘贴
             var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds));
             notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
@@ -4131,7 +4317,8 @@ namespace Ched.UI
 
         public void PasteNotes()
         {
-            var op = PasteNotes(p => { });
+            if (!EnsureHandFilter("粘贴")) return;
+            var op = PasteForHand(false);
             if (op == null) return;
             OperationManager.Push(op);
             Invalidate();
@@ -4139,11 +4326,322 @@ namespace Ched.UI
 
         public void PasteFlippedNotes()
         {
-            var op = PasteNotes(p => FlipNotes(p.SelectedNotes));
+            if (!EnsureHandFilter("镜像粘贴")) return;
+            var op = PasteForHand(true);
             if (op == null) return;
             OperationManager.Push(op);
             Invalidate();
         }
+
+        #region 按手上种类的复制/粘贴/镜像
+
+        /// <summary>
+        /// 复制/剪切/粘贴/镜像必须经由手持过滤：开关打开且手上是物件或轨道，否则意图不明确，拒绝执行并提示。
+        /// </summary>
+        private bool EnsureHandFilter(string action)
+        {
+            if (CurrentHand != HandKind.None) return true;
+            string reason = FilterOperationsByHand
+                ? "当前手上的工具既不是物件也不是轨道。"
+                : "手持过滤未开启。";
+            MessageBox.Show(this,
+                reason + "\n\n" + action + "需要经由手持过滤：请开启工具栏的“手持过滤”，并选择物件工具（CHIP / LONG / BELL / FLICK）或轨道工具（HOLD / SLIDE / LINE）。",
+                action, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+
+        /// <summary>
+        /// 选中范围内、与手上种类对应的音符。
+        /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(含段落) / SLIDE / LINE；None：原版（不含 LINE）。
+        /// </summary>
+        private Core.NoteCollection GetSelectedNotesForHand(HandKind hand)
+        {
+            var selected = GetSelectedNotes();
+            if (hand == HandKind.None) return selected;
+
+            var res = new Core.NoteCollection();
+            if (hand == HandKind.Object)
+            {
+                res.ExTaps.AddRange(selected.ExTaps);
+                res.Flicks.AddRange(selected.Flicks);
+                res.LineChips.AddRange(selected.LineChips);
+                res.LineLongs.AddRange(selected.LineLongs);
+            }
+            else
+            {
+                res.Holds.AddRange(selected.Holds);
+                res.Slides.AddRange(selected.Slides);
+                res.Lines.AddRange(GetSelectedLines());
+            }
+            return res;
+        }
+
+        /// <summary>所有点都在选中范围内的 Line。</summary>
+        private IEnumerable<Line> GetSelectedLines()
+        {
+            int minTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? SelectedRange.Duration : 0);
+            int maxTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? 0 : SelectedRange.Duration);
+            int startLaneIndex = SelectedRange.StartLaneIndex;
+            int endLaneIndex = SelectedRange.StartLaneIndex + SelectedRange.SelectedLanesCount;
+            return Notes.Lines.Where(p => p.GetPoints().All(q => q.Tick >= minTick && q.Tick <= maxTick && q.Position >= startLaneIndex && q.Position <= endLaneIndex)).ToList();
+        }
+
+        /// <summary>只留下轨道（HOLD / SLIDE / LINE）。</summary>
+        private static void KeepTracksOnly(Core.NoteCollection notes)
+        {
+            notes.Taps.Clear();
+            notes.ExTaps.Clear();
+            notes.Flicks.Clear();
+            notes.Damages.Clear();
+            notes.Airs.Clear();
+            notes.AirActions.Clear();
+            notes.AirSlides.Clear();
+            notes.Crushes.Clear();
+            notes.Slas.Clear();
+            notes.LineChips.Clear();
+            notes.LineLongs.Clear();
+        }
+
+        /// <summary>
+        /// 只留下不依赖轨道的物件（BELL / FLICK）。
+        /// 经过剪贴板序列化的 CHIP / LONG 的宿主是副本而不是谱面上的轨道，无法保证“同一条轨道还在”，因此丢弃。
+        /// </summary>
+        private static void KeepFreeObjectsOnly(Core.NoteCollection notes)
+        {
+            notes.Taps.Clear();
+            notes.Damages.Clear();
+            notes.Holds.Clear();
+            notes.Slides.Clear();
+            notes.Lines.Clear();
+            notes.Airs.Clear();
+            notes.AirActions.Clear();
+            notes.AirSlides.Clear();
+            notes.Crushes.Clear();
+            notes.Slas.Clear();
+            notes.LineChips.Clear();
+            notes.LineLongs.Clear();
+        }
+
+        private IOperation PasteForHand(bool flip)
+        {
+            switch (CurrentHand)
+            {
+                case HandKind.Object:
+                    return PasteObjects(flip);
+
+                case HandKind.Track:
+                    return PasteNotes(p =>
+                    {
+                        KeepTracksOnly(p.SelectedNotes);
+                        if (flip) FlipNotes(p.SelectedNotes);
+                    });
+
+                default:
+                    // 未经手持过滤的粘贴意图不明确（EnsureHandFilter で弾かれる）
+                    return null;
+            }
+        }
+
+        private const string ObjectClipboardFormat = "onEDitor.ObjectClipboard";
+
+        /// <summary>
+        /// 物件的剪贴板（进程内）。CHIP / LONG 保留对宿主轨道本身的引用，粘贴时要求同一条轨道仍在谱面上。
+        /// 系统剪贴板里只放一个令牌，用来判断这份数据是否仍是最近一次复制的内容。
+        /// </summary>
+        private sealed class ObjectClipboardData
+        {
+            public string Token { get; } = Guid.NewGuid().ToString();
+            public int StartTick { get; set; }
+            public List<BoundObjectEntry> Bound { get; } = new List<BoundObjectEntry>();
+            public List<TappableBase> Free { get; } = new List<TappableBase>();
+        }
+
+        private sealed class BoundObjectEntry
+        {
+            public ILineHost Host;
+            public LineKind Color;
+            public int Ordinal;
+            public int StartTick;
+            public int EndTick;
+            public bool IsLong;
+        }
+
+        private ObjectClipboardData objectClipboard;
+
+        private static TappableBase CloneFreeObject(TappableBase note)
+        {
+            TappableBase clone;
+            if (note is Flick flick) clone = new Flick() { Direction = flick.Direction };
+            else clone = new ExTap() { ExTapType = ((ExTap)note).ExTapType };
+            clone.Tick = note.Tick;
+            clone.SetPosition(note.LaneIndex, note.Width);
+            return clone;
+        }
+
+        private void CopySelectedObjects()
+        {
+            var notes = GetSelectedNotesForHand(HandKind.Object);
+            var data = new ObjectClipboardData() { StartTick = SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0) };
+            foreach (var chip in notes.LineChips)
+                data.Bound.Add(new BoundObjectEntry() { Host = chip.Host, Color = chip.Color, Ordinal = chip.Ordinal, StartTick = chip.Tick, EndTick = chip.Tick });
+            foreach (var lineLong in notes.LineLongs)
+                data.Bound.Add(new BoundObjectEntry() { Host = lineLong.Host, Color = lineLong.Color, Ordinal = lineLong.Ordinal, StartTick = lineLong.StartTick, EndTick = lineLong.EndTick, IsLong = true });
+            foreach (var note in notes.ExTaps.Cast<TappableBase>().Concat(notes.Flicks))
+                data.Free.Add(CloneFreeObject(note));
+
+            objectClipboard = data;
+            var dataObject = new DataObject();
+            dataObject.SetData(ObjectClipboardFormat, data.Token);
+            Clipboard.SetDataObject(dataObject, true);
+        }
+
+        /// <summary>
+        /// 粘贴物件。CHIP / LONG 粘到原来的轨道上（时间平移），轨道已被删除或不覆盖目标时间的跳过。
+        /// flip 时红↔蓝、左墙↔右墙换线，BELL / FLICK 左右镜像。
+        /// </summary>
+        private IOperation PasteObjects(bool flip)
+        {
+            var obj = Clipboard.GetDataObject();
+            if (obj == null) return null;
+
+            // 系统剪贴板里是普通的复制数据：只取 BELL / FLICK
+            if (!obj.GetDataPresent(ObjectClipboardFormat))
+            {
+                if (!obj.GetDataPresent(typeof(SelectionData))) return null;
+                return PasteNotes(p =>
+                {
+                    KeepFreeObjectsOnly(p.SelectedNotes);
+                    if (flip) FlipNotes(p.SelectedNotes);
+                });
+            }
+
+            var data = objectClipboard;
+            if (data == null || data.Token != obj.GetData(ObjectClipboardFormat) as string) return null;
+
+            int offset = CurrentTick - data.StartTick;
+            var liveHosts = new HashSet<ILineHost>(Notes.Slides.Cast<ILineHost>().Concat(Notes.Holds).Concat(Notes.Lines));
+            var ops = new List<IOperation>();
+            int skipped = 0;
+
+            foreach (var entry in data.Bound)
+            {
+                int startTick = entry.StartTick + offset;
+                int endTick = entry.EndTick + offset;
+                var color = entry.Color;
+                int ordinal = entry.Ordinal;
+                if (startTick < 0 || !liveHosts.Contains(entry.Host))
+                {
+                    skipped++;
+                    continue;
+                }
+                if (flip) MirrorLineRef(entry.Host, startTick, ref color, ref ordinal);
+                if (!entry.Host.TryGetLinePosition(color, ordinal, startTick, out _) || !entry.Host.TryGetLinePosition(color, ordinal, endTick, out _))
+                {
+                    skipped++;
+                    continue;
+                }
+                if (entry.IsLong) ops.Add(new InsertLineLongOperation(Notes, new LineLong(entry.Host, color, ordinal, startTick, endTick)));
+                else ops.Add(new InsertLineChipOperation(Notes, new LineChip(entry.Host, color, ordinal, startTick)));
+            }
+
+            foreach (var free in data.Free)
+            {
+                int tick = free.Tick + offset;
+                if (tick < 0)
+                {
+                    skipped++;
+                    continue;
+                }
+                var note = CloneFreeObject(free);
+                note.Tick = tick;
+                if (flip)
+                {
+                    note.LaneIndex = Constants.LanesCount - note.LaneIndex - note.Width;
+                    (note as Flick)?.FlipDirection();
+                }
+                if (note is Flick flick) ops.Add(new InsertFlickOperation(Notes, flick));
+                else ops.Add(new InsertExTapOperation(Notes, (ExTap)note));
+            }
+
+            if (skipped > 0)
+            {
+                MessageBox.Show(this, string.Format("有 {0} 个物件没有粘贴：所在轨道已不存在，或轨道不覆盖粘贴后的时间。", skipped),
+                    "粘贴物件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+
+            if (ops.Count == 0) return null;
+            var composite = new CompositeOperation("粘贴物件", ops);
+            composite.Redo();
+            return composite;
+        }
+
+        /// <summary>
+        /// 物件镜像：轨道不动，CHIP / LONG 红↔蓝、左墙↔右墙换线（同色多条时序号反转，即几何镜像），
+        /// BELL / FLICK 左右镜像。换线后不在线上的物件保持不变。
+        /// </summary>
+        private IOperation MirrorObjects(Core.NoteCollection notes)
+        {
+            var ops = new List<IOperation>();
+
+            foreach (var note in notes.LineChips.Cast<LineBoundNote>().Concat(notes.LineLongs))
+            {
+                if (note.Host == null) continue;
+                int startTick = GetBoundStartTick(note);
+                int endTick = note is LineLong lineLong ? lineLong.EndTick : startTick;
+                var color = note.Color;
+                int ordinal = note.Ordinal;
+                MirrorLineRef(note.Host, startTick, ref color, ref ordinal);
+                if (color == note.Color && ordinal == note.Ordinal) continue;
+                if (!note.Host.TryGetLinePosition(color, ordinal, startTick, out _) || !note.Host.TryGetLinePosition(color, ordinal, endTick, out _)) continue;
+
+                var before = note.CaptureState();
+                note.Bind(note.Host, color, ordinal);
+                ops.Add(new ChangeLineBoundNoteOperation(note, before, note.CaptureState(), "镜像物件"));
+            }
+
+            foreach (var note in notes.ExTaps.Cast<TappableBase>().Concat(notes.Flicks))
+            {
+                var before = new MoveShortNoteOperation.NotePosition(note.Tick, note.LaneIndex);
+                note.LaneIndex = Constants.LanesCount - note.LaneIndex - note.Width;
+                ops.Add(new MoveShortNoteOperation(note, before, new MoveShortNoteOperation.NotePosition(note.Tick, note.LaneIndex)));
+                if (note is Flick flick)
+                {
+                    flick.FlipDirection();
+                    ops.Add(new FlipFlickDirectionOperation(flick));
+                }
+            }
+
+            return ops.Count == 0 ? null : new CompositeOperation("镜像物件", ops);
+        }
+
+        /// <summary>
+        /// 同一宿主内的镜像线：红↔蓝、左墙↔右墙、绿不变。
+        /// 同色线条数一致时序号反转（5key/6key 段落里最左的红 ↔ 最右的蓝）；宿主没有目标色的线（如单独的 Line）时保持原样。
+        /// </summary>
+        private static void MirrorLineRef(ILineHost host, int tick, ref LineKind color, ref int ordinal)
+        {
+            LineKind target;
+            switch (color)
+            {
+                case LineKind.Red: target = LineKind.Blue; break;
+                case LineKind.Blue: target = LineKind.Red; break;
+                case LineKind.LeftSide: target = LineKind.RightSide; break;
+                case LineKind.RightSide: target = LineKind.LeftSide; break;
+                default: target = color; break;
+            }
+
+            var sourceColor = color;
+            var lines = LineHostHelper.GetLinesAt(host, tick).Select(p => p.Key).ToList();
+            int sourceCount = lines.Count(p => p.Color == sourceColor);
+            int targetCount = lines.Count(p => p.Color == target);
+            if (targetCount == 0) return;
+
+            if (sourceCount == targetCount) ordinal = targetCount - 1 - ordinal;
+            else ordinal = Math.Min(ordinal, targetCount - 1);
+            color = target;
+        }
+
+        #endregion
 
         /// <summary>
         /// クリップボードにコピーされたノーツをペーストしてその操作を表す<see cref="IOperation"/>を返します。
@@ -4177,6 +4675,12 @@ namespace Ched.UI
             foreach (var slide in data.SelectedNotes.Slides)
             {
                 slide.StartTick = slide.StartTick - originTick + CurrentTick;
+            }
+
+            // Line は「手上が轨道」の时のみ复制される
+            foreach (var line in data.SelectedNotes.Lines)
+            {
+                line.StartTick = Math.Max(0, line.StartTick - originTick + CurrentTick);
             }
 
             foreach (var airSlide in data.SelectedNotes.AirSlides)
@@ -4231,8 +4735,12 @@ namespace Ched.UI
                 .Concat(data.SelectedNotes.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
                 // 绑定音符的 tick 相对宿主保存，宿主平移后自动跟随
                 .Concat(data.SelectedNotes.LineChips.Select(p => new InsertLineChipOperation(Notes, p)))
-                .Concat(data.SelectedNotes.LineLongs.Select(p => new InsertLineLongOperation(Notes, p)));
-            var composite = new CompositeOperation("从剪贴板粘贴", op.ToList());
+                .Concat(data.SelectedNotes.LineLongs.Select(p => new InsertLineLongOperation(Notes, p)))
+                .Concat(data.SelectedNotes.Lines.Select(p => new InsertLineOperation(Notes, p)))
+                .ToList();
+            // action で種類を絞った結果、何も残らなかった
+            if (op.Count == 0) return null;
+            var composite = new CompositeOperation("从剪贴板粘贴", op);
             composite.Redo(); // 追加書くの面倒になったので許せ
             return composite;
         }
@@ -4425,8 +4933,11 @@ namespace Ched.UI
 
         public void RemoveSelectedNotes()
         {
-            var selected = GetSelectedNotes();
+            RemoveNotes(GetSelectedNotes());
+        }
 
+        private void RemoveNotes(Core.NoteCollection selected)
+        {
             var airs = selected.Airs.ToList().Select(p =>
             {
                 Notes.Remove(p);
@@ -4499,9 +5010,16 @@ namespace Ched.UI
                 return new RemoveLineLongOperation(Notes, p);
             });
 
+            // Line は「手上が轨道」の剪切でのみ含まれる
+            var lines = selected.Lines.Select(p =>
+            {
+                Notes.Remove(p);
+                return new RemoveLineOperation(Notes, p);
+            });
+
             var opList = lineChips.Cast<IOperation>().Concat(lineLongs)
                 .Concat(taps).Concat(extaps).Concat(flicks).Concat(damages)
-                .Concat(holds).Concat(slides).Concat(airSlides).Concat(crushes).Concat(slas)
+                .Concat(holds).Concat(slides).Concat(lines).Concat(airSlides).Concat(crushes).Concat(slas)
                 .Concat(airs).Concat(airActions)
                 .ToList();
 
@@ -4538,7 +5056,11 @@ namespace Ched.UI
 
         public void FlipSelectedNotes()
         {
-            var op = FlipNotes(GetSelectedNotes());
+            if (!EnsureHandFilter("镜像")) return;
+            var hand = CurrentHand;
+            var selected = GetSelectedNotesForHand(hand);
+            // 物件：红↔蓝换线（轨道不动）；轨道/原版：几何镜像
+            var op = hand == HandKind.Object ? MirrorObjects(selected) : FlipNotes(selected);
             if (op == null) return;
             OperationManager.Push(op);
             Invalidate();
@@ -4602,12 +5124,27 @@ namespace Ched.UI
                 return new FlipAirHorizontalDirectionOperation(p);
             });
 
+            // FLICK は位置だけでなく方向も左右反転
+            var opFlicks = notes.Flicks.Select(p =>
+            {
+                p.FlipDirection();
+                return new FlipFlickDirectionOperation(p);
+            });
+
+            var opLines = notes.Lines.Select(p =>
+            {
+                p.Flip();
+                return new FlipLineOperation(p);
+            });
+
             var opList = opShortNotes.Cast<IOperation>()
                 .Concat(opHolds)
                 .Concat(opSlides)
                 .Concat(opAirSlides)
                 .Concat(opCrushes)
                 .Concat(opAirs)
+                .Concat(opFlicks)
+                .Concat(opLines)
                 .ToList();
             return opList.Count == 0 ? null : new CompositeOperation("翻转音符", opList);
         }
@@ -4926,16 +5463,7 @@ namespace Ched.UI
 
             public int GetLastTick()
             {
-                var shortNotes = Taps.Cast<TappableBase>().Concat(ExTaps).Concat(Flicks).Concat(Damages).ToList();
-                var longNotes = Holds.Cast<ILongNote>().Concat(Slides).Concat(AirActions).ToList();
-                int lastShortNoteTick = shortNotes.Count == 0 ? 0 : shortNotes.Max(p => p.Tick);
-                int lastLongNoteTick = longNotes.Count == 0 ? 0 : longNotes.Max(p => p.StartTick + p.GetDuration());
-                int lastAirSlideTick = AirSlides.Count == 0 ? 0 : AirSlides.Max(p => p.StartTick + p.GetDuration());
-                int lastCrushTick = Crushes.Count == 0 ? 0 : Crushes.Max(p => p.EndTick);
-                int lastSlaTick = Slas.Count == 0 ? 0 : Slas.Max(p => p.EndTick);
-                int lastLineTick = Lines.Count == 0 ? 0 : Lines.Max(p => p.StartTick + p.GetDuration());
-                int lastBoundTick = Math.Max(LineChips.Count == 0 ? 0 : LineChips.Max(p => p.Tick), LineLongs.Count == 0 ? 0 : LineLongs.Max(p => p.EndTick));
-                return Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastAirSlideTick, lastCrushTick)), lastSlaTick), lastLineTick), lastBoundTick);
+                return source.GetLastTick();
             }
 
 
@@ -4982,6 +5510,17 @@ namespace Ched.UI
         Select,
         Edit,
         Erase
+    }
+
+    /// <summary>手上（NewNoteType）的种类，决定复制/粘贴/镜像的作用对象。</summary>
+    public enum HandKind
+    {
+        /// <summary>手持过滤关闭，或手上既不是物件也不是轨道：复制/粘贴/镜像不执行。</summary>
+        None,
+        /// <summary>物件：CHIP / LONG / BELL / FLICK。</summary>
+        Object,
+        /// <summary>轨道：HOLD(含段落) / SLIDE / LINE。</summary>
+        Track
     }
 
     [Flags]
@@ -5048,7 +5587,7 @@ namespace Ched.UI
             get
             {
                 CheckRestored();
-                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Airs.Count == 0 && SelectedNotes.AirActions.Count == 0 && SelectedNotes.AirSlides.Count == 0 && SelectedNotes.Crushes.Count == 0;
+                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Airs.Count == 0 && SelectedNotes.AirActions.Count == 0 && SelectedNotes.AirSlides.Count == 0 && SelectedNotes.Crushes.Count == 0 && SelectedNotes.Lines.Count == 0;
             }
         }
 

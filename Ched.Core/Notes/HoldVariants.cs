@@ -22,7 +22,7 @@ namespace Ched.Core.Notes
     /// W 必须是 WidthUnit 的倍数且不超过 LanesCount，单位格宽 u = W / WidthUnit。
     /// 墙在 0 与 WidthUnit·u，彩色线位于 lane 边界 k·u：
     ///   3key (4n): 墙 红 绿 蓝 墙
-    ///   4key (6n): 墙 红 绿 空 绿 蓝 墙（暂不可用）
+    ///   4key (6n): 墙 红 绿 空 绿 蓝 墙（不生成内部 Slide，彩色线由 PATTERN 直接提供，检查时不替换）
     ///   5key (6n): 墙 红 绿 紫 绿 蓝 墙（紫 = 左 Slide 的蓝 + 右 Slide 的红，两条 Slide 共用该边界，无需单独合成）
     ///   6key (8n): 墙 红 绿 蓝 空 红 绿 蓝 墙
     /// 例如 6key 的 8/16/24 宽对应 u = 1/2/3。
@@ -45,10 +45,23 @@ namespace Ched.Core.Notes
             return variant == HoldVariant.Normal ? 0 : (int)variant;
         }
 
-        /// <summary>目前是否可用。4key 段落暂不可用。</summary>
+        /// <summary>
+        /// 目前所有段落都可用。
+        /// </summary>
         public static bool IsAvailable(HoldVariant variant)
         {
-            return variant != HoldVariant.Key4;
+            // 用 switch 而不是直接返回 true，避免调用点的“不可用”分支变成编译期不可达代码
+            switch (variant)
+            {
+                case HoldVariant.Normal:
+                case HoldVariant.Key3:
+                case HoldVariant.Key4:
+                case HoldVariant.Key5:
+                case HoldVariant.Key6:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         public static string DisplayName(HoldVariant variant)
@@ -78,7 +91,8 @@ namespace Ched.Core.Notes
         /// <summary>
         /// 返回每条内部 Slide 覆盖的彩色线序号（闭区间，从 1 数起，对应位置 1u…Ku）。
         /// 3key: 1-3；5key: 1-3 与 3-5（第 3 条线同时是前一条的蓝终点与后一条的红起点）；
-        /// 6key: 1-3 与 5-7（第 4 格为空）。4key（红 绿 空 绿 蓝）无法按三条线切分，因此不可用。
+        /// 6key: 1-3 与 5-7（第 4 格为空）。
+        /// 4key（红 绿 空 绿 蓝）切不出等距的三线组：不生成内部 Slide，线见 TryGetKey4LineAt。
         /// </summary>
         private static int[,] GetSlideRanges(HoldVariant variant)
         {
@@ -107,6 +121,14 @@ namespace Ched.Core.Notes
             if (kind == LineKind.RightSide) { position = hold.LaneIndex + hold.Width; return true; }
             if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
 
+            float at4;
+            if (hold.Variant == HoldVariant.Key4)
+            {
+                if (!TryGetKey4LineAt(kind, ordinal, out at4)) return false;
+                position = hold.LaneIndex + at4 * (hold.Width / (float)WidthUnit(hold.Variant));
+                return true;
+            }
+
             var ranges = GetSlideRanges(hold.Variant);
             if (ordinal < 0 || ordinal >= ranges.GetLength(0)) return false;
             float unit = hold.Width / (float)WidthUnit(hold.Variant);
@@ -117,7 +139,49 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
+        /// 4key（墙 红 绿 空 绿 蓝 墙）的彩色线：红 1u、绿 2u(序号0) 与 4u(序号1)、蓝 5u。
+        /// 切不出三线组，所以不生成内部 Slide，线直接由 PATTERN 提供（检查时也不替换）。
+        /// </summary>
+        private static bool TryGetKey4LineAt(LineKind kind, int ordinal, out float at)
+        {
+            at = 0;
+            switch (kind)
+            {
+                case LineKind.Red:
+                    if (ordinal != 0) return false;
+                    at = 1;
+                    return true;
+                case LineKind.Green:
+                    if (ordinal != 0 && ordinal != 1) return false;
+                    at = ordinal == 0 ? 2 : 4;
+                    return true;
+                case LineKind.Blue:
+                    if (ordinal != 0) return false;
+                    at = 5;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// 4key 的彩色线（种类与 lane 坐标），供编辑器预览描画。
+        /// </summary>
+        public static IEnumerable<KeyValuePair<LineKind, float>> GetKey4Lines(Hold hold)
+        {
+            if (hold.Variant != HoldVariant.Key4) yield break;
+            var lines = new[] { Tuple.Create(LineKind.Red, 0), Tuple.Create(LineKind.Green, 0), Tuple.Create(LineKind.Green, 1), Tuple.Create(LineKind.Blue, 0) };
+            foreach (var line in lines)
+            {
+                float position;
+                if (TryGetLinePosition(hold, line.Item1, line.Item2, out position))
+                    yield return new KeyValuePair<LineKind, float>(line.Item1, position);
+            }
+        }
+
+        /// <summary>
         /// 把变体 HOLD 编译为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线）。调用前须保证变体可用且宽度合法。
+        /// 4key 没有内部 Slide，只返回场地（编辑器预览用；Ongeki 检查不替换 4key）。
         /// </summary>
         public static CompileResult Compile(Hold hold)
         {
