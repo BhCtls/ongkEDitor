@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ExportComplete" xml:space="preserve"><value>导出已完成。</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>导出失败。</value></data>
+  <data name="FileDiscardConfirmation" xml:space="preserve"><value>未保存的更改将被丢弃。是否继续？</value></data>
+  <data name="FileLoadError" xml:space="preserve"><value>读取文件时发生错误。</value></data>
+  <data name="FileNotAccessible" xml:space="preserve"><value>无法访问文件。</value></data>
+  <data name="FileNotCompatible" xml:space="preserve"><value>当前版本不兼容此文件。</value></data>
+  <data name="FileUpgradeNeeded" xml:space="preserve"><value>此文件由较旧版本创建。
+是否升级此文件？
+（升级后将无法在旧版本中使用。）</value></data>
+  <data name="ImportComplete" xml:space="preserve"><value>导入已完成。</value></data>
+  <data name="ImportFailed" xml:space="preserve"><value>导入失败。</value></data>
+  <data name="InvalidTimeSignature" xml:space="preserve"><value>拍号定义无效。请确认事件位于小节开头。（位置：第 {0} 拍附近）</value></data>
+  <data name="MusicSourceNull" xml:space="preserve"><value>请在谱面属性中选择音频文件。</value></data>
+  <data name="NotExported" xml:space="preserve"><value>尚未执行导出。</value></data>
+  <data name="OutputPathRequired" xml:space="preserve"><value>请选择输出路径。</value></data>
+  <data name="PluginException" xml:space="preserve"><value>执行插件时发生错误。</value></data>
+  <data name="PluginLoadError" xml:space="preserve"><value>以下插件加载失败。DLL 文件可能已被阻止。</value></data>
+  <data name="PluginNotSupported" xml:space="preserve"><value>以下插件可能不支持当前版本。所有插件将被禁用。</value></data>
+  <data name="PreviewException" xml:space="preserve"><value>预览时发生错误。</value></data>
+  <data name="PreviewNotSupported" xml:space="preserve"><value>无法使用预览功能。</value></data>
+  <data name="SourceFileNotFound" xml:space="preserve"><value>找不到音频文件。</value></data>
+</root>

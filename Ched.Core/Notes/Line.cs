@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+
+namespace Ched.Core.Notes
+{
+    /// <summary>
+    /// Line 的种类。
+    /// </summary>
+    public enum LineKind
+    {
+        /// <summary>场地左侧边界（粉色）。</summary>
+        LeftSide = 0,
+        /// <summary>场地右侧边界（紫色）。</summary>
+        RightSide = 1,
+        Red = 2,
+        Green = 3,
+        Blue = 4,
+        /// <summary>自定义颜色（见 <see cref="Line.OtherColor"/>）。</summary>
+        Other = 5
+    }
+
+    /// <summary>
+    /// Line 的中继点（相对起点的偏移）。
+    /// </summary>
+    [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
+    public class LineStep
+    {
+        [Newtonsoft.Json.JsonProperty]
+        private int tickOffset = 1;
+        [Newtonsoft.Json.JsonProperty]
+        private float positionOffset;
+
+        /// <summary>相对起点的 tick 偏移量（必须为正数）。</summary>
+        public int TickOffset
+        {
+            get { return tickOffset; }
+            set
+            {
+                if (value <= 0) throw new ArgumentOutOfRangeException("value", "value must be positive.");
+                tickOffset = value;
+            }
+        }
+
+        /// <summary>相对起点位置的横向偏移（单位：lane，可为小数）。</summary>
+        public float PositionOffset
+        {
+            get { return positionOffset; }
+            set { positionOffset = value; }
+        }
+    }
+
+    public struct LinePoint
+    {
+        public int Tick;
+        public float Position;
+        public LinePoint(int tick, float position) { Tick = tick; Position = position; }
+    }
+
+    /// <summary>
+    /// 一条竖直线（场地边界、红/绿/蓝线等）。有中继点，可以斜走。
+    /// Position 为 lane 坐标系下的横向位置（0 = 第 0 lane 的左边界，可为小数）。
+    /// </summary>
+    [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
+    public class Line : ILongNote
+    {
+        [Newtonsoft.Json.JsonProperty]
+        private int startTick;
+        [Newtonsoft.Json.JsonProperty]
+        private float position;
+        [Newtonsoft.Json.JsonProperty]
+        private LineKind kind;
+        [Newtonsoft.Json.JsonProperty]
+        private int otherColorArgb = Color.White.ToArgb();
+        [Newtonsoft.Json.JsonProperty]
+        private List<LineStep> steps = new List<LineStep>();
+
+        public int StartTick
+        {
+            get { return startTick; }
+            set
+            {
+                if (value < 0) throw new ArgumentOutOfRangeException("value", "value must not be negative.");
+                startTick = value;
+            }
+        }
+
+        public float Position
+        {
+            get { return position; }
+            set { position = value; }
+        }
+
+        public LineKind Kind
+        {
+            get { return kind; }
+            set { kind = value; }
+        }
+
+        /// <summary>
+        /// <see cref="LineKind.Other"/> 时使用的颜色。
+        /// </summary>
+        public Color OtherColor
+        {
+            get { return Color.FromArgb(otherColorArgb); }
+            set { otherColorArgb = value.ToArgb(); }
+        }
+
+        public List<LineStep> Steps { get { return steps; } }
+
+        public int GetDuration()
+        {
+            return steps.Count == 0 ? 0 : steps.Max(p => p.TickOffset);
+        }
+
+        /// <summary>
+        /// 按时间顺序返回路径上的所有点（含起点）。
+        /// </summary>
+        public IEnumerable<LinePoint> GetPoints()
+        {
+            yield return new LinePoint(StartTick, Position);
+            foreach (var step in steps.OrderBy(p => p.TickOffset))
+                yield return new LinePoint(StartTick + step.TickOffset, Position + step.PositionOffset);
+        }
+    }
+}

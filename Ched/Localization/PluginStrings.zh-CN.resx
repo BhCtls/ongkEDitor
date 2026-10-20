@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ComboCalculator" xml:space="preserve"><value>Combo 计算</value></data>
+  <data name="SlideProcessingCategory" xml:space="preserve"><value>蓝条处理</value></data>
+  <data name="SlideKnitter" xml:space="preserve"><value>蓝条蛇形类推</value></data>
+  <data name="SlideConnector" xml:space="preserve"><value>蓝条连接</value></data>
+  <data name="SlideMerger" xml:space="preserve"><value>蓝条合并</value></data>
+  <data name="SlideReverser" xml:space="preserve"><value>蓝条反转</value></data>
+  <data name="SlideSplitter" xml:space="preserve"><value>蓝条拆分</value></data>
+  <data name="SlideToFlickConverter" xml:space="preserve"><value>蓝条转 Flick</value></data>
+  <data name="SlideToAirSlideConverter" xml:space="preserve"><value>蓝条转 AIR-SLIDE</value></data>
+  <data name="AirSlideSplitter" xml:space="preserve"><value>AIR-SLIDE 拆分</value></data>
+  <data name="SlideHolePuncher" xml:space="preserve"><value>蓝条打孔</value></data>
+  <data name="SlideNoiseKnitter" xml:space="preserve"><value>蓝条噪声类推</value></data>
+  <data name="SlideTrimmer" xml:space="preserve"><value>蓝条修剪</value></data>
+  <data name="NotePropertyManager" xml:space="preserve"><value>音符属性管理器</value></data>
+  <data name="EventManager" xml:space="preserve"><value>事件管理器</value></data>
+  <data name="ShiftEvent" xml:space="preserve"><value>事件移动</value></data>
+  <data name="C2sFormat" xml:space="preserve"><value>C2S 谱面 (*.c2s)</value></data>
+  <data name="Ma2Format" xml:space="preserve"><value>舞萌谱面 (*.ma2)</value></data>
+  <data name="UgcFormat" xml:space="preserve"><value>UGC谱面 (*.ugc)</value></data>
+  <data name="NosFormat" xml:space="preserve"><value>Nostalgia (*.xml)</value></data>
+  <data name="SusFormat" xml:space="preserve"><value>SUS 谱面 (*.sus)</value></data>
+  <data name="LeftMirrorNormalizer" xml:space="preserve"><value>选区左镜像</value></data>
+  <data name="NoteLaneNormalizer" xml:space="preserve"><value>选区删除出界</value></data>
+  <data name="SlideAirSlideLaneNormalizer" xml:space="preserve"><value>SLIDE/AIR-SLIDE 删除出界</value></data>
+</root>

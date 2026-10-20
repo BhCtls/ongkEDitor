@@ -1,0 +1,101 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace Ched.Drawing
+{
+    public class GradientColor
+    {
+        public Color DarkColor { get; set; }
+        public Color LightColor { get; set; }
+
+        public GradientColor(Color darkColor, Color lightColor)
+        {
+            DarkColor = darkColor;
+            LightColor = lightColor;
+        }
+    }
+
+    public class ColorProfile
+    {
+        public GradientColor BorderColor { get; set; }
+        public GradientColor TapColor { get; set; }
+        public GradientColor ExTapColor { get; set; }
+
+        /// <summary>
+        /// フリックを描画する際の<see cref="GradientColor"/>を指定します.
+        /// Item1には背景色, Item2には前景色を指定します.
+        /// </summary>
+        public Tuple<GradientColor, GradientColor> FlickColor { get; set; }
+        public GradientColor DamageColor { get; set; }
+        public GradientColor HoldBackgroundColor { get; set; }
+        public GradientColor HoldColor { get; set; }
+        public GradientColor SlideBackgroundColor { get; set; }
+        public GradientColor SlideColor { get; set; }
+        public Color SlideLineColor { get; set; }
+        /// <summary>Slideの左境界線の色。中央線は <see cref="SlideLineColor"/>。</summary>
+        public Color SlideLeftEdgeColor { get; set; } = Color.FromArgb(220, 0, 0);
+        /// <summary>Slideの右境界線の色。</summary>
+        public Color SlideRightEdgeColor { get; set; } = Color.FromArgb(0, 80, 255);
+        /// <summary>場地Slide(PinkPurpleField)の左境界色。</summary>
+        public Color FieldSlideLeftColor { get; set; } = Color.FromArgb(255, 120, 190);
+        /// <summary>場地Slide(PinkPurpleField)の右境界色。</summary>
+        public Color FieldSlideRightColor { get; set; } = Color.FromArgb(150, 40, 220);
+        /// <summary>場地Slide(PinkPurpleField)の腹部の色。</summary>
+        public Color FieldSlideBodyColor { get; set; } = Color.Black;
+        public GradientColor AirActionColor { get; set; }
+        public Color AirUpColor { get; set; }
+        public Color AirDownColor { get; set; }
+        public Color AirHoldLineColor { get; set; }
+        public GradientColor AirStepColor { get; set; }
+        public GradientColor SlideCurveColor { get; set; }
+        /// <summary>
+        /// IsFitCurve が有効な Slide の可視アンカーポイントの色を取得または設定します。
+        /// SlideCurveColor より明るめの色で区別します。
+        /// </summary>
+        public GradientColor SlideFitColor { get; set; }
+        public GradientColor CrushColor { get; set; }
+        public Color CrushLineColor { get; set; }
+        public Color AirSlideLineColor { get; set; }
+        /// <summary>
+        /// AirSlideのベジェ曲線制御点の色を取得または設定します。
+        /// </summary>
+        public GradientColor AirSlideCurveColor { get; set; }
+
+        /// <summary>
+        /// AirSlideの半透明背景色を取得または設定します。
+        /// 描画時に自動的に Alpha=64（塗りつぶし）と Alpha=128（枠線）で描画されます。
+        /// </summary>
+        public Color AirSlideBackgroundColor { get; set; } = Color.FromArgb(0, 200, 0);
+
+        /// <summary>
+        /// SLA背景描画時の不透明度（Alpha値）を取得または設定します。
+        /// </summary>
+        public int SlaBackgroundAlpha { get; set; } = 51;
+
+        /// <summary>
+        /// SLAの表示色一覧（チャンネル0-14に対応）を取得または設定します。
+        /// </summary>
+        public Color[] SlaChannelColors { get; set; } = new Color[]
+        {
+            Color.FromArgb(128, 128, 128),   // 0: Gray
+            Color.FromArgb(255, 0, 0),        // 1: Red
+            Color.FromArgb(0, 192, 0),        // 2: Green
+            Color.FromArgb(0, 128, 216),      // 3: Blue
+            Color.FromArgb(216, 216, 0),      // 4: Yellow
+            Color.FromArgb(128, 0, 216),      // 5: Purple
+            Color.FromArgb(255, 128, 192),    // 6: Pink
+            Color.FromArgb(0, 216, 216),      // 7: Aqua
+            Color.FromArgb(216, 128, 0),      // 8: Orange
+            Color.FromArgb(0, 255, 255),      // 9: Cyan
+            Color.FromArgb(160, 0, 0),        // 10: Dark Red
+            Color.FromArgb(0, 100, 0),        // 11: Dark Green
+            Color.FromArgb(0, 0, 160),        // 12: Dark Blue
+            Color.FromArgb(160, 160, 0),      // 13: Dark Yellow
+            Color.FromArgb(100, 0, 160),      // 14: Dark Purple
+        };
+    }
+}
