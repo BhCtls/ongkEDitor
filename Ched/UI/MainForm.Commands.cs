@@ -181,18 +181,8 @@ namespace Ched.UI
                 NoteView.IsNewSlideStepCurve = false;
                 NoteView.IsNewSlideStepFit = false;
             });
-            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () =>
-            {
-                NoteView.NewNoteType = NoteType.Slide;
-                NoteView.IsNewSlideStepVisible = true;
-                NoteView.IsNewSlideStepCurve = true;
-            });
-            commandSource.RegisterCommand(Commands.SelectSlideFitCurve, "SLIDE-FitCurve", () =>
-            {
-                NoteView.NewNoteType = NoteType.SlideCurve;
-                NoteView.IsNewSlideStepVisible = true;
-                NoteView.IsNewSlideStepFit = true;
-            });
+            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SetSlideCurveMode(false));
+            commandSource.RegisterCommand(Commands.SelectSlideFitCurve, "SLIDE-FitCurve", () => NoteView.SetSlideCurveMode(true));
             commandSource.RegisterCommand(Commands.SelectAir, "AIR", () =>
             {
                 if (NoteView.NewNoteType != NoteType.Air)

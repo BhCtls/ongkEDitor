@@ -96,6 +96,27 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
+        /// PATTERN 上的线位置（lane 坐标，可为小数）。边界(墙)在 0 与 W；红绿蓝线按 GetSlideRanges 的第 ordinal 条 Slide 给出
+        /// （红=起点、绿=中点、蓝=终点），因此 5key 的紫色点是第 0 条的蓝与第 1 条的红。
+        /// </summary>
+        public static bool TryGetLinePosition(Hold hold, LineKind kind, int ordinal, out float position)
+        {
+            position = 0;
+            if (hold.Variant == HoldVariant.Normal) return false;
+            if (kind == LineKind.LeftSide) { position = hold.LaneIndex; return true; }
+            if (kind == LineKind.RightSide) { position = hold.LaneIndex + hold.Width; return true; }
+            if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
+
+            var ranges = GetSlideRanges(hold.Variant);
+            if (ordinal < 0 || ordinal >= ranges.GetLength(0)) return false;
+            float unit = hold.Width / (float)WidthUnit(hold.Variant);
+            int from = ranges[ordinal, 0], to = ranges[ordinal, 1];
+            float at = kind == LineKind.Red ? from : kind == LineKind.Blue ? to : (from + to) / 2f;
+            position = hold.LaneIndex + at * unit;
+            return true;
+        }
+
+        /// <summary>
         /// 把变体 HOLD 编译为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线）。调用前须保证变体可用且宽度合法。
         /// </summary>
         public static CompileResult Compile(Hold hold)

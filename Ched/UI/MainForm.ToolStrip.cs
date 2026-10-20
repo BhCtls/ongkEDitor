@@ -88,29 +88,11 @@ namespace Ched.UI
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
             slideCurveKind.Text = "SLIDE-Curve";
-            slideCurveKind.Click += (s, e) =>
-            {
-                noteView.NewNoteType = NoteType.Slide;
-                noteView.IsNewSlideStepVisible = true;
-                noteView.IsNewSlideStepCurve = true;
-                noteView.IsNewSlideStepFit = false;
-            };
+            slideCurveKind.Click += (s, e) => noteView.SetSlideCurveMode(false);
             slideCurveKind.DropDown.Items.AddRange(new ToolStripItem[]
             {
-                new ToolStripMenuItem("SLIDE-Curve", Resources.SlideCurveIcon, (s, e) =>
-                {
-                    noteView.NewNoteType = NoteType.Slide;
-                    noteView.IsNewSlideStepVisible = true;
-                    noteView.IsNewSlideStepCurve = true;
-                    noteView.IsNewSlideStepFit = false;
-                }),
-                new ToolStripMenuItem("SLIDE-Fit", Resources.SlideFitIcon, (s, e) =>
-                {
-                    noteView.NewNoteType = NoteType.SlideCurve;
-                    noteView.IsNewSlideStepVisible = true;
-                    noteView.IsNewSlideStepCurve = false;
-                    noteView.IsNewSlideStepFit = true;
-                })
+                new ToolStripMenuItem("SLIDE-Curve", Resources.SlideCurveIcon, (s, e) => noteView.SetSlideCurveMode(false)),
+                new ToolStripMenuItem("SLIDE-Fit", Resources.SlideFitIcon, (s, e) => noteView.SetSlideCurveMode(true))
             });
             slideCurveKind.Image = Resources.SlideCurveIcon;
             ShortcutManager.ShortcutUpdated += (s, e) =>
@@ -159,6 +141,16 @@ namespace Ched.UI
                 }
             }));
 
+            // CHIP / LONG（绑定在 Slide / PATTERN / LINE 的线上的音符）
+            var lineChipButton = new ToolStripButton("CHIP", Resources.TapIcon, (s, e) => noteView.NewNoteType = NoteType.LineChip)
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Image
+            };
+            var lineLongButton = new ToolStripButton("LONG", Resources.HoldIcon, (s, e) => noteView.NewNoteType = NoteType.LineLong)
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Image
+            };
+
             // HOLD変体(N-key段落)。ドロップダウンから 3/4/5/6key を選んで作成する
             var holdVariantKind = new CheckableToolStripSplitButton()
             {
@@ -199,10 +191,13 @@ namespace Ched.UI
             };
             Action<SlideVariant> selectSlideVariant = variant =>
             {
-                noteView.NewNoteType = NoteType.Slide;
+                bool isCurve = noteView.IsNewSlideStepCurve;
+                bool isFit = noteView.IsNewSlideStepFit;
+                noteView.NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
                 noteView.IsNewSlideStepVisible = true;
-                noteView.IsNewSlideStepCurve = false;
-                noteView.IsNewSlideStepFit = false;
+                // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線モードと変体を復元する
+                noteView.IsNewSlideStepCurve = isCurve;
+                noteView.IsNewSlideStepFit = isFit;
                 noteView.NewSlideVariant = variant;
                 slideVariantKind.Text = "SLIDE-" + variant;
             };
@@ -324,7 +319,7 @@ namespace Ched.UI
                 holdVariantKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Hold) && noteView.NewHoldVariant != HoldVariant.Normal;
                 slideButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && !noteView.IsNewSlideStepVisible && noteView.NewSlideVariant == SlideVariant.Normal;
                 slideStepButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.IsNewSlideStepVisible && !noteView.IsNewSlideStepCurve && noteView.NewSlideVariant == SlideVariant.Normal;
-                slideVariantKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.NewSlideVariant != SlideVariant.Normal;
+                slideVariantKind.Checked = (noteView.NewNoteType.HasFlag(NoteType.Slide) || noteView.NewNoteType.HasFlag(NoteType.SlideCurve)) && noteView.NewSlideVariant != SlideVariant.Normal;
                 slideCurveKind.Checked = (noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.IsNewSlideStepCurve) || (noteView.NewNoteType.HasFlag(NoteType.SlideCurve) && noteView.IsNewSlideStepFit);
                 slideCurveKind.Image = noteView.IsNewSlideStepFit ? Resources.SlideFitIcon : Resources.SlideCurveIcon;
                 airKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Air) || noteView.NewNoteType.HasFlag(NoteType.SmartAir);
@@ -334,6 +329,8 @@ namespace Ched.UI
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
                 lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
+                lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
+                lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
                 airSlideButton.Checked = noteView.NewNoteType.HasFlag(NoteType.AirSlide);
                 slaButton.Checked = noteView.NewNoteType.HasFlag(NoteType.SlaNote);
                 UpdateCrushVariantMenu();
@@ -383,9 +380,10 @@ namespace Ched.UI
                 }
             }
 
+            // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]
             {
-                tapButton, exTapButton, holdButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, airActionButton, flickButton, damageButton, lineButton, airSlideButton, slaButton,
+                 lineChipButton, lineLongButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, flickButton, damageButton, lineButton,tapButton,holdButton, slaButton,
                 quantizeComboBox
             });
         }

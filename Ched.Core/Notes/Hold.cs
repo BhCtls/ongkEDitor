@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace Ched.Core.Notes
 {
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public class Hold : MovableLongNoteBase
+    public class Hold : MovableLongNoteBase, ILineHost
     {
         [Newtonsoft.Json.JsonProperty]
         private int laneIndex;
@@ -100,6 +100,19 @@ namespace Ched.Core.Notes
         public override int GetDuration()
         {
             return Duration;
+        }
+
+        /// <summary>PATTERN(段落变体)的线。普通 HOLD 没有线。</summary>
+        public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
+        {
+            position = 0;
+            if (tick < StartTick || tick > StartTick + Duration) return false;
+            return HoldVariants.TryGetLinePosition(this, kind, ordinal, out position);
+        }
+
+        public IEnumerable<int> GetLineBreakTicks()
+        {
+            return new[] { StartTick, StartTick + Duration };
         }
 
         [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]

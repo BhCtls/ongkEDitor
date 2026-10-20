@@ -20,7 +20,7 @@ namespace Ched.Core.Notes
     }
 
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public class Slide : MovableLongNoteBase
+    public class Slide : MovableLongNoteBase, ILineHost
     {
         #region 字段
 
@@ -154,6 +154,48 @@ namespace Ched.Core.Notes
         public Slide()
         {
             StartNote = new StartTap(this);
+        }
+
+        #endregion
+
+        #region 线绑定 (ILineHost)
+
+        private List<Tuple<int, float, float>> GetLineGeometry()
+        {
+            var points = new List<Tuple<int, float, float>> { Tuple.Create(StartTick, (float)StartLaneIndex, (float)StartWidth) };
+            points.AddRange(StepNotes.OrderBy(p => p.TickOffset).Select(p => Tuple.Create(p.Tick, (float)p.LaneIndex, (float)p.Width)));
+            return points;
+        }
+
+        /// <summary>
+        /// 普通 Slide 的线为 红(左缘)/绿(中心)/蓝(右缘)，场地 Slide 的线为左右边界。曲线台阶按折线近似。
+        /// </summary>
+        public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
+        {
+            position = 0;
+            if (ordinal != 0) return false;
+            // 贝塞尔曲线 / Fit 的 Slide 不能绑定音符
+            if (IsBindingDisabled) return false;
+            bool isField = Variant != SlideVariant.Normal;
+            if (isField ? (kind != LineKind.LeftSide && kind != LineKind.RightSide)
+                        : (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue)) return false;
+            float lane, width;
+            if (!LineHostHelper.Interpolate(GetLineGeometry(), tick, out lane, out width)) return false;
+            position = (kind == LineKind.Red || kind == LineKind.LeftSide) ? lane
+                : kind == LineKind.Blue || kind == LineKind.RightSide ? lane + width
+                : lane + width / 2f;
+            return true;
+        }
+
+        public IEnumerable<int> GetLineBreakTicks()
+        {
+            return GetLineGeometry().Select(p => p.Item1);
+        }
+
+        /// <summary>曲线(IsCurve 台阶)或 Fit 的 Slide 不能作为绑定宿主。</summary>
+        public bool IsBindingDisabled
+        {
+            get { return IsFitCurve || StepNotes.Any(p => p.IsCurve); }
         }
 
         #endregion

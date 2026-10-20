@@ -38,6 +38,10 @@ namespace Ched.Core
         private List<SlaNote> slas;
         [Newtonsoft.Json.JsonProperty]
         private List<Line> lines;
+        [Newtonsoft.Json.JsonProperty]
+        private List<LineChip> lineChips;
+        [Newtonsoft.Json.JsonProperty]
+        private List<LineLong> lineLongs;
 
         public List<Tap> Taps
         {
@@ -111,6 +115,18 @@ namespace Ched.Core
             set { lines = value ?? new List<Line>(); }
         }
 
+        public List<LineChip> LineChips
+        {
+            get { return lineChips; }
+            set { lineChips = value ?? new List<LineChip>(); }
+        }
+
+        public List<LineLong> LineLongs
+        {
+            get { return lineLongs; }
+            set { lineLongs = value ?? new List<LineLong>(); }
+        }
+
         public NoteCollection()
         {
             Taps = new List<Tap>();
@@ -125,6 +141,8 @@ namespace Ched.Core
             AirSlides = new List<AirSlide>();
             Slas = new List<SlaNote>();
             Lines = new List<Line>();
+            LineChips = new List<LineChip>();
+            LineLongs = new List<LineLong>();
         }
 
         public NoteCollection(NoteCollection collection)
@@ -141,6 +159,8 @@ namespace Ched.Core
             AirSlides = collection.AirSlides.ToList();
             Slas = collection.Slas.ToList();
             Lines = collection.Lines.ToList();
+            LineChips = collection.LineChips.ToList();
+            LineLongs = collection.LineLongs.ToList();
         }
 
         public IEnumerable<TappableBase> GetShortNotes()
@@ -208,6 +228,12 @@ namespace Ched.Core
                 foreach (var step in line.Steps)
                     step.TickOffset = Math.Max(1, (int)(step.TickOffset * factor));
             }
+
+            // 绑定音符以相对宿主起点的偏移保存，宿主自身的缩放在各自的循环里进行
+            foreach (var chip in LineChips)
+                chip.ScaleTicks(factor);
+            foreach (var lineLong in LineLongs)
+                lineLong.ScaleTicks(factor);
 
             foreach (var hold in Holds)
             {

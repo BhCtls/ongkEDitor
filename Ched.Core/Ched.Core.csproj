@@ -83,6 +83,7 @@
     <Compile Include="Notes\LongNoteBase.cs" />
     <Compile Include="Notes\HoldVariants.cs" />
     <Compile Include="Notes\Line.cs" />
+    <Compile Include="Notes\LineBinding.cs" />
     <Compile Include="Notes\SlaNote.cs" />
     <Compile Include="Notes\Slide.cs" />
     <Compile Include="Notes\NoteBase.cs" />

@@ -63,7 +63,7 @@ namespace Ched.Core.Notes
     /// Position 为 lane 坐标系下的横向位置（0 = 第 0 lane 的左边界，可为小数）。
     /// </summary>
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public class Line : ILongNote
+    public class Line : ILongNote, ILineHost
     {
         [Newtonsoft.Json.JsonProperty]
         private int startTick;
@@ -112,6 +112,22 @@ namespace Ched.Core.Notes
         public int GetDuration()
         {
             return steps.Count == 0 ? 0 : steps.Max(p => p.TickOffset);
+        }
+
+        /// <summary>Line 自身就是一条线：只有与自己种类相同的线（序号 0）。</summary>
+        public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
+        {
+            position = 0;
+            if (kind != Kind || ordinal != 0) return false;
+            float pos, unused;
+            if (!LineHostHelper.Interpolate(GetPoints().Select(p => Tuple.Create(p.Tick, p.Position, 0f)).ToList(), tick, out pos, out unused)) return false;
+            position = pos;
+            return true;
+        }
+
+        public IEnumerable<int> GetLineBreakTicks()
+        {
+            return GetPoints().Select(p => p.Tick);
         }
 
         /// <summary>

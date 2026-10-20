@@ -424,6 +424,20 @@ namespace Ched.UI
         }
 
         /// <summary>
+        /// ベジェ曲線 / フィット曲線モードに切り替えます。
+        /// NewNoteType の変更で Slide の変体が Normal に戻るため、切り替え前の変体を復元します。
+        /// </summary>
+        public void SetSlideCurveMode(bool isFit)
+        {
+            var variant = NewSlideVariant;
+            NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
+            IsNewSlideStepVisible = true;
+            IsNewSlideStepCurve = !isFit;
+            IsNewSlideStepFit = isFit;
+            NewSlideVariant = variant;
+        }
+
+        /// <summary>
         /// ベジェ曲線の補間点をセグメントごとに計算します。
         /// 各可視アンカーポイント間で、その間に配置された IsCurve 制御点を用いて
         /// De Casteljau アルゴリズムによりベジェ補間を行います。
@@ -1796,6 +1810,92 @@ namespace Ched.UI
                         return null;
                     }
 
+                    // CHIP / LONG（绑定在线上的音符）：拖动时吸附到最近的线
+                    IObservable<MouseEventArgs> lineBoundMoveHandler(LineBoundNote note)
+                    {
+                        return mouseMove
+                            .TakeUntil(mouseUp)
+                            .Do(q =>
+                            {
+                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
+                                int tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(currentScorePos.Y)), 0);
+                                LineRef line;
+                                if (!TryFindLineAt(currentScorePos, tick, out line)) return;
+                                int duration = note is LineLong movingLong ? movingLong.EndTick - movingLong.StartTick : 0;
+                                if (duration > 0 && !line.Host.TryGetLinePosition(line.Color, line.Ordinal, tick + duration, out _)) return;
+                                note.Bind(line.Host, line.Color, line.Ordinal);
+                                MoveBoundNoteTo(note, tick);
+                                Cursor.Current = Cursors.SizeAll;
+                            })
+                            .Finally(() => Cursor.Current = Cursors.Default);
+                    }
+
+                    IObservable<MouseEventArgs> lineLongEndHandler(LineLong lineLong)
+                    {
+                        return mouseMove
+                            .TakeUntil(mouseUp)
+                            .Do(q =>
+                            {
+                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
+                                int tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(currentScorePos.Y)), lineLong.StartTick + (int)QuantizeTick);
+                                if (!lineLong.TryGetPosition(tick, out _)) return; // 不能超出宿主
+                                lineLong.EndTick = tick;
+                                Cursor.Current = Cursors.SizeNS;
+                            })
+                            .Finally(() => Cursor.Current = Cursors.Default);
+                    }
+
+                    IObservable<MouseEventArgs> pushBoundChange(IObservable<MouseEventArgs> source, LineBoundNote note, string description)
+                    {
+                        var before = note.CaptureState();
+                        return source.Finally(() =>
+                        {
+                            var after = note.CaptureState();
+                            if (!after.SameAs(before)) OperationManager.Push(new ChangeLineBoundNoteOperation(note, before, after, description));
+                        });
+                    }
+
+                    foreach (var lineLong in Notes.LineLongs.Reverse())
+                    {
+                        RectangleF rect;
+                        if (TryGetLineBoundRect(lineLong, lineLong.EndTick, out rect) && rect.Contains(scorePos))
+                            return pushBoundChange(lineLongEndHandler(lineLong), lineLong, "改变 LONG 长度");
+                        if (TryGetLineBoundRect(lineLong, lineLong.StartTick, out rect) && rect.Contains(scorePos))
+                            return pushBoundChange(lineBoundMoveHandler(lineLong), lineLong, "移动 LONG");
+                    }
+
+                    foreach (var chip in Notes.LineChips.Reverse())
+                    {
+                        RectangleF rect;
+                        if (TryGetLineBoundRect(chip, chip.Tick, out rect) && rect.Contains(scorePos))
+                            return pushBoundChange(lineBoundMoveHandler(chip), chip, "移动 CHIP");
+                    }
+
+                    if (NewNoteType == NoteType.LineChip || NewNoteType == NoteType.LineLong)
+                    {
+                        int tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), 0);
+                        LineRef line;
+                        // 附近没有可绑定的线（含曲线 Slide）就不放置
+                        if (!TryFindLineAt(scorePos, tick, out line)) return Observable.Empty<MouseEventArgs>();
+
+                        if (NewNoteType == NoteType.LineChip)
+                        {
+                            var chip = new LineChip(line.Host, line.Color, line.Ordinal, tick);
+                            Notes.Add(chip);
+                            Invalidate();
+                            return lineBoundMoveHandler(chip)
+                                .Finally(() => OperationManager.Push(new InsertLineChipOperation(Notes, chip)));
+                        }
+
+                        int endTick = tick + (int)QuantizeTick;
+                        if (!line.Host.TryGetLinePosition(line.Color, line.Ordinal, endTick, out _)) return Observable.Empty<MouseEventArgs>();
+                        var newLong = new LineLong(line.Host, line.Color, line.Ordinal, tick, endTick);
+                        Notes.Add(newLong);
+                        Invalidate();
+                        return lineLongEndHandler(newLong)
+                            .Finally(() => OperationManager.Push(new InsertLineLongOperation(Notes, newLong)));
+                    }
+
                     // AIR系もしくはAIR-SLIDE編集時（SlideCurveも含む）
                     if ((NoteType.Air | NoteType.SmartAir | NoteType.AirAction | NoteType.AirSlide | NoteType.SlideCurve).HasFlag(NewNoteType))
                     {
@@ -2566,6 +2666,26 @@ namespace Ched.UI
                         return airs.Cast<IOperation>().Concat(airActions);
                     }
 
+                    // CHIP / LONG
+                    foreach (var chip in Notes.LineChips.Reverse())
+                    {
+                        RectangleF rect;
+                        if (!TryGetLineBoundRect(chip, chip.Tick, out rect) || !rect.Contains(scorePos)) continue;
+                        Notes.Remove(chip);
+                        OperationManager.Push(new RemoveLineChipOperation(Notes, chip));
+                        return;
+                    }
+                    foreach (var lineLong in Notes.LineLongs.Reverse())
+                    {
+                        RectangleF startRect, endRect;
+                        bool hit = (TryGetLineBoundRect(lineLong, lineLong.StartTick, out startRect) && startRect.Contains(scorePos))
+                            || (TryGetLineBoundRect(lineLong, lineLong.EndTick, out endRect) && endRect.Contains(scorePos));
+                        if (!hit) continue;
+                        Notes.Remove(lineLong);
+                        OperationManager.Push(new RemoveLineLongOperation(Notes, lineLong));
+                        return;
+                    }
+
                     foreach (var note in Notes.Airs.Reverse())
                     {
                         RectangleF rect = NoteGraphics.GetAirRect(GetRectFromNotePosition(note.ParentNote.Tick, note.ParentNote.LaneIndex, note.ParentNote.Width));
@@ -2814,6 +2934,17 @@ namespace Ched.UI
                         var dicHolds = selectedNotes.Holds.ToDictionary(q => q, q => new MoveHoldOperation.NotePosition(q.StartTick, q.LaneIndex, q.Width));
                         var dicSlides = selectedNotes.Slides.ToDictionary(q => q, q => new MoveSlideOperation.NotePosition(q.StartTick, q.StartLaneIndex, q.StartWidth));
                         var dicSlas = selectedNotes.Slas.ToDictionary(q => q, q => new MoveSlaNoteOperation.NotePosition(q.StartTick, q.LaneIndex, q.Width));
+                        // 宿主一起移动的绑定音符自动跟随；其余的按 tick/lane 差重新吸附到最近的线
+                        var movedHosts = new HashSet<ILineHost>(selectedNotes.Slides.Cast<ILineHost>().Concat(selectedNotes.Holds));
+                        var dicBound = selectedNotes.LineChips.Cast<LineBoundNote>().Concat(selectedNotes.LineLongs)
+                            .Where(q => !movedHosts.Contains(q.Host))
+                            .ToDictionary(q => q, q =>
+                            {
+                                int tick = GetBoundStartTick(q);
+                                float pos;
+                                q.TryGetPosition(tick, out pos);
+                                return new { State = q.CaptureState(), Tick = tick, Position = pos };
+                            });
 
                         // 選択範囲移動
                         return mouseMove.TakeUntil(mouseUp).Do(q =>
@@ -2860,6 +2991,16 @@ namespace Ched.UI
                                 item.Key.LaneIndex = item.Value.LaneIndex + (SelectedRange.StartLaneIndex - startLaneIndex);
                             }
 
+                            foreach (var item in dicBound)
+                            {
+                                item.Key.RestoreState(item.Value.State);
+                                int newTick = Math.Max(item.Value.Tick + (SelectedRange.StartTick - startTick), 0);
+                                LineRef line;
+                                if (LineHostHelper.TryFindNearestLine(GetLineHosts(), newTick, item.Value.Position + (SelectedRange.StartLaneIndex - startLaneIndex), 0.5f, out line))
+                                    item.Key.Bind(line.Host, line.Color, line.Ordinal);
+                                MoveBoundNoteTo(item.Key, newTick);
+                            }
+
                             // AIR-ACTIONはOffsetの管理面倒で実装できませんでした。許せ
 
                             Invalidate();
@@ -2890,9 +3031,14 @@ namespace Ched.UI
                                 return new MoveSlaNoteOperation(q.Key, q.Value, after);
                             });
 
+                            var opBound = dicBound
+                                .Select(q => new { Note = q.Key, Before = q.Value.State, After = q.Key.CaptureState() })
+                                .Where(q => !q.After.SameAs(q.Before))
+                                .Select(q => new ChangeLineBoundNoteOperation(q.Note, q.Before, q.After));
+
                             // 同じ位置に戻ってきたら操作扱いにしない
                             if (startTick == SelectedRange.StartTick && startLaneIndex == SelectedRange.StartLaneIndex) return;
-                            OperationManager.Push(new CompositeOperation("移动音符", opShortNotes.Cast<IOperation>().Concat(opHolds).Concat(opSlides).Concat(opSlas).ToList()));
+                            OperationManager.Push(new CompositeOperation("移动音符", opShortNotes.Cast<IOperation>().Concat(opHolds).Concat(opSlides).Concat(opSlas).Concat(opBound).ToList()));
                         });
                     }
                     else
@@ -2947,15 +3093,144 @@ namespace Ched.UI
 
         private Color GetLineColor(Line line)
         {
-            switch (line.Kind)
+            return GetLineKindColor(line.Kind, line.OtherColor);
+        }
+
+        private Color GetLineKindColor(LineKind kind, Color otherColor)
+        {
+            switch (kind)
             {
                 case LineKind.LeftSide: return ColorProfile.FieldSlideLeftColor;
                 case LineKind.RightSide: return ColorProfile.FieldSlideRightColor;
                 case LineKind.Red: return ColorProfile.SlideLeftEdgeColor;
                 case LineKind.Green: return ColorProfile.SlideLineColor;
                 case LineKind.Blue: return ColorProfile.SlideRightEdgeColor;
-                default: return line.OtherColor;
+                default: return otherColor;
             }
+        }
+
+        private static Color BlendColor(Color color, Color target, float t)
+        {
+            return Color.FromArgb(color.A,
+                (int)(color.R + (target.R - color.R) * t),
+                (int)(color.G + (target.G - color.G) * t),
+                (int)(color.B + (target.B - color.B) * t));
+        }
+
+        /// <summary>chip 的宽度（px）。</summary>
+        private float LineBoundNoteWidth { get { return (UnitLaneWidth + BorderThickness) * 1.6f; } }
+
+        /// <summary>
+        /// chip（以及 long 的头尾）的形状。红绿蓝线上是以线为中心的小平行四边形；
+        /// 墙上是贴着墙、向场内伸出的梯形（墙侧较高）。
+        /// </summary>
+        private PointF[] GetLineBoundShape(LineKind kind, float x, float y, float heightScale)
+        {
+            float h = ShortNoteHeight * heightScale;
+            float w = LineBoundNoteWidth;
+            if (kind == LineKind.LeftSide || kind == LineKind.RightSide)
+            {
+                float inward = kind == LineKind.LeftSide ? 1 : -1;
+                return new[]
+                {
+                    new PointF(x, y - h * 0.5f),
+                    new PointF(x + inward * w, y - h * 0.25f),
+                    new PointF(x + inward * w, y + h * 0.25f),
+                    new PointF(x, y + h * 0.5f)
+                };
+            }
+            float skew = h * 0.5f;
+            return new[]
+            {
+                new PointF(x - w / 2 + skew, y - h / 2),
+                new PointF(x + w / 2 + skew, y - h / 2),
+                new PointF(x + w / 2 - skew, y + h / 2),
+                new PointF(x - w / 2 - skew, y + h / 2)
+            };
+        }
+
+        private void FillLineBoundShape(Graphics g, PointF[] shape, Color color)
+        {
+            using (var brush = new SolidBrush(color))
+            using (var edge = new Pen(Color.White, 1))
+            {
+                g.FillPolygon(brush, shape);
+                g.DrawPolygon(edge, shape);
+                // 中间的横线：左右两边中点的连线，两端各缩进 20%，不碰到边
+                var left = new PointF((shape[0].X + shape[3].X) / 2, (shape[0].Y + shape[3].Y) / 2);
+                var right = new PointF((shape[1].X + shape[2].X) / 2, (shape[1].Y + shape[2].Y) / 2);
+                const float inset = 0.2f;
+                var from = new PointF(left.X + (right.X - left.X) * inset, left.Y + (right.Y - left.Y) * inset);
+                var to = new PointF(right.X - (right.X - left.X) * inset, right.Y - (right.Y - left.Y) * inset);
+                using (var bar = new Pen(BlendColor(color, Color.White, 0.6f), 2) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawLine(bar, from, to);
+            }
+        }
+
+        /// <summary>
+        /// 绑定在线上的 chip / long 的描画。
+        /// long：头部为 chip，尾部为浅色 chip，中间是沿线的身体，中心有一条发光线。
+        /// 墙上的 long 身体贴着墙画在场内一侧，发光线画在墙上。
+        /// </summary>
+        private void DrawLineBoundNotes(DrawingContext dc, int tailTick)
+        {
+            var g = dc.Graphics;
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float laneUnit = UnitLaneWidth + BorderThickness;
+            float bodyWidth = LineBoundNoteWidth * 0.6f;
+
+            foreach (var lg in Notes.LineLongs.Where(p => p.EndTick >= HeadTick && p.StartTick <= tailTick && p.Host != null))
+            {
+                // 沿线取点：起终点 + 宿主转折点
+                var ticks = new List<int> { lg.StartTick };
+                ticks.AddRange(lg.Host.GetLineBreakTicks().Where(t => t > lg.StartTick && t < lg.EndTick));
+                ticks.Add(lg.EndTick);
+                var points = new List<PointF>();
+                foreach (int t in ticks.Distinct().OrderBy(t => t))
+                {
+                    float pos;
+                    if (lg.TryGetPosition(t, out pos)) points.Add(new PointF(laneUnit * pos, GetYPositionFromTick(t)));
+                }
+                if (points.Count < 2) continue;
+
+                // 身体的左右边相对线的偏移：普通线居中，墙则从墙向场内展开
+                float leftOffset, rightOffset;
+                if (lg.Color == LineKind.LeftSide) { leftOffset = 0; rightOffset = bodyWidth; }
+                else if (lg.Color == LineKind.RightSide) { leftOffset = -bodyWidth; rightOffset = 0; }
+                else { leftOffset = -bodyWidth / 2; rightOffset = bodyWidth / 2; }
+
+                var body = points.Select(p => new PointF(p.X + leftOffset, p.Y))
+                    .Concat(points.AsEnumerable().Reverse().Select(p => new PointF(p.X + rightOffset, p.Y)))
+                    .ToArray();
+                // 发光线与线本身（墙则为墙）重合，便于看清绑定在哪条线上
+                var glow = points.ToArray();
+
+                var color = GetLineKindColor(lg.Color, Color.White);
+                using (var bodyBrush = new SolidBrush(Color.FromArgb(190, color)))
+                using (var edgePen = new Pen(BlendColor(color, Color.Black, 0.4f), 1))
+                using (var glowPen = new Pen(Color.FromArgb(230, BlendColor(color, Color.White, 0.6f)), Math.Max(1.5f, bodyWidth * 0.25f)) { LineJoin = LineJoin.Round })
+                {
+                    g.FillPolygon(bodyBrush, body);
+                    g.DrawPolygon(edgePen, body);
+                    g.DrawLines(glowPen, glow);
+                }
+
+                // 尾（浅色）→ 头（chip），头画在最上层
+                var last = points[points.Count - 1];
+                FillLineBoundShape(g, GetLineBoundShape(lg.Color, last.X, last.Y, 0.8f), BlendColor(color, Color.White, 0.4f));
+                FillLineBoundShape(g, GetLineBoundShape(lg.Color, points[0].X, points[0].Y, 1f), color);
+            }
+
+            foreach (var chip in Notes.LineChips.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick && p.Host != null))
+            {
+                float pos;
+                if (!chip.TryGetPosition(chip.Tick, out pos)) continue;
+                var shape = GetLineBoundShape(chip.Color, laneUnit * pos, GetYPositionFromTick(chip.Tick), 1f);
+                FillLineBoundShape(g, shape, GetLineKindColor(chip.Color, Color.White));
+            }
+
+            g.SmoothingMode = prevMode;
         }
 
         /// <summary>
@@ -3242,6 +3517,7 @@ namespace Ched.UI
             // SLIDE (場地Slideは最下層で描画済み)
             DrawSlideBackgrounds(dc, slides, tailTick, false);
             DrawLineNotes(dc, tailTick);
+            DrawLineBoundNotes(dc, tailTick);
 
             var airs = Notes.Airs.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick).ToList();
             var airActions = Notes.AirActions.Where(p => p.StartTick <= tailTick && p.StartTick + p.GetDuration() >= HeadTick).ToList();
@@ -3699,6 +3975,54 @@ namespace Ched.UI
             g.DrawXorRectangle(PenStyles.Dot, g.Transform.TransformPoint(selectedRect.Location), g.Transform.TransformPoint(selectedRect.Location + selectedRect.Size));
         }
 
+        /// <summary>chip / long 可以绑定的宿主：Slide（曲线除外）、PATTERN、Line。</summary>
+        private IEnumerable<ILineHost> GetLineHosts()
+        {
+            return Notes.Slides.Where(p => !p.IsBindingDisabled).Cast<ILineHost>()
+                .Concat(Notes.Holds.Where(p => p.Variant != HoldVariant.Normal))
+                .Concat(Notes.Lines);
+        }
+
+        /// <summary>tick 处离 scorePos 最近的线（1.5 lane 以内）。</summary>
+        private bool TryFindLineAt(PointF scorePos, int tick, out LineRef line)
+        {
+            return LineHostHelper.TryFindNearestLine(GetLineHosts(), tick, scorePos.X / (UnitLaneWidth + BorderThickness), 1.5f, out line);
+        }
+
+        /// <summary>绑定音符在 tick 处的点击判定范围。</summary>
+        private bool TryGetLineBoundRect(LineBoundNote note, int tick, out RectangleF rect)
+        {
+            rect = RectangleF.Empty;
+            float pos;
+            if (!note.TryGetPosition(tick, out pos)) return false;
+            float x = (UnitLaneWidth + BorderThickness) * pos;
+            float w = LineBoundNoteWidth;
+            float h = ShortNoteHeight * 1.4f;
+            // 墙上的音符向场内伸出
+            float left = note.Color == LineKind.LeftSide ? x : note.Color == LineKind.RightSide ? x - w : x - w / 2;
+            rect = new RectangleF(left, GetYPositionFromTick(tick) - h / 2, w, h).Expand(1, 3);
+            return true;
+        }
+
+        private static int GetBoundStartTick(LineBoundNote note)
+        {
+            return note is LineChip chip ? chip.Tick : ((LineLong)note).StartTick;
+        }
+
+        /// <summary>把绑定音符的起点移到 tick（long 保持长度）。</summary>
+        private static void MoveBoundNoteTo(LineBoundNote note, int tick)
+        {
+            if (note is LineChip chip)
+            {
+                chip.Tick = tick;
+                return;
+            }
+            var lineLong = (LineLong)note;
+            int duration = lineLong.EndTick - lineLong.StartTick;
+            lineLong.StartTick = tick;
+            lineLong.EndTick = lineLong.StartTick + duration;
+        }
+
         public Core.NoteCollection GetSelectedNotes()
         {
             int minTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? SelectedRange.Duration : 0);
@@ -3742,6 +4066,16 @@ namespace Ched.UI
                 && lane.StartLaneIndex + lane.StartWidth <= endLaneIndex
                 && lane.EndLaneIndex >= startLaneIndex
                 && lane.EndLaneIndex + lane.EndWidth <= endLaneIndex)));
+
+            // 绑定音符：宿主被选中时随宿主一起选中；否则看音符自身是否在范围内
+            var selectedHosts = new HashSet<ILineHost>(c.Slides.Cast<ILineHost>().Concat(c.Holds));
+            bool boundContained(LineBoundNote note, int tick)
+            {
+                float pos;
+                return tick >= minTick && tick <= maxTick && note.TryGetPosition(tick, out pos) && pos >= startLaneIndex && pos <= endLaneIndex;
+            }
+            c.LineChips.AddRange(Notes.LineChips.Where(p => selectedHosts.Contains(p.Host) || boundContained(p, p.Tick)));
+            c.LineLongs.AddRange(Notes.LineLongs.Where(p => selectedHosts.Contains(p.Host) || (boundContained(p, p.StartTick) && boundContained(p, p.EndTick))));
             return c;
         }
 
@@ -3786,7 +4120,12 @@ namespace Ched.UI
 
         public void CopySelectedNotes()
         {
-            var data = new SelectionData(SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0), UnitBeatTick, GetSelectedNotes());
+            var notes = GetSelectedNotes();
+            // 宿主不在复制范围内的绑定音符无法单独粘贴
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds));
+            notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
+            notes.LineLongs.RemoveAll(p => !hosts.Contains(p.Host));
+            var data = new SelectionData(SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0), UnitBeatTick, notes);
             Clipboard.SetDataObject(data, true);
         }
 
@@ -3889,7 +4228,10 @@ namespace Ched.UI
                 .Concat(data.SelectedNotes.Airs.Select(p => new InsertAirOperation(Notes, p)))
                 .Concat(data.SelectedNotes.AirActions.Select(p => new InsertAirActionOperation(Notes, p)))
                 .Concat(data.SelectedNotes.AirSlides.Select(p => new InsertAirSlideOperation(Notes, p)))
-                .Concat(data.SelectedNotes.Crushes.Select(p => new InsertCrushOperation(Notes, p)));
+                .Concat(data.SelectedNotes.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
+                // 绑定音符的 tick 相对宿主保存，宿主平移后自动跟随
+                .Concat(data.SelectedNotes.LineChips.Select(p => new InsertLineChipOperation(Notes, p)))
+                .Concat(data.SelectedNotes.LineLongs.Select(p => new InsertLineLongOperation(Notes, p)));
             var composite = new CompositeOperation("从剪贴板粘贴", op.ToList());
             composite.Redo(); // 追加書くの面倒になったので許せ
             return composite;
@@ -4145,7 +4487,20 @@ namespace Ched.UI
                 return new RemoveSlaNoteOperation(Notes, p);
             });
 
-            var opList = taps.Cast<IOperation>().Concat(extaps).Concat(flicks).Concat(damages)
+            // 绑定音符先于宿主删除（宿主删除时剩下的绑定音符由 NoteCollection 一并移走）
+            var lineChips = selected.LineChips.Select(p =>
+            {
+                Notes.Remove(p);
+                return new RemoveLineChipOperation(Notes, p);
+            });
+            var lineLongs = selected.LineLongs.Select(p =>
+            {
+                Notes.Remove(p);
+                return new RemoveLineLongOperation(Notes, p);
+            });
+
+            var opList = lineChips.Cast<IOperation>().Concat(lineLongs)
+                .Concat(taps).Concat(extaps).Concat(flicks).Concat(damages)
                 .Concat(holds).Concat(slides).Concat(airSlides).Concat(crushes).Concat(slas)
                 .Concat(airs).Concat(airActions)
                 .ToList();
@@ -4312,6 +4667,11 @@ namespace Ched.UI
             private Dictionary<IAirable, HashSet<Air>> AirDictionary { get; } = new Dictionary<IAirable, HashSet<Air>>();
             private Dictionary<IAirable, HashSet<AirAction>> AirActionDictionary { get; } = new Dictionary<IAirable, HashSet<AirAction>>();
 
+            /// <summary>
+            /// 删除宿主(Slide/HOLD/Line)时一并移走的绑定音符。宿主被加回(撤销)时恢复。
+            /// </summary>
+            private Dictionary<ILineHost, List<LineBoundNote>> BoundNoteStash { get; } = new Dictionary<ILineHost, List<LineBoundNote>>();
+
             public IReadOnlyCollection<Tap> Taps { get { return source.Taps; } }
             public IReadOnlyCollection<ExTap> ExTaps { get { return source.ExTaps; } }
             public IReadOnlyCollection<Hold> Holds { get { return source.Holds; } }
@@ -4324,6 +4684,8 @@ namespace Ched.UI
             public IReadOnlyCollection<AirSlide> AirSlides { get { return source.AirSlides; } }
             public IReadOnlyCollection<SlaNote> Slas { get { return source.Slas; } }
             public IReadOnlyCollection<Line> Lines { get { return source.Lines; } }
+            public IReadOnlyCollection<LineChip> LineChips { get { return source.LineChips; } }
+            public IReadOnlyCollection<LineLong> LineLongs { get { return source.LineLongs; } }
 
             public NoteCollection(Core.NoteCollection src)
             {
@@ -4350,12 +4712,14 @@ namespace Ched.UI
             public void Add(Hold note)
             {
                 source.Holds.Add(note);
+                RestoreBoundNotes(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
             public void Add(Slide note)
             {
                 source.Slides.Add(note);
+                RestoreBoundNotes(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -4410,6 +4774,21 @@ namespace Ched.UI
             public void Add(Line note)
             {
                 source.Lines.Add(note);
+                RestoreBoundNotes(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Add(LineChip note)
+            {
+                if (source.LineChips.Contains(note)) return;
+                source.LineChips.Add(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Add(LineLong note)
+            {
+                if (source.LineLongs.Contains(note)) return;
+                source.LineLongs.Add(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -4428,12 +4807,14 @@ namespace Ched.UI
             public void Remove(Hold note)
             {
                 source.Holds.Remove(note);
+                StashBoundNotes(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
             public void Remove(Slide note)
             {
                 source.Slides.Remove(note);
+                StashBoundNotes(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -4484,7 +4865,51 @@ namespace Ched.UI
             public void Remove(Line note)
             {
                 source.Lines.Remove(note);
+                StashBoundNotes(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Remove(LineChip note)
+            {
+                source.LineChips.Remove(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Remove(LineLong note)
+            {
+                source.LineLongs.Remove(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            /// <summary>绑定在指定宿主上的 chip / long。</summary>
+            public IEnumerable<LineBoundNote> GetBoundNotes(ILineHost host)
+            {
+                return source.LineChips.Where(p => p.Host == host).Cast<LineBoundNote>()
+                    .Concat(source.LineLongs.Where(p => p.Host == host));
+            }
+
+            private void StashBoundNotes(ILineHost host)
+            {
+                var bound = GetBoundNotes(host).ToList();
+                if (bound.Count == 0) return;
+                foreach (var note in bound)
+                {
+                    if (note is LineChip chip) source.LineChips.Remove(chip);
+                    else if (note is LineLong lineLong) source.LineLongs.Remove(lineLong);
+                }
+                BoundNoteStash[host] = bound;
+            }
+
+            private void RestoreBoundNotes(ILineHost host)
+            {
+                List<LineBoundNote> bound;
+                if (!BoundNoteStash.TryGetValue(host, out bound)) return;
+                BoundNoteStash.Remove(host);
+                foreach (var note in bound)
+                {
+                    if (note is LineChip chip) { if (!source.LineChips.Contains(chip)) source.LineChips.Add(chip); }
+                    else if (note is LineLong lineLong) { if (!source.LineLongs.Contains(lineLong)) source.LineLongs.Add(lineLong); }
+                }
             }
 
             public IEnumerable<Air> GetReferencedAir(IAirable note)
@@ -4509,7 +4934,8 @@ namespace Ched.UI
                 int lastCrushTick = Crushes.Count == 0 ? 0 : Crushes.Max(p => p.EndTick);
                 int lastSlaTick = Slas.Count == 0 ? 0 : Slas.Max(p => p.EndTick);
                 int lastLineTick = Lines.Count == 0 ? 0 : Lines.Max(p => p.StartTick + p.GetDuration());
-                return Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastAirSlideTick, lastCrushTick)), lastSlaTick), lastLineTick);
+                int lastBoundTick = Math.Max(LineChips.Count == 0 ? 0 : LineChips.Max(p => p.Tick), LineLongs.Count == 0 ? 0 : LineLongs.Max(p => p.EndTick));
+                return Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastAirSlideTick, lastCrushTick)), lastSlaTick), lastLineTick), lastBoundTick);
             }
 
 
@@ -4529,6 +4955,8 @@ namespace Ched.UI
                 foreach (var note in collection.AirSlides) Add(note);
                 foreach (var note in collection.Slas) Add(note);
                 foreach (var note in collection.Lines) Add(note);
+                foreach (var note in collection.LineChips) Add(note);
+                foreach (var note in collection.LineLongs) Add(note);
             }
 
             public void Clear()
@@ -4537,6 +4965,7 @@ namespace Ched.UI
 
                 AirDictionary.Clear();
                 AirActionDictionary.Clear();
+                BoundNoteStash.Clear();
 
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -4571,7 +5000,9 @@ namespace Ched.UI
         AirSlide = 1 << 10,
         SlaNote = 1 << 11,
         SmartAir = 1 << 12,
-        Line = 1 << 13
+        Line = 1 << 13,
+        LineChip = 1 << 14,
+        LineLong = 1 << 15
     }
 
     public struct AirDirection
@@ -4700,6 +5131,8 @@ namespace Ched.UI
             res.AirSlides = collection.AirSlides.ToList();
             res.Slas = collection.Slas.ToList();
             res.Lines = collection.Lines.ToList();
+            res.LineChips = collection.LineChips.ToList();
+            res.LineLongs = collection.LineLongs.ToList();
             return res;
         }
     }

@@ -17,6 +17,8 @@ namespace Ched.UI
         /// </summary>
         public string CheckIllegalPos()
         {
+            return 0;
+            // 这是音击写谱器，和中二无关
             var errors = new List<string>();
             var notes = NoteView.Notes;
             foreach (var tap in notes.Taps)
@@ -47,8 +49,28 @@ namespace Ched.UI
                 .ToList();
             for (int i = 0; i < fields.Count; i++)
                 for (int j = i + 1; j < fields.Count && fields[j].Start < fields[i].End; j++)
-                    warnings.Add(string.Format("Warning: 场地重叠：tick {0}-{1} 与 tick {2}-{3}（同一时间只能有一个场地）",
+                    warnings.Add(string.Format("场地重叠：tick {0}-{1} 与 tick {2}-{3}",
                         fields[i].Start, fields[i].End, fields[j].Start, fields[j].End));
+            return warnings;
+        }
+
+        /// <summary>
+        /// 检查 chip / long 是否还落在宿主的线上（宿主被改成曲线、缩短等情况下会失效）。
+        /// </summary>
+        public List<string> CheckLineBoundNotes()
+        {
+            var warnings = new List<string>();
+            var notes = NoteView.Notes;
+            foreach (var chip in notes.LineChips)
+            {
+                if (!chip.TryGetPosition(chip.Tick, out _))
+                    warnings.Add(string.Format("CHIP 不在所绑定的线上（tick {0}）", chip.Tick));
+            }
+            foreach (var lineLong in notes.LineLongs)
+            {
+                if (!lineLong.TryGetPosition(lineLong.StartTick, out _) || !lineLong.TryGetPosition(lineLong.EndTick, out _))
+                    warnings.Add(string.Format("LONG 时间超出所绑定的线（tick {0}-{1}）", lineLong.StartTick, lineLong.EndTick));
+            }
             return warnings;
         }
 
@@ -68,18 +90,18 @@ namespace Ched.UI
                 string name = HoldVariants.DisplayName(hold.Variant);
                 if (!HoldVariants.IsAvailable(hold.Variant))
                 {
-                    messages.Add(string.Format("Warning: {0} 段落目前不可用，已保留 HOLD（tick {1}）", name, hold.StartTick));
+                    messages.Add(string.Format("{0} 段落目前不可用，已保留 HOLD（tick {1}）", name, hold.StartTick));
                     continue;
                 }
                 if (!HoldVariants.IsValidWidth(hold.Variant, hold.Width))
                 {
-                    messages.Add(string.Format("Warning: {0} 段落宽度必须是 {1} 的倍数且不超过 {4}（当前 {2}），已保留 HOLD（tick {3}）",
+                    messages.Add(string.Format("{0} 多k段落未渲染",
                         name, HoldVariants.WidthUnit(hold.Variant), hold.Width, hold.StartTick, Core.Constants.LanesCount));
                     continue;
                 }
                 if (hold.LaneIndex < 0 || hold.LaneIndex + hold.Width > Core.Constants.LanesCount)
                 {
-                    messages.Add(string.Format("Warning: {0} 段落的墙必须位于游戏区 0-{1} 内（当前 lane {2}，宽 {3}），已保留 HOLD（tick {4}）",
+                    messages.Add(string.Format("{0} 段落的墙必须位于游戏区 0-{1} 内（当前 lane {2}，宽 {3}），已保留 HOLD（tick {4}）",
                         name, Core.Constants.LanesCount, hold.LaneIndex, hold.Width, hold.StartTick));
                     continue;
                 }
@@ -87,11 +109,24 @@ namespace Ched.UI
                     notes.GetReferencedAir(p).Any() || notes.GetReferencedAirAction(p).Any() || notes.AirSlides.Any(a => a.ParentNote == p));
                 if (hasAir)
                 {
-                    messages.Add(string.Format("Warning: 段落 HOLD 上挂有 AIR，无法替换（tick {0}）", hold.StartTick));
+                    messages.Add(string.Format("段落 HOLD 上挂有 AIR，这是什么游戏", hold.StartTick));
                     continue;
                 }
 
                 var result = HoldVariants.Compile(hold);
+
+                // 绑定在 PATTERN 上的 chip / long 改绑到生成的场地(墙)与 Slide(红绿蓝)上。
+                // 必须排在删除 HOLD 之前，否则会被当作 HOLD 的附属音符一起移走。
+                foreach (var bound in notes.GetBoundNotes(hold).ToList())
+                {
+                    ILineHost target = bound.IsSide ? result.Field
+                        : bound.Ordinal < result.Slides.Count ? result.Slides[bound.Ordinal] : null;
+                    if (target == null) continue;
+                    var before = bound.CaptureState();
+                    bound.Bind(target, bound.Color, 0);
+                    operations.Add(new Operations.ChangeLineBoundNoteOperation(bound, before, bound.CaptureState(), "改绑到场地/Slide"));
+                }
+
                 operations.Add(new Operations.RemoveHoldOperation(notes, hold));
                 operations.Add(new Operations.InsertSlideOperation(notes, result.Field));
                 foreach (var slide in result.Slides)
@@ -113,6 +148,7 @@ namespace Ched.UI
         /// </summary>
         public bool C2SCheck()
         {
+            
             // 先替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
             var variantMessages = ReplaceHoldVariants();
 
@@ -228,6 +264,7 @@ namespace Ched.UI
 
             // 场地重叠仅为 warning，不阻止检查通过
             messages.AddRange(CheckFieldOverlap());
+            messages.AddRange(CheckLineBoundNotes());
 
             if (messages.Count > 0)
             {
