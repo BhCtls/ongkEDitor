@@ -498,7 +498,8 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// ベジェ曲線 / フィット曲線モードに切り替えます。
+        /// 折線 Slide にベジェ曲線 / フィット曲線の制御点を追加する状態に切り替えます。
+        /// 制御点は Ongeki Check（C2S チェック）で烘焙されて初めて実際の曲線になります。
         /// NewNoteType の変更で Slide の変体が Normal に戻るため、切り替え前の変体を復元します。
         /// </summary>
         public void SetSlideCurveMode(bool isFit)
@@ -2607,7 +2608,7 @@ namespace Ched.UI
                                 }
 
                                 // 中継点（既存のSlideのパス上にStepTapを追加）
-                                // SlideCurve 模式时，只有未命中 AirSlide 才检测 Slide 背景
+                                // 添加曲线控制点时，只有未命中 AirSlide 才检测 Slide 背景
                                 foreach (var note in Notes.Slides.Reverse())
                                 {
                                     // 变体(场地等)与普通 Slide 互不吸附：只向同一变体的 Slide 添加中继点，

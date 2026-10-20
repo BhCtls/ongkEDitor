@@ -197,7 +197,7 @@ namespace Ched.UI
                 bool isFit = noteView.IsNewSlideStepFit;
                 noteView.NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
                 noteView.IsNewSlideStepVisible = true;
-                // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線モードと変体を復元する
+                // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線制御点の追加状態と変体を復元する
                 noteView.IsNewSlideStepCurve = isCurve;
                 noteView.IsNewSlideStepFit = isFit;
                 noteView.NewSlideVariant = variant;
