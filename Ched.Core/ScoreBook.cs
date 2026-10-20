@@ -143,16 +143,7 @@ namespace Ched.Core
 
             if (fileVersion.Major < 3)
             {
-                var notes = doc["score"]["notes"];
-                var types = new[] { notes["airs"], notes["airActions"],notes["airSlides"] }.SelectMany(p => p.Select(q => (JObject)q["parentNote"])).Where(p => p.ContainsKey("$type"));
-                foreach (var obj in types)
-                {
-                    string type = obj["$type"].ToString();
-                    type = System.Text.RegularExpressions.Regex.Replace(type, "Ched$", "Ched.Core").Replace("Components", "Core");
-                    obj["$type"] = type;
-                }
-
-                var susExportArgs = doc["exporterArgs"]["sus"];
+                var susExportArgs = doc["exporterArgs"]?["sus"];
                 var exportArgs = new JObject();
                 if (susExportArgs != null) exportArgs.Add("Ched.Plugins.SusExportPlugin", susExportArgs.ToString());
                 doc.Remove("exporterArgs");

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -198,29 +198,6 @@ namespace Ched.Networking
                 if (sla.GetDuration() <= 0) throw new ArgumentException("SLA duration 必须大于 0。");
             }
 
-            foreach (var action in model.Notes.AirActions)
-            {
-                if (action.ParentNote == null) throw new ArgumentException("AIR-ACTION 缺少 parentNote。");
-                foreach (var note in action.ActionNotes)
-                    if (note.Offset <= 0) throw new ArgumentException("AIR-ACTION offset 必须大于 0。");
-            }
-
-            foreach (var air in model.Notes.Airs)
-                if (air.ParentNote == null) throw new ArgumentException("AIR 缺少 parentNote。");
-
-            foreach (var airSlide in model.Notes.AirSlides)
-            {
-                // StartLaneIndex/StartWidth は親ノートに束縛されていると親の正当な位置を返すため、
-                // 送信された startLaneIndex/startWidth の不正値がすり抜ける。生の値も検証する。
-                ValidatePosition(airSlide.RawStartTick, airSlide.RawStartLaneIndex, airSlide.RawStartWidth, "AIR-SLIDE 起点（本地值）");
-                ValidatePosition(airSlide.StartTick, airSlide.StartLaneIndex, airSlide.StartWidth, "AIR-SLIDE");
-                foreach (var note in airSlide.AirSlideNotes)
-                    ValidatePosition(note.Tick, note.LaneIndex, note.Width, "AIR-SLIDE 节点");
-                // 点ごとの範囲チェックでは検出できない全体の整合性（tick 重複・起点以前の中継点・
-                // 非有限 height など）を AirSlide 自身に検証させる。
-                airSlide.ValidateGeometry();
-            }
-
             foreach (var crush in model.Notes.Crushes)
             {
                 if (crush.CrushLanes.Count == 0) throw new ArgumentException("CRUSH 至少需要一段 CrushLane。");
@@ -252,7 +229,7 @@ namespace Ched.Networking
 
                 var type = typeof(NoteCollection).Assembly.GetType(typeName, false);
                 if (type == null || (!typeof(NoteBase).IsAssignableFrom(type)
-                    && !typeof(IAirable).IsAssignableFrom(type)
+                    && !typeof(INotePosition).IsAssignableFrom(type)
                     && !typeof(ILongNote).IsAssignableFrom(type)
                     && type.Namespace != "Ched.Core.Notes"))
                     throw new JsonSerializationException("不允许的类型：" + typeName);

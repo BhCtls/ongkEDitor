@@ -27,13 +27,7 @@ namespace Ched.Core
         [Newtonsoft.Json.JsonProperty]
         private List<Damage> damages;
         [Newtonsoft.Json.JsonProperty]
-        private List<Air> airs;
-        [Newtonsoft.Json.JsonProperty]
-        private List<AirAction> airActions;
-        [Newtonsoft.Json.JsonProperty]
         private List<Crush> crushes;
-        [Newtonsoft.Json.JsonProperty]
-        private List<AirSlide> airSlides;
         [Newtonsoft.Json.JsonProperty]
         private List<SlaNote> slas;
         [Newtonsoft.Json.JsonProperty]
@@ -67,18 +61,6 @@ namespace Ched.Core
             set { slides = value; }
         }
 
-        public List<Air> Airs
-        {
-            get { return airs; }
-            set { airs = value; }
-        }
-
-        public List<AirAction> AirActions
-        {
-            get { return airActions; }
-            set { airActions = value; }
-        }
-
         public List<Flick> Flicks
         {
             get { return flicks; }
@@ -95,12 +77,6 @@ namespace Ched.Core
         {
             get { return crushes; }
             set { crushes = value; }
-        }
-
-        public List<AirSlide> AirSlides
-        {
-            get { return airSlides; }
-            set { airSlides = value; }
         }
 
         public List<SlaNote> Slas
@@ -133,12 +109,9 @@ namespace Ched.Core
             ExTaps = new List<ExTap>();
             Holds = new List<Hold>();
             Slides = new List<Slide>();
-            Airs = new List<Air>();
-            AirActions = new List<AirAction>();
             Flicks = new List<Flick>();
             Damages = new List<Damage>();
             Crushes = new List<Crush>();
-            AirSlides = new List<AirSlide>();
             Slas = new List<SlaNote>();
             Lines = new List<Line>();
             LineChips = new List<LineChip>();
@@ -151,12 +124,9 @@ namespace Ched.Core
             ExTaps = collection.ExTaps.ToList();
             Holds = collection.Holds.ToList();
             Slides = collection.Slides.ToList();
-            Airs = collection.Airs.ToList();
-            AirActions = collection.AirActions.ToList();
             Flicks = collection.Flicks.ToList();
             Damages = collection.Damages.ToList();
             Crushes = collection.Crushes.ToList();
-            AirSlides = collection.AirSlides.ToList();
             Slas = collection.Slas.ToList();
             Lines = collection.Lines.ToList();
             LineChips = collection.LineChips.ToList();
@@ -174,46 +144,14 @@ namespace Ched.Core
         public int GetLastTick()
         {
             var shortNotes = GetShortNotes().ToList();
-            var longNotes = Holds.Cast<ILongNote>().Concat(Slides).Concat(AirActions).ToList();
+            var longNotes = Holds.Cast<ILongNote>().Concat(Slides).ToList();
             int lastShortNoteTick = shortNotes.Count == 0 ? 0 : shortNotes.Max(p => p.Tick);
             int lastLongNoteTick = longNotes.Count == 0 ? 0 : longNotes.Max(p => p.StartTick + p.GetDuration());
-            int lastAirSlideTick = AirSlides.Count == 0 ? 0 : AirSlides.Max(p => p.StartTick + p.GetDuration());
             int lastCrushTick = Crushes.Count == 0 ? 0 : Crushes.Max(p => p.EndTick);
             int lastSlaTick = Slas.Count == 0 ? 0 : Slas.Max(p => p.EndTick);
             int lastLineTick = Lines.Count == 0 ? 0 : Lines.Max(p => p.StartTick + p.GetDuration());
             int lastBoundTick = Math.Max(LineChips.Count == 0 ? 0 : LineChips.Max(p => p.Tick), LineLongs.Count == 0 ? 0 : LineLongs.Max(p => p.EndTick));
-            return Math.Max(Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastAirSlideTick, lastCrushTick)), lastSlaTick), lastLineTick), lastBoundTick);
-        }
-
-        /// <summary>
-        /// Air 系ノートの親として参照できるすべてのノートを取得します。
-        /// </summary>
-        public IEnumerable<IAirable> GetAirables()
-        {
-            return GetShortNotes().Cast<IAirable>()
-                .Concat(Holds.SelectMany(p => new IAirable[] { p.StartNote, p.EndNote }))
-                .Concat(Slides.SelectMany(p => new IAirable[] { p.StartNote }.Concat(p.StepNotes)));
-        }
-
-        /// <summary>
-        /// AirSlide の保存済み起点から、現在のコレクション内にある親ノートを再解決します。
-        /// 一意に特定できない場合はローカル起点のまま保持します。
-        /// </summary>
-        public void ResolveAirSlideParents()
-        {
-            var candidates = new HashSet<IAirable>(GetAirables());
-            foreach (var airSlide in AirSlides)
-            {
-                if (airSlide == null) continue;
-                if (airSlide.ParentNote != null && candidates.Contains(airSlide.ParentNote)) continue;
-                if (!airSlide.TryRebindParent(candidates)) airSlide.DetachParent();
-            }
-        }
-
-        [System.Runtime.Serialization.OnDeserialized]
-        private void OnDeserialized(System.Runtime.Serialization.StreamingContext context)
-        {
-            ResolveAirSlideParents();
+            return Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastCrushTick, lastSlaTick)), lastLineTick), lastBoundTick);
         }
 
         /// <summary>
@@ -222,14 +160,6 @@ namespace Ched.Core
         public IEnumerable<CrushNote> GetGeneratedCrushNotes()
         {
             return Crushes.SelectMany(c => c.CrushNotes);
-        }
-
-        /// <summary>
-        /// 全AirSlideの中継点を取得します。
-        /// </summary>
-        public IEnumerable<AirSlideNote> GetAirSlideNotes()
-        {
-            return AirSlides.SelectMany(s => s.AirSlideNotes);
         }
 
         public void UpdateTicksPerBeat(double factor)
@@ -265,9 +195,6 @@ namespace Ched.Core
                     step.TickOffset = (int)(step.TickOffset * factor);
             }
 
-            foreach (var action in AirActions.SelectMany(p => p.ActionNotes))
-                action.Offset = (int)(action.Offset * factor);
-
             foreach (var crush in Crushes)
             {
                 crush.StartTick = (int)(crush.StartTick * factor);
@@ -279,12 +206,6 @@ namespace Ched.Core
                     lane.EndTick = (int)(lane.EndTick * factor);
                 }
                 crush.RegenerateNotes();
-            }
-
-            foreach (var airSlide in AirSlides)
-            {
-                foreach (var note in airSlide.AirSlideNotes)
-                    note.Tick = (int)(note.Tick * factor);
             }
         }
     }

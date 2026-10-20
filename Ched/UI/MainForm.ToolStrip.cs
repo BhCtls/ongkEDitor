@@ -212,7 +212,6 @@ namespace Ched.UI
                 lastSlideVariant = SlideVariant.PinkPurpleField;
                 selectSlideVariant(lastSlideVariant);
             }));
-            var airActionButton = shortcutItemBuilder.BuildItem(Commands.SelectAirAction, "AIR-ACTION", Resources.AirActionIcon);
             // FLICK（幅固定、左右方向）。ドロップダウンで方向を選ぶ
             var flickLeftIcon = CreateFlickIcon(FlickDirection.Left);
             var flickRightIcon = CreateFlickIcon(FlickDirection.Right);
@@ -244,7 +243,6 @@ namespace Ched.UI
             };
 
             var damageButton = shortcutItemBuilder.BuildItem(Commands.SelectDamage, "DAMAGE", Resources.DamgeIcon);
-            var airSlideButton = shortcutItemBuilder.BuildItem(Commands.SelectAirSlide, "AIR-SLIDE", Resources.AirSlideIcon);
             var slaButton = shortcutItemBuilder.BuildItem(Commands.SelectSla, "SLA", Resources.SlaIcon);
 
             // CRUSH：下拉选择快速变体
@@ -286,29 +284,6 @@ namespace Ched.UI
                     return;
                 }
                 crushButton.Text = "CRUSH";
-            };
-
-            var airKind = new CheckableToolStripSplitButton()
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Image
-            };
-            airKind.Text = "AIR";
-            airKind.Click += (s, e) => noteView.NewNoteType = NoteType.Air;
-            airKind.DropDown.Items.AddRange(new ToolStripItem[]
-            {
-                new ToolStripMenuItem(MainFormStrings.AirUp, Resources.AirUpIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Center)),
-                new ToolStripMenuItem(MainFormStrings.AirLeftUp, Resources.AirLeftUpIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Left)),
-                new ToolStripMenuItem(MainFormStrings.AirRightUp, Resources.AirRightUpIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Right)),
-                new ToolStripMenuItem(MainFormStrings.AirDown, Resources.AirDownIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Down, HorizontalAirDirection.Center)),
-                new ToolStripMenuItem(MainFormStrings.AirLeftDown, Resources.AirLeftDownIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Down, HorizontalAirDirection.Left)),
-                new ToolStripMenuItem(MainFormStrings.AirRightDown, Resources.AirRightDownIcon, (s, e) => noteView.AirDirection = new AirDirection(VerticalAirDirection.Down, HorizontalAirDirection.Right)),
-                new ToolStripSeparator(),
-                new ToolStripMenuItem(MainFormStrings.SmartAir, Resources.AirUpIcon, (s, e) => ShortcutManager.CommandSource.ExecuteCommand(Commands.SelectSmartAir))
-            });
-            airKind.Image = Resources.AirUpIcon;
-            ShortcutManager.ShortcutUpdated += (s, e) =>
-            {
-                UpdateAirKindText();
             };
 
             var quantizeTicks = new int[]
@@ -353,64 +328,20 @@ namespace Ched.UI
                 slideVariantKind.Checked = (noteView.NewNoteType.HasFlag(NoteType.Slide) || noteView.NewNoteType.HasFlag(NoteType.SlideCurve)) && noteView.NewSlideVariant != SlideVariant.Normal;
                 slideCurveKind.Checked = (noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.IsNewSlideStepCurve) || (noteView.NewNoteType.HasFlag(NoteType.SlideCurve) && noteView.IsNewSlideStepFit);
                 slideCurveKind.Image = noteView.IsNewSlideStepFit ? Resources.SlideFitIcon : Resources.SlideCurveIcon;
-                airKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Air) || noteView.NewNoteType.HasFlag(NoteType.SmartAir);
-                UpdateAirKindText();
-                UpdateAirKindImage();
-                airActionButton.Checked = noteView.NewNoteType.HasFlag(NoteType.AirAction);
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
                 lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
                 lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
-                airSlideButton.Checked = noteView.NewNoteType.HasFlag(NoteType.AirSlide);
                 slaButton.Checked = noteView.NewNoteType.HasFlag(NoteType.SlaNote);
                 UpdateCrushVariantMenu();
-            };
-
-            noteView.AirDirectionChanged += (s, e) =>
-            {
-                UpdateAirKindImage();
             };
 
             noteView.CrushVariantChanged += (s, e) =>
             {
                 UpdateCrushVariantMenu();
             };
-
-            void UpdateAirKindText()
-            {
-                bool isSmart = noteView.NewNoteType == NoteType.SmartAir;
-                string command = isSmart ? Commands.SelectSmartAir : Commands.SelectAir;
-                string text = isSmart ? MainFormStrings.SmartAir : "AIR";
-                if (ShortcutManager.ResolveShortcutKey(command, out Keys key))
-                    text += $" ({key.ToShortcutChar()})";
-                airKind.Text = text;
-            }
-
-            void UpdateAirKindImage()
-            {
-                if (noteView.NewNoteType == NoteType.SmartAir)
-                {
-                    airKind.Image = Resources.AirUpIcon;
-                    return;
-                }
-
-                switch (noteView.AirDirection.HorizontalDirection)
-                {
-                    case HorizontalAirDirection.Center:
-                        airKind.Image = noteView.AirDirection.VerticalDirection == VerticalAirDirection.Up ? Resources.AirUpIcon : Resources.AirDownIcon;
-                        break;
-
-                    case HorizontalAirDirection.Left:
-                        airKind.Image = noteView.AirDirection.VerticalDirection == VerticalAirDirection.Up ? Resources.AirLeftUpIcon : Resources.AirLeftDownIcon;
-                        break;
-
-                    case HorizontalAirDirection.Right:
-                        airKind.Image = noteView.AirDirection.VerticalDirection == VerticalAirDirection.Up ? Resources.AirRightUpIcon : Resources.AirRightDownIcon;
-                        break;
-                }
-            }
 
             // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]

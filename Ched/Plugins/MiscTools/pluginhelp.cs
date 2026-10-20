@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Text;
 using System.Windows.Forms;
@@ -106,43 +106,35 @@ namespace Ched.Plugins
             AppendEntry(sb, PluginStrings.SlideNoiseKnitter, "保持选区内蓝条的首节点、尾节点和总时长不变，按每小节 128 等分重新生成隐藏中继点，轨道左右严格交替摆动，形成噪音型蓝条。");
             AppendEntry(sb, PluginStrings.SlideConnector, "把选区内尾首相接的一对一蓝条强制连接成一条。");
             AppendEntry(sb, PluginStrings.SlideMerger, "简单slide合并，把选区内终点和起点相同的蓝条拼接成一条。");
-            AppendEntry(sb, PluginStrings.SlideSplitter, "在当前光标所在 tick 处分割穿过该位置且已有节点的蓝条，并把终点 AIR 或 AIR-ACTION 转移到后半段。");
+            AppendEntry(sb, PluginStrings.SlideSplitter, "在当前光标所在 tick 处分割穿过该位置且已有节点的蓝条，。");
             AppendEntry(sb, PluginStrings.SlideReverser, "上下翻转slide。");
             AppendEntry(sb, PluginStrings.SlideToFlickConverter, "蓝条按中继点而非固定时间转换为一组Flick。");
-            AppendEntry(sb, PluginStrings.SlideToAirSlideConverter, "把选区内的蓝条转成 AIR-SLIDE，起点需有可挂 AIR 的音符；原蓝条上的 AIR/AIR-ACTION 会被删除。");
-            AppendEntry(sb, PluginStrings.AirSlideSplitter, "在当前光标所在 tick 处切割 AIR-SLIDE；切点需有位置完全一致且未挂其他 AIR-SLIDE 的音符。");
             AppendEntry(sb, PluginStrings.SlideHolePuncher, "以当前框选的时间和轨道范围为孔洞，在穿过该区域的蓝条上插入隐藏节点并避开选区。");
             AppendEntry(sb, PluginStrings.SlideTrimmer, "让蓝条避让指定轨道范围。");
 
             AppendSection(sb, "轨道整理");
             AppendEntry(sb, PluginStrings.NoteLaneNormalizer, "选区删除出界。不选区则二次确认是否整理全谱面。");
-            AppendEntry(sb, PluginStrings.SlideAirSlideLaneNormalizer, "只整理 Slide 和 AIR-SLIDE 的轨道范围。");
             AppendEntry(sb, PluginStrings.LeftMirrorNormalizer, "按 lane 8 为中心生成左镜像用宽度。");
 
             AppendSection(sb, "统计");
-            AppendEntry(sb, PluginStrings.ComboCalculator, "统计当前谱面的总 Combo。每个crush或者airslide会多算1，slide偶尔多算1");
+            AppendEntry(sb, PluginStrings.ComboCalculator, "统计当前谱面的总 Combo（沿用旧规则，仅供参考）。");
 
             AppendSection(sb, "图片转Slide");
             AppendEntry(sb, "图片转 Slide(Beta)", "将图片转换为Slide。目前在优化中。而且，本插件按格拟合，有时需手动调整以匹配斜率。");
             AppendEntry(sb, "图片转 Crush(没做)", "将图片转换为16width*20height Crush。目前在优化中。可以自己以0.5高度点击对应格点。");
 
-            AppendSection(sb, "导入导出格式");
-            AppendEntry(sb, PluginStrings.C2sFormat, "可导入导出舞萌、中二、Nos、margrete UGC文件");
 
-            AppendSection(sb, "导入或导出格式");
+            AppendSection(sb, "导入格式");
             AppendEntry(sb, PluginStrings.C2sFormat, "可导入音击谱面（仅保留采音、bpm数据、彩色线数据等）");
 
             AppendSection(sb, "C2S检查");
-            AppendEntry(sb, "曲线烘焙", "烘焙 Slide-Curve / AIR-SLIDE 曲线控制点；Slide-Fit 会转换为两条交叉编织的 zigzag Slide。");
-            AppendEntry(sb, "AirSlide 自动重绑", "在偶发bug的情况下尽可能的保留airSlide。");
-            AppendEntry(sb, "无效 Air 清理", "解决【不能实例化IAirable音符】问题");
+            AppendEntry(sb, "曲线烘焙", "烘焙 Slide-Curve 曲线控制点；Slide-Fit 会转换为两条交叉编织的 zigzag Slide。");
             AppendEntry(sb, "去除重复短音符", "删除完全重叠的 Tap / ExTap / Flick 。如果宽度被内包了不清理");
             AppendEntry(sb, "金头Marker", "标注ExHold/ExSlide");
             AppendEntry(sb, "宽度检查", "检查并警告音符宽度超过 16。目前官谱不允许宽度>16");
 
             AppendSection(sb, "常见问题");
             AppendEntry(sb, "Slide-Curve拟合出了奇异搞笑的slide", "Slide-Curve需要前后为【可见节点】。");
-            AppendEntry(sb, "不能实例化Air，或delete buggy airs会删除起点位置相同绑定音符不同的多条Airslide和很长的airslide", "ai屎山，需要改底层解决");
             AppendEntry(sb, "提issue/pr/修ai屎", "QQ 1084701403");
 
             AppendSection(sb, "帮助");

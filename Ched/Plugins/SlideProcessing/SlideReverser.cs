@@ -19,19 +19,10 @@ namespace Ched.Plugins
             var range = args.GetSelectedRange();
             int startTick = range.Duration < 0 ? range.StartTick + range.Duration : range.StartTick;
             int endTick = range.Duration < 0 ? range.StartTick : range.StartTick + range.Duration;
-            var endStepDic = score.Notes.Slides.ToDictionary(p => p, p => p.StepNotes.OrderByDescending(q => q.TickOffset).First());
-            var airStepDic = score.Notes.Airs
-                .Where(p => endStepDic.Values.Contains(p.ParentNote))
-                .ToDictionary(p => p.ParentNote as Slide.StepTap, p => p);
-            var airActionStepDic = score.Notes.AirActions
-                .Where(p => endStepDic.Values.Contains(p.ParentNote))
-                .ToDictionary(p => p.ParentNote as Slide.StepTap, p => p);
-
             var targets = score.Notes.Slides
                 .Where(p => p.StartTick >= startTick && p.StartTick + p.GetDuration() <= endTick)
                 .Where(p => p.StartLaneIndex >= range.StartLaneIndex && p.StartLaneIndex + p.StartWidth <= range.StartLaneIndex + range.SelectedLanesCount)
                 .Where(p => p.StepNotes.All(q => q.LaneIndex >= range.StartLaneIndex && q.LaneIndex + q.Width <= range.StartLaneIndex + range.SelectedLanesCount))
-                .Where(p => !airStepDic.ContainsKey(endStepDic[p]) && !airActionStepDic.ContainsKey(endStepDic[p]))
                 .ToList();
             if (targets.Count == 0) return;
             var results = targets.Select(p =>

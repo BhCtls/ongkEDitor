@@ -249,9 +249,8 @@ namespace Ched.UI
             var holdsTick = notes.Holds.Where(p => p.Variant == HoldVariant.Normal).SelectMany(p => new int[] { p.StartTick, p.StartTick + p.Duration });
             var lineChipsTick = notes.LineChips.Select(p => p.Tick);
             var lineLongsTick = notes.LineLongs.SelectMany(p => new int[] { p.StartTick, p.EndTick });
-            var airActionsTick = notes.AirActions.SelectMany(p => p.ActionNotes.Select(q => p.StartTick + q.Offset));
 
-            return shortNotesTick.Concat(holdsTick).Concat(lineChipsTick).Concat(lineLongsTick).Concat(airActionsTick);
+            return shortNotesTick.Concat(holdsTick).Concat(lineChipsTick).Concat(lineLongsTick);
         }
     }
 

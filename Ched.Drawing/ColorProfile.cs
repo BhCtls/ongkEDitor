@@ -46,11 +46,6 @@ namespace Ched.Drawing
         public Color FieldSlideRightColor { get; set; } = Color.FromArgb(150, 40, 220);
         /// <summary>場地Slide(PinkPurpleField)の腹部の色。</summary>
         public Color FieldSlideBodyColor { get; set; } = Color.Black;
-        public GradientColor AirActionColor { get; set; }
-        public Color AirUpColor { get; set; }
-        public Color AirDownColor { get; set; }
-        public Color AirHoldLineColor { get; set; }
-        public GradientColor AirStepColor { get; set; }
         public GradientColor SlideCurveColor { get; set; }
         /// <summary>
         /// IsFitCurve が有効な Slide の可視アンカーポイントの色を取得または設定します。
@@ -59,18 +54,6 @@ namespace Ched.Drawing
         public GradientColor SlideFitColor { get; set; }
         public GradientColor CrushColor { get; set; }
         public Color CrushLineColor { get; set; }
-        public Color AirSlideLineColor { get; set; }
-        /// <summary>
-        /// AirSlideのベジェ曲線制御点の色を取得または設定します。
-        /// </summary>
-        public GradientColor AirSlideCurveColor { get; set; }
-
-        /// <summary>
-        /// AirSlideの半透明背景色を取得または設定します。
-        /// 描画時に自動的に Alpha=64（塗りつぶし）と Alpha=128（枠線）で描画されます。
-        /// </summary>
-        public Color AirSlideBackgroundColor { get; set; } = Color.FromArgb(0, 200, 0);
-
         /// <summary>
         /// SLA背景描画時の不透明度（Alpha値）を取得または設定します。
         /// </summary>

@@ -56,7 +56,7 @@ namespace Ched.Core.Notes
         public abstract int GetDuration();
     }
 
-    public abstract class LongNoteTapBase : IAirable
+    public abstract class LongNoteTapBase : INotePosition
     {
         public abstract bool IsTap { get; }
         public abstract int LaneIndex { get; }

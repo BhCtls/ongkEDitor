@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -12,15 +12,11 @@ namespace Ched.Plugins
 {
     /// <summary>
     /// Note 属性编辑器表单。
-    /// 按类别分 Tab 页显示 ExTap、Air、AirSlide（含 AirSlideNote）、Crush（含 CrushLane）。
+    /// 按类别分 Tab 页显示 Crush（含 CrushLane）、Slide、SLA。
     /// </summary>
     public class NotePropertyForm : Form
     {
         private TabControl tabControl;
-        private DataGridView dgvExTap;
-        private DataGridView dgvAir;
-        private DataGridView dgvAirAction;
-        private DataGridView dgvAirSlide;
         private DataGridView dgvCrush;
         private DataGridView dgvSlide;
         private DataGridView dgvSla;
@@ -39,10 +35,6 @@ namespace Ched.Plugins
         };
 
         // 数据存储
-        private List<NoteRow> extapRows = new List<NoteRow>();
-        private List<NoteRow> airRows = new List<NoteRow>();
-        private List<NoteRow> airactionRows = new List<NoteRow>();
-        private List<NoteRow> airslideRows = new List<NoteRow>();
         private List<NoteRow> crushRows = new List<NoteRow>();
         private List<NoteRow> slideRows = new List<NoteRow>();
         private List<NoteRow> slaRows = new List<NoteRow>();
@@ -63,8 +55,6 @@ namespace Ched.Plugins
         private static readonly Color EditableBackColor = Color.FromArgb(255, 252, 224);
         private static readonly Color ReadOnlyBackColor = Color.FromArgb(242, 244, 247);
         private static readonly Color ChildRowBackColor = Color.FromArgb(232, 240, 248);
-        private static readonly Color AirSlideStartRowBackColor = Color.FromArgb(240, 248, 244);
-        private static readonly Color AirSlideRelayRowBackColor = Color.FromArgb(232, 240, 248);
 
         // Ctrl+Z 单级撤销快照
         private Dictionary<NoteRow, Snapshot> undoSnapshot;
@@ -76,7 +66,7 @@ namespace Ched.Plugins
         {
             public int Tick, Lane, Width, Height;
             public int EndTick, EndLane, EndWidth, EndHeight;
-            public string ExTapType, AirV, AirH, ColorStr;
+            public string ColorStr;
             public bool Visible, IsFitCurve, IsExStart;
             public string SlideVariantStr;
             public int QuantizeTick;
@@ -86,7 +76,7 @@ namespace Ched.Plugins
         private void CaptureSnapshot()
         {
             undoSnapshot = new Dictionary<NoteRow, Snapshot>();
-            foreach (var rows in new[] { extapRows, airRows, airactionRows, airslideRows, crushRows, slideRows, slaRows })
+            foreach (var rows in new[] { crushRows, slideRows, slaRows })
                 foreach (var r in rows)
                     undoSnapshot[r] = Snap(r);
         }
@@ -95,7 +85,7 @@ namespace Ched.Plugins
         {
             Tick = r.Tick, Lane = r.Lane, Width = r.Width, Height = r.Height,
             EndTick = r.EndTick, EndLane = r.EndLane, EndWidth = r.EndWidth, EndHeight = r.EndHeight,
-            ExTapType = r.ExTapType, AirV = r.AirV, AirH = r.AirH, ColorStr = r.ColorStr,
+            ColorStr = r.ColorStr,
             Visible = r.Visible, IsFitCurve = r.IsFitCurve, IsExStart = r.IsExStart, SlideVariantStr = r.SlideVariantStr,
             QuantizeTick = r.QuantizeTick, Channel = r.Channel
         };  
@@ -113,17 +103,13 @@ namespace Ched.Plugins
         {
             r.Tick = s.Tick; r.Lane = s.Lane; r.Width = s.Width; r.Height = s.Height;
             r.EndTick = s.EndTick; r.EndLane = s.EndLane; r.EndWidth = s.EndWidth; r.EndHeight = s.EndHeight;
-            r.ExTapType = s.ExTapType; r.AirV = s.AirV; r.AirH = s.AirH; r.ColorStr = s.ColorStr;
+            r.ColorStr = s.ColorStr;
             r.Visible = s.Visible; r.IsFitCurve = s.IsFitCurve; r.IsExStart = s.IsExStart; r.SlideVariantStr = s.SlideVariantStr;
             r.QuantizeTick = s.QuantizeTick; r.Channel = s.Channel;
         }
 
         private void RefillAllGrids()
         {
-            FillExTapGrid();
-            FillAirGrid();
-            FillAirActionGrid();
-            FillAirSlideGrid();
             FillCrushGrid();
             FillSlideGrid();
             FillSlaGrid();
@@ -165,48 +151,6 @@ namespace Ched.Plugins
             {
                 Dock = DockStyle.Fill
             };
-
-            // ===== Tab 1: ExTap =====
-            dgvExTap = CreateDataGridView();
-            AddColumn(dgvExTap, "Tick", "Tick", 4, true);
-            AddColumn(dgvExTap, "Lane", "Lane", 4, true);
-            AddColumn(dgvExTap, "Width", "Width", 4, true);
-            AddColumn(dgvExTap, "ExTapType", "ExTapType", 25, false);
-            SetupComboBoxForGrid(dgvExTap, "ExTapType", "ExTapType", 25, Enum.GetNames(typeof(ExTapType)));
-            ApplyGridStyle(dgvExTap);
-            tabControl.TabPages.Add(CreateTabPage("ExTap", dgvExTap));
-
-            // ===== Tab 2: Air =====
-            dgvAir = CreateDataGridView();
-            AddColumn(dgvAir, "Tick", "Tick", 4, true);
-            AddColumn(dgvAir, "Lane", "Lane", 4, true);
-            AddColumn(dgvAir, "Width", "Width", 4, true);
-            AddColumn(dgvAir, "AirColor", "Color", 22, false);
-            SetupComboBoxForGrid(dgvAir, "AirColor", "Color", 22, ColorNames);
-            ApplyGridStyle(dgvAir);
-            tabControl.TabPages.Add(CreateTabPage("Air", dgvAir));
-
-            // ===== Tab 3: AirAction =====
-            dgvAirAction = CreateDataGridView();
-            AddColumn(dgvAirAction, "Tick", "Tick", 4, true);
-            AddColumn(dgvAirAction, "Lane", "Lane", 4, true);
-            AddColumn(dgvAirAction, "Width", "Width", 4, true);
-            AddColumn(dgvAirAction, "Duration", "Duration", 15, true);
-            AddColumn(dgvAirAction, "IsExStart", "ExStart", 12, false);
-            ApplyGridStyle(dgvAirAction);
-            tabControl.TabPages.Add(CreateTabPage("AirAction", dgvAirAction));
-
-            // ===== Tab 3: AirSlide (+ children) =====
-            dgvAirSlide = CreateDataGridView();
-            AddColumn(dgvAirSlide, "Tick", "Tick", 4, true);
-            AddColumn(dgvAirSlide, "Lane", "Lane", 4, true);
-            AddColumn(dgvAirSlide, "Width", "Width", 4, true);
-            AddColumn(dgvAirSlide, "Height", "Height", 10, false);
-            AddColumn(dgvAirSlide, "Color", "Color", 12, false);
-            SetupComboBoxForGrid(dgvAirSlide, "Color", "Color", 12, ColorNames);
-            AddColumn(dgvAirSlide, "Visible", "Visible", 8, false);
-            ApplyGridStyle(dgvAirSlide);
-            tabControl.TabPages.Add(CreateTabPage("AirSlide", dgvAirSlide));
 
             // ===== Tab 4: Crush (+ children) =====
             dgvCrush = CreateDataGridView();
@@ -632,91 +576,6 @@ namespace Ched.Plugins
         /// </summary>
         private void LoadNotes()
         {
-            // ExTap
-            foreach (var note in score.Notes.ExTaps)
-            {
-                if (!InSelection(note.Tick, note.LaneIndex, note.Width)) continue;
-                extapRows.Add(new NoteRow
-                {
-                    Type = "ExTap",
-                    NoteObject = note,
-                    Tick = note.Tick,
-                    Lane = note.LaneIndex,
-                    Width = note.Width,
-                    ExTapType = note.ExTapType.ToString()
-                });
-            }
-
-            // Air
-            foreach (var note in score.Notes.Airs)
-            {
-                if (!InSelection(note.Tick, note.LaneIndex, note.Width)) continue;
-                airRows.Add(new NoteRow
-                {
-                    Type = "Air",
-                    NoteObject = note,
-                    Tick = note.Tick,
-                    Lane = note.LaneIndex,
-                    Width = note.Width,
-                    AirV = note.VerticalDirection.ToString(),
-                    AirH = note.HorizontalDirection.ToString(),
-                    ColorStr = note.LaneColorName
-                });
-            }
-
-            // AirAction
-            foreach (var action in score.Notes.AirActions)
-            {
-                if (action.ParentNote == null) continue;
-                if (!InSelection(action.StartTick, action.ParentNote.LaneIndex, action.ParentNote.Width)) continue;
-                airactionRows.Add(new NoteRow
-                {
-                    Type = "AirAction",
-                    NoteObject = action,
-                    Tick = action.StartTick,
-                    Lane = action.ParentNote.LaneIndex,
-                    Width = action.ParentNote.Width,
-                    EndTick = action.ActionNotes.Count > 0 ? action.GetDuration() : 0,
-                    IsExStart = action.IsExStart
-                });
-            }
-
-            // AirSlide + children
-            foreach (var airSlide in score.Notes.AirSlides)
-            {
-                if (!InSelection(airSlide.StartTick, airSlide.StartLaneIndex, airSlide.StartWidth)) continue;
-
-                var parentRow = new NoteRow
-                {
-                    Type = "AirSlide",
-                    NoteObject = airSlide,
-                    Tick = airSlide.StartTick,
-                    Lane = airSlide.StartLaneIndex,
-                    Width = airSlide.StartWidth,
-                    Height = (int)airSlide.StartHeight,
-                    IsFitCurve = airSlide.IsFitCurve,
-                    ColorStr = airSlide.LaneColorName
-                };
-                airslideRows.Add(parentRow);
-
-                foreach (var child in airSlide.AirSlideNotes)
-                {
-                    var childRow = new NoteRow
-                    {
-                        Type = "  → AirSlideNote",
-                        NoteObject = child,
-                        Tick = child.Tick,
-                        Lane = child.LaneIndex,
-                        Width = child.Width,
-                        Height = (int)child.Height,
-                        Visible = child.Visible,
-                        ColorStr = airSlide.LaneColorName
-                    };
-                    parentRow.ChildRows.Add(childRow);
-                    airslideRows.Add(childRow);
-                }
-            }
-
             // Crush + children（Crush 始终只有 1 个 CrushLane，折叠为单行显示）
             foreach (var crush in score.Notes.Crushes)
             {
@@ -780,58 +639,9 @@ namespace Ched.Plugins
             }
 
             // 填充各个表格
-            FillExTapGrid();
-            FillAirGrid();
-            FillAirActionGrid();
-            FillAirSlideGrid();
             FillCrushGrid();
             FillSlideGrid();
             FillSlaGrid();
-        }
-
-        private void FillExTapGrid()
-        {
-            dgvExTap.Rows.Clear();
-            foreach (var row in extapRows)
-            {
-                int idx = dgvExTap.Rows.Add(row.Tick, row.Lane, row.Width, row.ExTapType);
-                dgvExTap.Rows[idx].Tag = row;
-            }
-        }
-
-        private void FillAirGrid()
-        {
-            dgvAir.Rows.Clear();
-            foreach (var row in airRows)
-            {
-                int idx = dgvAir.Rows.Add(row.Tick, row.Lane, row.Width, row.ColorStr);
-                dgvAir.Rows[idx].Tag = row;
-            }
-        }
-
-        private void FillAirActionGrid()
-        {
-            dgvAirAction.Rows.Clear();
-            foreach (var row in airactionRows)
-            {
-                int idx = dgvAirAction.Rows.Add(row.Tick, row.Lane, row.Width, row.EndTick, row.IsExStart);
-                dgvAirAction.Rows[idx].Tag = row;
-            }
-        }
-
-        private void FillAirSlideGrid()
-        {
-            dgvAirSlide.Rows.Clear();
-            foreach (var row in airslideRows)
-            {
-                int idx = dgvAirSlide.Rows.Add(
-                    row.Tick, row.Lane, row.Width, row.Height,
-                    row.ColorStr, row.Visible);
-                dgvAirSlide.Rows[idx].Tag = row;
-                ApplyRowBackColor(
-                    dgvAirSlide.Rows[idx],
-                    row.Type.StartsWith("  →") ? AirSlideRelayRowBackColor : AirSlideStartRowBackColor);
-            }
         }
 
         private void FillCrushGrid()
@@ -886,83 +696,14 @@ namespace Ched.Plugins
         private void SaveChanges()
         {
             // 结束所有编辑 — 需要先 CommitEdit 确保当前单元格的值已写入
-            CommitGridEdit(dgvExTap);
-            CommitGridEdit(dgvAir);
-            CommitGridEdit(dgvAirAction);
-            CommitGridEdit(dgvAirSlide);
             CommitGridEdit(dgvCrush);
             CommitGridEdit(dgvSlide);
             CommitGridEdit(dgvSla);
 
             // 1. 从各表格读取
-            ReadExTapGrid();
-            ReadAirGrid();
-            ReadAirActionGrid();
-            ReadAirSlideGrid();
             ReadCrushGrid();
             ReadSlideGrid();
             ReadSlaGrid();
-
-            // 2. 写回 ExTap
-            foreach (var row in extapRows)
-            {
-                if (row.NoteObject is ExTap extap)
-                {
-                    extap.LaneIndex = row.Lane;
-                    extap.Width = row.Width;
-                    if (Enum.TryParse<ExTapType>(row.ExTapType, out var et))
-                        extap.ExTapType = et;
-                }
-            }
-
-            // 3. 写回 Air
-            foreach (var row in airRows)
-            {
-                if (row.NoteObject is Air air)
-                {
-                    if (Enum.TryParse<VerticalAirDirection>(row.AirV, out var v))
-                        air.VerticalDirection = v;
-                    if (Enum.TryParse<HorizontalAirDirection>(row.AirH, out var h))
-                        air.HorizontalDirection = h;
-                    if (!string.IsNullOrEmpty(row.ColorStr))
-                        LaneColorHelper.SetNoteColor(air, LaneColorHelper.FromDisplayName(row.ColorStr));
-                }
-            }
-
-            // 4. 写回 AirSlide + children
-            foreach (var row in airactionRows)
-            {
-                if (row.NoteObject is AirAction action)
-                {
-                    action.IsExStart = row.IsExStart;
-                }
-            }
-
-            foreach (var parentRow in airslideRows.Where(r => r.Type == "AirSlide"))
-            {
-                if (parentRow.NoteObject is AirSlide airSlide)
-                {
-                    airSlide.StartLaneIndex = parentRow.Lane;
-                    airSlide.StartWidth = parentRow.Width;
-                    airSlide.StartHeight = parentRow.Height;
-                    airSlide.IsFitCurve = parentRow.IsFitCurve;
-                    if (!string.IsNullOrEmpty(parentRow.ColorStr))
-                        LaneColorHelper.SetNoteColor(airSlide, LaneColorHelper.FromDisplayName(parentRow.ColorStr));
-
-                    foreach (var childRow in parentRow.ChildRows)
-                    {
-                        if (childRow.NoteObject is AirSlideNote note)
-                        {
-                            note.LaneIndex = childRow.Lane;
-                            note.Width = childRow.Width;
-                            note.Height = childRow.Height;
-                            note.Visible = childRow.Visible;
-                        }
-                        // 颜色同步到子行的 NoteRow 数据（刷新 UI 显示）
-                        childRow.ColorStr = parentRow.ColorStr;
-                    }
-                }
-            }
 
             // 5. 写回 Slide
             foreach (var row in slideRows)
@@ -1018,69 +759,6 @@ namespace Ched.Plugins
             }
 
             this.DialogResult = DialogResult.OK;
-        }
-
-        /// <summary>
-        /// 从 ExTap DataGridView 读取数据到 extapRows。
-        /// </summary>
-        private void ReadExTapGrid()
-        {
-            for (int i = 0; i < dgvExTap.Rows.Count; i++)
-            {
-                var dgvRow = dgvExTap.Rows[i];
-                if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.Tick = GetIntCell(dgvRow, "Tick", i);
-                row.Lane = GetIntCell(dgvRow, "Lane", i);
-                row.Width = GetIntCell(dgvRow, "Width", i);
-                row.ExTapType = GetComboCellValue(dgvRow, "ExTapType");
-            }
-        }
-
-        /// <summary>
-        /// 从 Air DataGridView 读取数据到 airRows。
-        /// </summary>
-        private void ReadAirGrid()
-        {
-            for (int i = 0; i < dgvAir.Rows.Count; i++)
-            {
-                var dgvRow = dgvAir.Rows[i];
-                if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.Tick = GetIntCell(dgvRow, "Tick", i);
-                row.Lane = GetIntCell(dgvRow, "Lane", i);
-                row.Width = GetIntCell(dgvRow, "Width", i);
-                row.ColorStr = GetComboCellValue(dgvRow, "AirColor");
-            }
-        }
-
-        /// <summary>
-        /// Reads AirAction DataGridView data into airactionRows.
-        /// </summary>
-        private void ReadAirActionGrid()
-        {
-            for (int i = 0; i < dgvAirAction.Rows.Count; i++)
-            {
-                var dgvRow = dgvAirAction.Rows[i];
-                if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.IsExStart = GetBoolCell(dgvRow, "IsExStart");
-            }
-        }
-
-        /// <summary>
-        /// Reads AirSlide DataGridView data into airslideRows.
-        /// </summary>
-        private void ReadAirSlideGrid()
-        {
-            for (int i = 0; i < dgvAirSlide.Rows.Count; i++)
-            {
-                var dgvRow = dgvAirSlide.Rows[i];
-                if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.Tick = GetIntCell(dgvRow, "Tick", i);
-                row.Lane = GetIntCell(dgvRow, "Lane", i);
-                row.Width = GetIntCell(dgvRow, "Width", i);
-                row.Height = GetIntCell(dgvRow, "Height", i, false);
-                row.ColorStr = GetComboCellValue(dgvRow, "Color");
-                row.Visible = GetBoolCell(dgvRow, "Visible");
-            }
         }
 
         /// <summary>
@@ -1208,7 +886,7 @@ namespace Ched.Plugins
             public string Type { get; set; }
             public object NoteObject { get; set; }
             /// <summary>
-            /// 子行列表。AirSlide 中为 AirSlideNotes，Crush 中为 CrushLanes。
+            /// 子行列表。Crush 中为 CrushLanes。
             /// </summary>
             public List<NoteRow> ChildRows { get; set; } = new List<NoteRow>();
 
@@ -1222,9 +900,6 @@ namespace Ched.Plugins
             public int EndWidth { get; set; }
             public int EndHeight { get; set; }
 
-            public string ExTapType { get; set; }
-            public string AirV { get; set; }
-            public string AirH { get; set; }
             public string ColorStr { get; set; }
             public bool Visible { get; set; } = true;
             public bool IsFitCurve { get; set; }

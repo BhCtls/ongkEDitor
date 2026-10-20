@@ -102,7 +102,6 @@ namespace Ched.UI
                 Dock = DockStyle.Fill,
                 UnitBeatHeight = ApplicationSettings.Default.UnitBeatHeight,
                 UnitLaneWidth = ApplicationSettings.Default.UnitLaneWidth,
-                InsertAirWithAirAction = ApplicationSettings.Default.InsertAirWithAirAction,
                 AllowOutOfBoundsSelection = ApplicationSettings.Default.AllowOutOfBoundsSelection,
                 FilterOperationsByHand = ApplicationSettings.Default.FilterOperationsByHand
             };

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -41,7 +41,6 @@ namespace Ched.UI
         public event EventHandler EditModeChanged;
         public event EventHandler SelectedRangeChanged;
         public event EventHandler NewNoteTypeChanged;
-        public event EventHandler AirDirectionChanged;
         public event EventHandler CrushVariantChanged;
         public event EventHandler DragScroll;
 
@@ -61,10 +60,7 @@ namespace Ched.UI
         private int currentTick = 0;
         private SelectionRange selectedRange = SelectionRange.Empty;
         private NoteType newNoteType = NoteType.Tap;
-        private AirDirection airDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Center);
         private CrushVariantKind crushVariant = CrushVariantKind.Unchanged;
-        private AirDirection smartAirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Center);
-        private readonly HashSet<Air> initializedSmartAirCycles = new HashSet<Air>();
         private bool isNewSlideStepVisible = true;
         private bool isNewSlideStepCurve;
         private bool isNewSlideStepFit;
@@ -243,7 +239,6 @@ namespace Ched.UI
             get { return editable; }
             set
             {
-                if (!value) EndAirSlideHeightGesture();
                 editable = value;
                 Cursor = value ? Cursors.Default : Cursors.No;
             }
@@ -257,7 +252,6 @@ namespace Ched.UI
             get { return editMode; }
             set
             {
-                if (value != EditMode.Edit) EndAirSlideHeightGesture();
                 editMode = value;
                 EditModeChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -306,9 +300,6 @@ namespace Ched.UI
                 int bits = (int)value;
                 bool isSingle = bits != 0 && (bits & (bits - 1)) == 0;
                 if (!isSingle) throw new ArgumentException("value", "value must be single bit.");
-                if (value != NoteType.AirSlide) EndAirSlideHeightGesture();
-                if (value == NoteType.SmartAir && newNoteType != NoteType.SmartAir)
-                    initializedSmartAirCycles.Clear();
                 newNoteType = value;
                 // 変体は変体専用ボタンが NewNoteType 設定後に指定する
                 newSlideVariant = SlideVariant.Normal;
@@ -573,53 +564,6 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// AirSlide用のベジェ曲線補間点を計算します。
-        /// 再利用：AirSlide.BakeCurves と同じベジェ補間＋簡略化パイプラインを使います。
-        /// </summary>
-        public List<SlideStepElement> CalculateAirSlideBezierPoints(List<AirSlideNote> allNotes, int startLaneIndex, int startWidth, int startTick, float startHeight = 5f)
-        {
-            // AirSlide の BakeCurves を直接呼ぶ
-            // ここは描画スレッド上なので例外を投げてはいけません（未処理例外はプロセスを終了させます）。
-            // lane/width は SetPosition でまとめて設定し、不正な組み合わせは BakeCurves 内の
-            // NormalizeGeometry がクランプします。
-            var airSlide = new AirSlide();
-            int clampedStartLane = AirSlide.ClampLaneIndex(startLaneIndex, startWidth);
-            airSlide.SetStartPosition(clampedStartLane, AirSlide.ClampLaneWidth(clampedStartLane, startWidth));
-            airSlide.StartTick = Math.Max(startTick, 0);
-            airSlide.StartHeight = startHeight;
-            foreach (var n in allNotes)
-            {
-                var note = new AirSlideNote();
-                note.Tick = Math.Max(n.Tick, 0);
-                int clampedLane = AirSlide.ClampLaneIndex(n.LaneIndex, n.Width);
-                note.SetPosition(clampedLane, AirSlide.ClampLaneWidth(clampedLane, n.Width));
-                note.Height = n.Height;
-                note.Visible = n.Visible;
-                note.IsCurve = n.IsCurve;
-                airSlide.AirSlideNotes.Add(note);
-            }
-            var baked = airSlide.BakeCurves();
-            return baked.Select(p => new SlideStepElement
-            {
-                Point = new PointF(p.LaneIndex, p.Tick - startTick),
-                Width = p.Width
-            }).ToList();
-        }
-
-        /// <summary>
-        /// 追加するAIRの方向を設定します。
-        /// </summary>
-        public AirDirection AirDirection
-        {
-            get { return airDirection; }
-            set
-            {
-                airDirection = value;
-                AirDirectionChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        /// <summary>
         /// 新建 CRUSH 时使用的快速变体预设，对应工具栏 CRUSH 下拉菜单。
         /// </summary>
         public CrushVariantKind CrushVariant
@@ -659,11 +603,6 @@ namespace Ched.UI
                     return (editorQuantize * 4, editorQuantize, 1, 1);
             }
         }
-
-        /// <summary>
-        /// AIR-ACTION挿入時に未追加のAIRを追加するかどうか指定します。
-        /// </summary>
-        public bool InsertAirWithAirAction { get; set; }
 
         /// <summary>
         /// 選択範囲モードで拡張レーン領域（-16〜-1、16〜23）への選択を許可するかどうかを指定します。
@@ -720,16 +659,8 @@ namespace Ched.UI
                 SlideLineColor = Color.FromArgb(0, 200, 0),
                 SlideBackgroundColor = new GradientColor(Color.FromArgb(196, 166, 44, 168), Color.FromArgb(196, 0, 164, 146)),
                 SlideCurveColor = new GradientColor(Color.FromArgb(192, 0, 192), Color.FromArgb(255, 0, 255)),
-                AirUpColor = Color.FromArgb(28, 206, 22),
-                AirDownColor = Color.FromArgb(192, 21, 216),
-                AirActionColor = new GradientColor(Color.FromArgb(146, 0, 192), Color.FromArgb(212, 92, 255)),
-                AirHoldLineColor = Color.FromArgb(216, 0, 196, 0),
-                AirStepColor = new GradientColor(Color.FromArgb(6, 180, 10), Color.FromArgb(80, 224, 64)),
                 CrushColor = new GradientColor(Color.FromArgb(128, 0, 128), Color.FromArgb(200, 0, 200)),
                 CrushLineColor = Color.FromArgb(160, 0, 160),
-                AirSlideLineColor = Color.FromArgb(212, 92, 255),
-                AirSlideCurveColor = new GradientColor(Color.FromArgb(0, 209, 178), Color.FromArgb(0, 255, 200)),
-                AirSlideBackgroundColor = Color.FromArgb(0, 180, 20)
             };
 
             InitializeHandlers();
@@ -749,10 +680,6 @@ namespace Ched.UI
                     var pos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(p.Location);
                     int tailTick = TailTick;
                     bool visibleTick(int t) => t >= HeadTick && t <= tailTick;
-
-                    var airActions = Notes.AirActions.Reverse()
-                        .SelectMany(q => q.ActionNotes.Where(r => visibleTick(q.StartTick + r.Offset)))
-                        .Select(q => GetClickableRectFromNotePosition(q.ParentNote.StartTick + q.Offset, q.ParentNote.ParentNote.LaneIndex, q.ParentNote.ParentNote.Width));
 
                     var shortNotes = Enumerable.Empty<TappableBase>()
                         .Concat(Notes.Damages.Reverse())
@@ -782,13 +709,6 @@ namespace Ched.UI
                             .Where(q => visibleTick(q.Tick))
                             .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width))
                         : Enumerable.Empty<RectangleF>();
-
-                    foreach (RectangleF rect in airActions)
-                    {
-                        if (!rect.Contains(pos)) continue;
-                        Cursor = Cursors.SizeNS;
-                        return;
-                    }
 
                     foreach (RectangleF rect in shortNotes.Concat(slides))
                     {
@@ -857,21 +777,6 @@ namespace Ched.UI
                         return;
                     }
 
-                    // AIR-SLIDE 节点光标检测
-                    foreach (var airSlide in Notes.AirSlides.Reverse())
-                    {
-                        foreach (var note in airSlide.AirSlideNotes)
-                        {
-                            if (!visibleTick(note.Tick)) continue;
-                            RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
-                            if (!rect.Contains(pos)) continue;
-                            RectangleF left = rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
-                            RectangleF right = rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
-                            Cursor = (left.Contains(pos) || right.Contains(pos)) ? Cursors.SizeWE : Cursors.SizeAll;
-                            return;
-                        }
-                    }
-
                     Cursor = Cursors.Default;
                 })
                 .Subscribe();
@@ -909,41 +814,6 @@ namespace Ched.UI
                     // そもそも描画領域外であれば何もしない
                     RectangleF scoreRect = new RectangleF(Constants.LaneMin * (UnitLaneWidth + BorderThickness), GetYPositionFromTick(HeadTick), LaneWidth, GetYPositionFromTick(TailTick) - GetYPositionFromTick(HeadTick));
                     if (!scoreRect.Contains(scorePos)) return Observable.Empty<MouseEventArgs>();
-
-                    IObservable<MouseEventArgs> actionNoteHandler(AirAction.ActionNote action)
-                    {
-                        var offsets = new HashSet<int>(action.ParentNote.ActionNotes.Select(q => q.Offset));
-                        offsets.Remove(action.Offset);
-                        return mouseMove
-                            .TakeUntil(mouseUp)
-                            .Do(q =>
-                            {
-                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
-                                int offset = GetQuantizedTick(GetTickFromYPosition(currentScorePos.Y)) - action.ParentNote.ParentNote.Tick;
-                                if (offset <= 0 || offsets.Contains(offset)) return;
-                                action.Offset = offset;
-                                Cursor.Current = Cursors.SizeNS;
-                            }).Finally(() => Cursor.Current = Cursors.Default);
-                    }
-
-                    // AIR-ACTION
-                    foreach (var note in Notes.AirActions.Reverse())
-                    {
-                        foreach (var action in note.ActionNotes)
-                        {
-                            RectangleF noteRect = GetClickableRectFromNotePosition(note.ParentNote.Tick + action.Offset, note.ParentNote.LaneIndex, note.ParentNote.Width);
-                            if (noteRect.Contains(scorePos))
-                            {
-                                int beforeOffset = action.Offset;
-                                return actionNoteHandler(action)
-                                    .Finally(() =>
-                                    {
-                                        if (beforeOffset == action.Offset) return;
-                                        OperationManager.Push(new ChangeAirActionOffsetOperation(action, beforeOffset, action.Offset));
-                                    });
-                            }
-                        }
-                    }
 
                     IObservable<MouseEventArgs> moveTappableNoteHandler(TappableBase note)
                     {
@@ -1735,87 +1605,6 @@ namespace Ched.UI
                         return null;
                     }
 
-                    IObservable<MouseEventArgs> airSlideNoteHandlerBody(AirSlideNote note, IOperation insertOperation = null)
-                    {
-                        var beforePos = new MoveAirSlideNoteOperation.NotePosition(note.Tick, note.LaneIndex);
-                        return mouseMove
-                            .TakeUntil(mouseUp)
-                            .Do(q =>
-                            {
-                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
-                                note.Tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(currentScorePos.Y)), 0);
-                                int xdiff = (int)((currentScorePos.X - scorePos.X) / (UnitLaneWidth + BorderThickness));
-                                note.LaneIndex = Math.Min(Constants.LaneMaxExclusive - note.Width, Math.Max(Constants.LaneMin, beforePos.LaneIndex + xdiff));
-                                Cursor.Current = Cursors.SizeAll;
-                            })
-                            .Finally(() =>
-                            {
-                                Cursor.Current = Cursors.Default;
-                                var afterPos = new MoveAirSlideNoteOperation.NotePosition(note.Tick, note.LaneIndex);
-                                IOperation moveOperation = beforePos == afterPos
-                                    ? null
-                                    : new MoveAirSlideNoteOperation(note, beforePos, afterPos);
-
-                                if (insertOperation != null)
-                                {
-                                    var operations = moveOperation == null
-                                        ? new[] { insertOperation }
-                                        : new[] { insertOperation, moveOperation };
-                                    OperationManager.Push(new CompositeOperation("添加 AIR-SLIDE 中继点", operations));
-                                }
-                                else if (moveOperation != null)
-                                {
-                                    OperationManager.Push(moveOperation);
-                                }
-                            });
-                    }
-
-                    IObservable<MouseEventArgs> airSlideNoteLeftThumbHandler(AirSlideNote note)
-                    {
-                        int beforeWidth = note.Width;
-                        int beforeLaneIndex = note.LaneIndex;
-                        return mouseMove
-                            .TakeUntil(mouseUp)
-                            .Do(q =>
-                            {
-                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
-                                int xdiff = (int)((currentScorePos.X - scorePos.X) / (UnitLaneWidth + BorderThickness));
-                                int sum = beforeLaneIndex + beforeWidth;
-                                xdiff = Math.Min(beforeWidth - 1, Math.Max(Constants.LaneMin - beforeLaneIndex, xdiff));
-                                int laneIndex = beforeLaneIndex + xdiff;
-                                int width = sum - laneIndex;
-                                laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                width = Math.Min(Constants.LaneMaxExclusive - laneIndex, Math.Max(1, width));
-                                laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                note.SetPosition(laneIndex, width);
-                                Cursor.Current = Cursors.SizeWE;
-                            })
-                            .Finally(() =>
-                            {
-                                Cursor.Current = Cursors.Default;
-                                LastWidth = note.Width;
-                            });
-                    }
-
-                    IObservable<MouseEventArgs> airSlideNoteRightThumbHandler(AirSlideNote note)
-                    {
-                        int beforeWidth = note.Width;
-                        return mouseMove
-                            .TakeUntil(mouseUp)
-                            .Do(q =>
-                            {
-                                var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
-                                int xdiff = (int)((currentScorePos.X - scorePos.X) / (UnitLaneWidth + BorderThickness));
-                                note.Width = Math.Min(Constants.LaneMaxExclusive - note.LaneIndex, Math.Max(1, beforeWidth + xdiff));
-                                Cursor.Current = Cursors.SizeWE;
-                            })
-                            .Finally(() =>
-                            {
-                                Cursor.Current = Cursors.Default;
-                                LastWidth = note.Width;
-                            });
-                    }
-
                     IObservable<MouseEventArgs> surfaceNotesHandler()
                     {
                         foreach (var note in Notes.Damages.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
@@ -1873,42 +1662,6 @@ namespace Ched.UI
                         {
                             var subscription = slaHandler(sla);
                             if (subscription != null) return subscription;
-                        }
-
-                        // AIR-SLIDE 中继点（surfaceNotesHandler 中也需处理）
-                        foreach (var airSlide in Notes.AirSlides.Reverse().Where(q => q.StartTick <= tailTick && q.EndTick >= HeadTick))
-                        {
-                            foreach (var note in airSlide.AirSlideNotes.OrderByDescending(n => n.Tick).Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
-                            {
-                                RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
-                                if (!rect.Contains(scorePos)) continue;
-
-                                if (rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
-                                {
-                                    var beforePos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                    return airSlideNoteLeftThumbHandler(note)
-                                        .Finally(() =>
-                                        {
-                                            var afterPos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                            if (beforePos == afterPos) return;
-                                            OperationManager.Push(new ChangeAirSlideNoteWidthOperation(note, beforePos, afterPos));
-                                        });
-                                }
-
-                                if (rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
-                                {
-                                    var beforePos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                    return airSlideNoteRightThumbHandler(note)
-                                        .Finally(() =>
-                                        {
-                                            var afterPos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                            if (beforePos == afterPos) return;
-                                            OperationManager.Push(new ChangeAirSlideNoteWidthOperation(note, beforePos, afterPos));
-                                        });
-                                }
-
-                                return airSlideNoteHandlerBody(note);
-                            }
                         }
 
                         return null;
@@ -2003,364 +1756,12 @@ namespace Ched.UI
                             .Finally(() => OperationManager.Push(new InsertLineLongOperation(Notes, newLong)));
                     }
 
-                    // AIR系もしくはAIR-SLIDE編集時（SlideCurveも含む）
-                    if ((NoteType.Air | NoteType.SmartAir | NoteType.AirAction | NoteType.AirSlide | NoteType.SlideCurve).HasFlag(NewNoteType))
+                    if (NewNoteType == NoteType.SlideCurve)
                     {
-                        var airables = Enumerable.Empty<IAirable>()
-                            .Concat(Notes.Damages.Reverse())
-                            .Concat(Notes.ExTaps.Reverse())
-                            .Concat(Notes.Taps.Reverse())
-                            .Concat(Notes.Flicks.Reverse())
-                            .Concat(Notes.Slides.Reverse().Select(q => q.StepNotes.OrderByDescending(r => r.TickOffset).First()))
-                            .Concat(Notes.Holds.Reverse().Select(q => q.EndNote));
-
-                        AirDirection resolveSmartAirDirection(IAirable note)
-                        {
-                            // Keep the last direction until an edge note is clicked or an AIR is cycled.
-                            if (note.LaneIndex == 0)
-                                smartAirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Left);
-                            else if (note.LaneIndex + note.Width == Constants.LanesCount)
-                                smartAirDirection = new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Right);
-
-                            return smartAirDirection;
-                        }
-
-                        AirDirection getNextSmartAirDirection(Air air)
-                        {
-                            bool startsFromLeftUp = air.HorizontalDirection == HorizontalAirDirection.Center
-                                || (!initializedSmartAirCycles.Contains(air)
-                                    && air.VerticalDirection == VerticalAirDirection.Up
-                                    && air.HorizontalDirection == HorizontalAirDirection.Right);
-                            initializedSmartAirCycles.Add(air);
-
-                            if (startsFromLeftUp)
-                                return new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Left);
-
-                            if (air.VerticalDirection == VerticalAirDirection.Up)
-                            {
-                                return air.HorizontalDirection == HorizontalAirDirection.Left
-                                    ? new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Right)
-                                    : new AirDirection(VerticalAirDirection.Down, HorizontalAirDirection.Right);
-                            }
-
-                            return air.HorizontalDirection == HorizontalAirDirection.Right
-                                ? new AirDirection(VerticalAirDirection.Down, HorizontalAirDirection.Left)
-                                : new AirDirection(VerticalAirDirection.Up, HorizontalAirDirection.Left);
-                        }
-
-                        IObservable<MouseEventArgs> cycleExistingSmartAirHandler()
-                        {
-                            foreach (var air in Notes.Airs.Reverse())
-                            {
-                                RectangleF noteRect = GetClickableRectFromNotePosition(air.Tick, air.LaneIndex, air.Width);
-                                RectangleF airRect = NoteGraphics.GetAirRect(GetRectFromNotePosition(air.Tick, air.LaneIndex, air.Width));
-                                if (!noteRect.Contains(scorePos) && !airRect.Contains(scorePos)) continue;
-
-                                return mouseMove
-                                    .TakeUntil(mouseUp)
-                                    .Count()
-                                    .Zip(mouseUp, (q, r) => new { Args = r, Count = q })
-                                    .Where(q => q.Count == 0)
-                                    .Select(q => q.Args)
-                                    .Do(q =>
-                                    {
-                                        var before = new AirDirection(air.VerticalDirection, air.HorizontalDirection);
-                                        var after = getNextSmartAirDirection(air);
-                                        smartAirDirection = after;
-                                        var operation = new ChangeAirDirectionOperation(air, before, after);
-                                        operation.Redo();
-                                        OperationManager.Push(operation);
-                                        Invalidate();
-                                    });
-                            }
-                            return null;
-                        }
-
-                        IObservable<MouseEventArgs> addAirHandler(bool useSmartDirection = false)
-                        {
-                            foreach (var note in airables)
-                            {
-                                RectangleF rect = GetClickableRectFromNotePosition(note);
-                                if (rect.Contains(scorePos))
-                                {
-                                    // 既に配置されていれば追加しない
-                                    if (Notes.GetReferencedAir(note).Count() > 0) break;
-                                    return mouseMove
-                                        .TakeUntil(mouseUp)
-                                        .Count()
-                                        .Zip(mouseUp, (q, r) => new { Args = r, Count = q })
-                                        .Where(q => q.Count == 0)
-                                        .Select(q => q.Args)
-                                        .Do(q =>
-                                        {
-                                            var direction = useSmartDirection ? resolveSmartAirDirection(note) : AirDirection;
-                                            var air = new Air(note)
-                                            {
-                                                VerticalDirection = direction.VerticalDirection,
-                                                HorizontalDirection = direction.HorizontalDirection
-                                            };
-                                            Notes.Add(air);
-                                            Invalidate();
-                                            OperationManager.Push(new InsertAirOperation(Notes, air));
-                                        });
-                                }
-                            }
-                            return null;
-                        }
-
-                        IObservable<MouseEventArgs> addAirActionHandler()
-                        {
-                            foreach (var note in Notes.AirActions.Reverse())
-                            {
-                                var size = new SizeF(UnitLaneWidth / 2, GetYPositionFromTick(note.ActionNotes.Max(q => q.Offset)) - GetYPositionFromTick(0));
-                                var rect = new RectangleF(
-                                    (UnitLaneWidth + BorderThickness) * (note.ParentNote.LaneIndex + note.ParentNote.Width / 2f) - size.Width / 2,
-                                    GetYPositionFromTick(note.ParentNote.Tick),
-                                    size.Width, size.Height);
-                                if (rect.Contains(scorePos))
-                                {
-                                    int offset = GetQuantizedTick(GetTickFromYPosition(scorePos.Y)) - note.ParentNote.Tick;
-                                    if (offset > 0 && !note.ActionNotes.Any(q => q.Offset == offset))
-                                    {
-                                        var action = new AirAction.ActionNote(note) { Offset = offset };
-                                        note.ActionNotes.Add(action);
-                                        Invalidate();
-                                        return actionNoteHandler(action)
-                                            .Finally(() => OperationManager.Push(new InsertAirActionNoteOperation(note, action)));
-                                    }
-                                }
-                            }
-
-                            foreach (var note in airables)
-                            {
-                                RectangleF rect = GetClickableRectFromNotePosition(note);
-                                if (rect.Contains(scorePos))
-                                {
-                                    // 既に配置されていれば追加しない
-                                    if (Notes.GetReferencedAirAction(note).Count() > 0) break;
-                                    var airAction = new AirAction(note);
-                                    var action = new AirAction.ActionNote(airAction) { Offset = (int)QuantizeTick };
-                                    airAction.ActionNotes.Add(action);
-                                    var op = new InsertAirActionOperation(Notes, airAction);
-                                    IOperation comp = InsertAirWithAirAction && Notes.GetReferencedAir(note).Count() == 0 ? (IOperation)new CompositeOperation("添加 AIR 与 AIR-ACTION", new IOperation[] { new InsertAirOperation(Notes, new Air(note)), op }) : op;
-                                    comp.Redo();
-                                    Invalidate();
-                                    return actionNoteHandler(action)
-                                        .Finally(() => OperationManager.Push(comp));
-                                }
-                            }
-
-                            // AirSlideのパス上をクリックした場合は可視中継点を追加
-                            var addVisibleResult = airSlideAddRelayNoteHandler(true, false);
-                            if (addVisibleResult != null) return addVisibleResult;
-
-                            return null;
-                        }
-
-                        IObservable<MouseEventArgs> airSlideAddRelayNoteHandler(bool visible, bool allowCurve)
-                        {
-                            // AirSlideのパス上に中継点を追加
-                            foreach (var airSlide in Notes.AirSlides.Reverse())
-                            {
-                                var sortedNotes = airSlide.AirSlideNotes.OrderBy(s => s.Tick).ToList();
-                                // 始点と最初の中継点の間
-                                if (sortedNotes.Count >= 1)
-                                {
-                                    var first = sortedNotes[0];
-                                    if (IsAirSlideSegmentHit(airSlide.StartTick, airSlide.StartLaneIndex, airSlide.StartWidth,
-                                        first.Tick, first.LaneIndex, first.Width, scorePos))
-                                    {
-                                        int newTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), airSlide.StartTick + (int)QuantizeTick);
-                                        if (!sortedNotes.Any(s => s.Tick == newTick))
-                                        {
-                                            int width = sortedNotes.LastOrDefault(s => s.Tick <= newTick)?.Width ?? airSlide.StartWidth;
-                                            int laneIndex = (int)(scorePos.X / (UnitLaneWidth + BorderThickness)) - width / 2;
-                                            laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                            var newNote = new AirSlideNote
-                                            {
-                                                Tick = newTick,
-                                                LaneIndex = laneIndex,
-                                                Width = width,
-                                                Height = airSlide.StartHeight,
-                                                Visible = visible,
-                                                IsCurve = allowCurve && (IsNewSlideStepCurve || IsNewSlideStepFit)
-                                            };
-                                            if (allowCurve && IsNewSlideStepFit)
-                                                airSlide.IsFitCurve = true;
-                                            var insertOp = new InsertAirSlideNoteOperation(airSlide, newNote);
-                                            airSlide.AirSlideNotes.Add(newNote);
-                                            Invalidate();
-                                            return airSlideNoteHandlerBody(newNote, insertOp);
-                                        }
-                                    }
-                                }
-                                // 中継点間
-                                for (int i = 0; i < sortedNotes.Count - 1; i++)
-                                {
-                                    var segFrom = sortedNotes[i];
-                                    var segTo = sortedNotes[i + 1];
-                                    if (IsAirSlideSegmentHit(segFrom.Tick, segFrom.LaneIndex, segFrom.Width,
-                                        segTo.Tick, segTo.LaneIndex, segTo.Width, scorePos))
-                                    {
-                                        int newTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), segFrom.Tick + (int)QuantizeTick);
-                                        if (newTick < segTo.Tick && !sortedNotes.Any(s => s.Tick == newTick))
-                                        {
-                                            int width = segFrom.Width;
-                                            int laneIndex = (int)(scorePos.X / (UnitLaneWidth + BorderThickness)) - width / 2;
-                                            laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                            var newNote = new AirSlideNote
-                                            {
-                                                Tick = newTick,
-                                                LaneIndex = laneIndex,
-                                                Width = width,
-                                                Height = airSlide.StartHeight,
-                                                Visible = visible,
-                                                IsCurve = allowCurve && (IsNewSlideStepCurve || IsNewSlideStepFit)
-                                            };
-                                            if (allowCurve && IsNewSlideStepFit)
-                                                airSlide.IsFitCurve = true;
-                                            var insertOp = new InsertAirSlideNoteOperation(airSlide, newNote);
-                                            airSlide.AirSlideNotes.Add(newNote);
-                                            Invalidate();
-                                            return airSlideNoteHandlerBody(newNote, insertOp);
-                                        }
-                                    }
-                                }
-                            }
-                            return null;
-                        }
-
-                        IObservable<MouseEventArgs> airSlideEditHandler()
-                        {
-                            // 既存のAirSlide中継点の操作
-                            foreach (var airSlide in Notes.AirSlides.Reverse().Where(q => q.StartTick <= tailTick && q.EndTick >= HeadTick))
-                            {
-                                foreach (var note in airSlide.AirSlideNotes.OrderByDescending(n => n.Tick).Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
-                                {
-                                    RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
-                                    if (rect.Contains(scorePos))
-                                    {
-                                        if (rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
-                                        {
-                                            var beforePos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                            return airSlideNoteLeftThumbHandler(note)
-                                                .Finally(() =>
-                                                {
-                                                    var afterPos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                                    if (beforePos == afterPos) return;
-                                                    OperationManager.Push(new ChangeAirSlideNoteWidthOperation(note, beforePos, afterPos));
-                                                });
-                                        }
-
-                                        if (rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
-                                        {
-                                            var beforePos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                            return airSlideNoteRightThumbHandler(note)
-                                                .Finally(() =>
-                                                {
-                                                    var afterPos = new ChangeAirSlideNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                                                    if (beforePos == afterPos) return;
-                                                    OperationManager.Push(new ChangeAirSlideNoteWidthOperation(note, beforePos, afterPos));
-                                                });
-                                        }
-
-                                        return airSlideNoteHandlerBody(note);
-                                    }
-                                }
-                            }
-
-                            // AirSlideのパス上に不可視中継点を追加
-                            var addInvisibleResult = airSlideAddRelayNoteHandler(false, true);
-                            if (addInvisibleResult != null) return addInvisibleResult;
-
-                        // 親ノートへのAIR-SLIDE新規追加
-                            foreach (var note in airables)
-                            {
-                                RectangleF rect = GetClickableRectFromNotePosition(note);
-                                if (rect.Contains(scorePos))
-                                {
-                                    // 既に配置されていれば追加しない
-                                    if (Notes.AirSlides.Any(s => s.ParentNote == note)) break;
-
-                                    var airSlide = new AirSlide(note);
-                                    var endPoint = new AirSlideNote
-                                    {
-                                        Tick = note.Tick + (int)QuantizeTick,
-                                        LaneIndex = note.LaneIndex,
-                                        Width = note.Width,
-                                        Height = airSlide.StartHeight,
-                                        Visible = true
-                                    };
-                                    airSlide.AirSlideNotes.Add(endPoint);
-                                    var insertOperations = new List<IOperation>();
-                                    bool insertAir = InsertAirWithAirAction && !Notes.GetReferencedAir(note).Any();
-                                    if (insertAir)
-                                    {
-                                        var air = new Air(note);
-                                        Notes.Add(air);
-                                        insertOperations.Add(new InsertAirOperation(Notes, air));
-                                    }
-                                    Notes.Add(airSlide);
-                                    var insertAirSlideOp = new InsertAirSlideOperation(Notes, airSlide);
-                                    insertOperations.Add(insertAirSlideOp);
-                                    Invalidate();
-
-                                    // ドラッグで終了点の位置を編集（Slide作成と同じパターン）
-                                    var beforePos = new MoveAirSlideNoteOperation.NotePosition(endPoint.Tick, endPoint.LaneIndex);
-                                    return mouseMove
-                                        .TakeUntil(mouseUp)
-                                        .Do(q =>
-                                        {
-                                            var currentScorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location);
-                                            endPoint.Tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(currentScorePos.Y)), note.Tick + (int)QuantizeTick);
-                                            int xdiff = (int)((currentScorePos.X - scorePos.X) / (UnitLaneWidth + BorderThickness));
-                                            endPoint.LaneIndex = Math.Min(Constants.LaneMaxExclusive - endPoint.Width, Math.Max(Constants.LaneMin, beforePos.LaneIndex + xdiff));
-                                            Cursor.Current = Cursors.SizeAll;
-                                            Invalidate();
-                                        })
-                                        .Finally(() =>
-                                        {
-                                            Cursor.Current = Cursors.Default;
-                                            var afterPos = new MoveAirSlideNoteOperation.NotePosition(endPoint.Tick, endPoint.LaneIndex);
-                                            if (!(beforePos == afterPos))
-                                                insertOperations.Add(new MoveAirSlideNoteOperation(endPoint, beforePos, afterPos));
-                                            OperationManager.Push(insertOperations.Count == 1
-                                                ? (IOperation)insertAirSlideOp
-                                                : new CompositeOperation(insertAir ? "添加 AIR 与 AIR-SLIDE" : "添加 AIR-SLIDE", insertOperations));
-                                        });
-                                }
-                            }
-                            return null;
-                        }
-
-                        switch (NewNoteType)
-                        {
-                            case NoteType.Air:
-                                // クリック後MouseMoveするならノーツ操作 / MouseUpならAIR追加
-                                return Observable.Merge(surfaceNotesHandler() ?? Observable.Empty<MouseEventArgs>(), addAirHandler() ?? Observable.Empty<MouseEventArgs>());
-
-                            case NoteType.SmartAir:
-                                return Observable.Merge(
-                                    surfaceNotesHandler() ?? Observable.Empty<MouseEventArgs>(),
-                                    cycleExistingSmartAirHandler() ?? Observable.Empty<MouseEventArgs>(),
-                                    addAirHandler(true) ?? Observable.Empty<MouseEventArgs>());
-
-                            case NoteType.AirAction:
-                                // AIR-ACTION追加時はその後のドラッグをハンドルする
-                                return addAirActionHandler() ?? surfaceNotesHandler() ?? Observable.Empty<MouseEventArgs>();
-
-                            case NoteType.AirSlide:
-                                return airSlideEditHandler() ?? Observable.Empty<MouseEventArgs>();
-
-                        case NoteType.SlideCurve:
-                            {
-                                // 尝试编辑现有 Surface Notes（Slide step 编辑等）
-                                var surfaceResult = surfaceNotesHandler();
-                                if (surfaceResult != null) return surfaceResult;
-                                // 未命中，继续到后段检测 Slide / AirSlide 路径
-                                break;
-                            }
-                        }
+                        // 尝试编辑现有 Surface Notes（Slide step 编辑等）
+                        var surfaceResult = surfaceNotesHandler();
+                        if (surfaceResult != null) return surfaceResult;
+                        // 未命中，继续到后段检测 Slide 路径
                     }
                     else
                     {
@@ -2528,91 +1929,7 @@ namespace Ched.UI
 
                             case NoteType.Slide:
                             case NoteType.SlideCurve:
-                                // SlideCurve / SlideFit 模式：优先检测 AirSlide 路径，在其上添加曲线控制点
-                                if (IsNewSlideStepCurve || IsNewSlideStepFit)
-                                {
-                                    foreach (var airSlide in Notes.AirSlides.Reverse())
-                                    {
-                                        var sortedNotes = airSlide.AirSlideNotes.OrderBy(s => s.Tick).ToList();
-                                        var airSlideHit = false;
-
-                                        // 始点与第一个中继点之间
-                                        if (sortedNotes.Count >= 1)
-                                        {
-                                            var first = sortedNotes[0];
-                                            if (IsAirSlideSegmentHit(airSlide.StartTick, airSlide.StartLaneIndex, airSlide.StartWidth,
-                                                first.Tick, first.LaneIndex, first.Width, scorePos))
-                                            {
-                                                int newTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), airSlide.StartTick + (int)QuantizeTick);
-                                                if (!sortedNotes.Any(s => s.Tick == newTick))
-                                                {
-                                                    int width = sortedNotes.LastOrDefault(s => s.Tick <= newTick)?.Width ?? airSlide.StartWidth;
-                                                    int laneIndex = (int)(scorePos.X / (UnitLaneWidth + BorderThickness)) - width / 2;
-                                                    laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                                    var newNote = new AirSlideNote
-                                                    {
-                                                        Tick = newTick,
-                                                        LaneIndex = laneIndex,
-                                                        Width = width,
-                                                        Height = airSlide.StartHeight,
-                                                        Visible = IsNewSlideStepVisible,
-                                                        IsCurve = IsNewSlideStepCurve || IsNewSlideStepFit
-                                                    };
-                                                    if (IsNewSlideStepFit)
-                                                        airSlide.IsFitCurve = true;
-                                                    var insertOp = new InsertAirSlideNoteOperation(airSlide, newNote);
-                                                    airSlide.AirSlideNotes.Add(newNote);
-                                                    Invalidate();
-                                                    airSlideHit = true;
-                                                    OperationManager.Push(insertOp);
-                                                    return Observable.Empty<MouseEventArgs>();
-                                                }
-                                            }
-                                        }
-
-                                        if (airSlideHit) break;
-
-                                        // 中继点之间
-                                        for (int i = 0; i < sortedNotes.Count - 1; i++)
-                                        {
-                                            var segFrom = sortedNotes[i];
-                                            var segTo = sortedNotes[i + 1];
-                                            if (IsAirSlideSegmentHit(segFrom.Tick, segFrom.LaneIndex, segFrom.Width,
-                                                segTo.Tick, segTo.LaneIndex, segTo.Width, scorePos))
-                                            {
-                                                int newTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), segFrom.Tick + (int)QuantizeTick);
-                                                if (newTick < segTo.Tick && !sortedNotes.Any(s => s.Tick == newTick))
-                                                {
-                                                    int width = segFrom.Width;
-                                                    int laneIndex = (int)(scorePos.X / (UnitLaneWidth + BorderThickness)) - width / 2;
-                                                    laneIndex = Math.Min(Constants.LaneMaxExclusive - width, Math.Max(Constants.LaneMin, laneIndex));
-                                                    var newNote = new AirSlideNote
-                                                    {
-                                                        Tick = newTick,
-                                                        LaneIndex = laneIndex,
-                                                        Width = width,
-                                                        Height = airSlide.StartHeight,
-                                                        Visible = IsNewSlideStepVisible,
-                                                        IsCurve = IsNewSlideStepCurve || IsNewSlideStepFit
-                                                    };
-                                                    if (IsNewSlideStepFit)
-                                                        airSlide.IsFitCurve = true;
-                                                    var insertOp = new InsertAirSlideNoteOperation(airSlide, newNote);
-                                                    airSlide.AirSlideNotes.Add(newNote);
-                                                    Invalidate();
-                                                    airSlideHit = true;
-                                                    OperationManager.Push(insertOp);
-                                                    return Observable.Empty<MouseEventArgs>();
-                                                }
-                                            }
-                                        }
-
-                                        if (airSlideHit) break;
-                                    }
-                                }
-
                                 // 中継点（既存のSlideのパス上にStepTapを追加）
-                                // 添加曲线控制点时，只有未命中 AirSlide 才检测 Slide 背景
                                 foreach (var note in Notes.Slides.Reverse())
                                 {
                                     // 变体(场地等)与普通 Slide 互不吸附：只向同一变体的 Slide 添加中继点，
@@ -2771,22 +2088,6 @@ namespace Ched.UI
                     matrix.Invert();
                     PointF scorePos = matrix.TransformPoint(p.Pos);
 
-                    IEnumerable<IOperation> removeReferencedAirs(IAirable airable)
-                    {
-                        var airs = Notes.GetReferencedAir(airable).ToList().Select(q =>
-                        {
-                            Notes.Remove(q);
-                            return new RemoveAirOperation(Notes, q);
-                        }).ToList();
-                        var airActions = Notes.GetReferencedAirAction(airable).ToList().Select(q =>
-                        {
-                            Notes.Remove(q);
-                            return new RemoveAirActionOperation(Notes, q);
-                        }).ToList();
-
-                        return airs.Cast<IOperation>().Concat(airActions);
-                    }
-
                     // CHIP / LONG
                     foreach (var chip in Notes.LineChips.Reverse())
                     {
@@ -2807,55 +2108,14 @@ namespace Ched.UI
                         return;
                     }
 
-                    foreach (var note in Notes.Airs.Reverse())
-                    {
-                        RectangleF rect = NoteGraphics.GetAirRect(GetRectFromNotePosition(note.ParentNote.Tick, note.ParentNote.LaneIndex, note.ParentNote.Width));
-                        if (rect.Contains(scorePos))
-                        {
-                            Notes.Remove(note);
-                            OperationManager.Push(new RemoveAirOperation(Notes, note));
-                            return;
-                        }
-                    }
-
-                    foreach (var note in Notes.AirActions.Reverse())
-                    {
-                        foreach (var action in note.ActionNotes)
-                        {
-                            RectangleF rect = GetClickableRectFromNotePosition(note.StartTick + action.Offset, note.ParentNote.LaneIndex, note.ParentNote.Width);
-                            if (rect.Contains(scorePos))
-                            {
-                                if (note.ActionNotes.Count == 1)
-                                {
-                                    Notes.Remove(note);
-                                    OperationManager.Push(new RemoveAirActionOperation(Notes, note));
-                                }
-                                else
-                                {
-                                    note.ActionNotes.Remove(action);
-                                    OperationManager.Push(new RemoveAirActionNoteOperation(note, action));
-                                }
-                                return;
-                            }
-                        }
-                    }
-
                     foreach (var note in Notes.Damages.Reverse())
                     {
                         RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
                         if (rect.Contains(scorePos))
                         {
-                            var airOp = removeReferencedAirs(note).ToList();
                             var op = new RemoveDamageOperation(Notes, note);
                             Notes.Remove(note);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -2865,17 +2125,9 @@ namespace Ched.UI
                         RectangleF rect = GetClickableRectFromNotePosition(note);
                         if (rect.Contains(scorePos))
                         {
-                            var airOp = removeReferencedAirs(note).ToList();
                             var op = new RemoveExTapOperation(Notes, note);
                             Notes.Remove(note);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -2885,17 +2137,9 @@ namespace Ched.UI
                         RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
                         if (rect.Contains(scorePos))
                         {
-                            var airOp = removeReferencedAirs(note).ToList();
                             var op = new RemoveTapOperation(Notes, note);
                             Notes.Remove(note);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -2905,17 +2149,9 @@ namespace Ched.UI
                         RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
                         if (rect.Contains(scorePos))
                         {
-                            var airOp = removeReferencedAirs(note).ToList();
                             var op = new RemoveFlickOperation(Notes, note);
                             Notes.Remove(note);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -2936,17 +2172,9 @@ namespace Ched.UI
                         RectangleF startRect = GetClickableRectFromNotePosition(slide.StartTick, slide.StartLaneIndex, slide.StartWidth);
                         if (startRect.Contains(scorePos))
                         {
-                            var airOp = slide.StepNotes.SelectMany(q => removeReferencedAirs(q)).ToList();
                             var op = new RemoveSlideOperation(Notes, slide);
                             Notes.Remove(slide);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -2967,53 +2195,14 @@ namespace Ched.UI
                         }
                     }
 
-                    // AIR-SLIDE erase
-                    foreach (var airSlide in Notes.AirSlides.Reverse())
-                    {
-                        foreach (var note in airSlide.AirSlideNotes)
-                        {
-                            RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
-                            if (rect.Contains(scorePos))
-                            {
-                                if (airSlide.AirSlideNotes.Count <= 1)
-                                {
-                                    Notes.Remove(airSlide);
-                                    OperationManager.Push(new RemoveAirSlideOperation(Notes, airSlide));
-                                }
-                                else
-                                {
-                                    airSlide.AirSlideNotes.Remove(note);
-                                    // Note: no dedicated operation for removing a single relay point
-                                }
-                                return;
-                            }
-                        }
-                        // Also check parent note position for airSlide
-                        RectangleF parentRect = GetClickableRectFromNotePosition(airSlide.StartTick, airSlide.StartLaneIndex, airSlide.StartWidth);
-                        if (parentRect.Contains(scorePos))
-                        {
-                            Notes.Remove(airSlide);
-                            OperationManager.Push(new RemoveAirSlideOperation(Notes, airSlide));
-                            return;
-                        }
-                    }
-
                     foreach (var hold in Notes.Holds.Reverse())
                     {
                         RectangleF rect = GetClickableRectFromNotePosition(hold.StartTick, hold.LaneIndex, hold.Width);
                         if (rect.Contains(scorePos))
                         {
-                            var airOp = removeReferencedAirs(hold.EndNote).ToList();
                             var op = new RemoveHoldOperation(Notes, hold);
                             Notes.Remove(hold);
-                            if (airOp.Count > 0)
-                            {
-                                OperationManager.Push(new CompositeOperation(op.Description, new IOperation[] { op }.Concat(airOp)));
-                            }
-                            else
-                            {
-                                OperationManager.Push(op);
-                            }
+                            OperationManager.Push(op);
                             return;
                         }
                     }
@@ -3196,7 +2385,6 @@ namespace Ched.UI
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (HandleAirSlideHeightMouseMove(e)) return;
             base.OnMouseMove(e);
             Matrix matrix = GetDrawingMatrix(new Matrix());
             matrix.Invert();
@@ -3554,7 +2742,7 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// PATTERN(段落变体 HOLD)の Ongeki Check 後の姿を返します。Check が置換できない HOLD(不可用/宽度或位置不合法/挂有 AIR)は false。
+        /// PATTERN(段落变体 HOLD)の Ongeki Check 後の姿を返します。Check が置換できない HOLD(不可用/宽度或位置不合法)は false。
         /// 4key は Check で置換しないが、その上に音符を書けるようプレビュー(場地)は表示する。
         /// </summary>
         private bool TryGetPatternPreview(Hold hold, out HoldVariants.CompileResult result)
@@ -3562,9 +2750,6 @@ namespace Ched.UI
             result = null;
             if (!HoldVariants.IsAvailable(hold.Variant) || !HoldVariants.IsValidWidth(hold.Variant, hold.Width)) return false;
             if (hold.LaneIndex < 0 || hold.LaneIndex + hold.Width > Constants.LanesCount) return false;
-            bool hasAir = new IAirable[] { hold.StartNote, hold.EndNote }.Any(p =>
-                Notes.GetReferencedAir(p).Any() || Notes.GetReferencedAirAction(p).Any() || Notes.AirSlides.Any(a => a.ParentNote == p));
-            if (hasAir) return false;
             result = HoldVariants.Compile(hold);
             return true;
         }
@@ -3711,32 +2896,10 @@ namespace Ched.UI
             DrawLineNotes(dc, tailTick);
             DrawLineBoundNotes(dc, tailTick);
 
-            var airs = Notes.Airs.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick).ToList();
-            var airActions = Notes.AirActions.Where(p => p.StartTick <= tailTick && p.StartTick + p.GetDuration() >= HeadTick).ToList();
-
-            // AIR-ACTION(ガイド線)
-            foreach (var note in airActions)
-            {
-                dc.DrawAirHoldLine(
-                    (UnitLaneWidth + BorderThickness) * (note.ParentNote.LaneIndex + note.ParentNote.Width / 2f),
-                    GetYPositionFromTick(note.StartTick),
-                    GetYPositionFromTick(note.StartTick + note.GetDuration()),
-                    ShortNoteHeight);
-            }
-
-            // ロングノーツ終点AIR
-            foreach (var note in airs)
-            {
-                if (!(note.ParentNote is LongNoteTapBase)) continue;
-                RectangleF rect = GetRectFromNotePosition(note.ParentNote.Tick, note.ParentNote.LaneIndex, note.ParentNote.Width);
-                dc.DrawAirStep(rect);
-            }
-
             // 中継点
             foreach (var hold in holds)
             {
                 if (patternHolds.Contains(hold)) continue;
-                if (Notes.GetReferencedAir(hold.EndNote).Count() > 0) continue; // AIR付き終点
                 dc.DrawHoldEnd(GetRectFromNotePosition(hold.StartTick + hold.Duration, hold.LaneIndex, hold.Width));
             }
 
@@ -3747,7 +2910,6 @@ namespace Ched.UI
                 for (int i = 0; i < orderedSteps.Count; i++)
                 {
                     var step = orderedSteps[i];
-                    if (Notes.GetReferencedAir(step).Count() > 0) break; // AIR付き終点
                     RectangleF rect = GetRectFromNotePosition(step.Tick, step.LaneIndex, step.Width);
                     bool isLastStep = (i == orderedSteps.Count - 1);
                     if (!step.IsVisible)
@@ -3794,23 +2956,6 @@ namespace Ched.UI
                 dc.DrawDamage(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
             }
 
-            // AIR-ACTION(ActionNote)
-            foreach (var action in airActions)
-            {
-                foreach (var note in action.ActionNotes)
-                {
-                    dc.DrawAirAction(GetRectFromNotePosition(action.StartTick + note.Offset, action.ParentNote.LaneIndex, action.ParentNote.Width).Expand(-ShortNoteHeight * 0.28f));
-                }
-            }
-
-            // AIR
-            foreach (var note in airs)
-            {
-                RectangleF rect = GetRectFromNotePosition(note.ParentNote.Tick, note.ParentNote.LaneIndex, note.ParentNote.Width);
-                dc.DrawAir(rect, note.VerticalDirection, note.HorizontalDirection,
-                    note.LaneColor != Color.Empty ? (Color?)note.LaneColor : null);
-            }
-
             // CRUSH（ライン＋自動生成ノート）
             // 中间块不足2个时（例如 quantizeTick=0），从 CrushLane 起始→结束画直线
             foreach (var crush in Notes.Crushes.Where(p => DrawFlatHeightNotes && p.StartTick <= tailTick && p.EndTick >= HeadTick))
@@ -3854,95 +2999,6 @@ namespace Ched.UI
                 foreach (var crushNote in visibleNotes)
                 {
                     dc.DrawCrushNote(GetRectFromNotePosition(crushNote.Tick, crushNote.LaneIndex, crushNote.Width));
-                }
-            }
-
-            // AIR-SLIDE（背景+ライン＋中継点）
-            foreach (var airSlide in Notes.AirSlides
-                .Where(p => DrawFlatHeightNotes && p.StartTick <= tailTick && p.EndTick >= HeadTick)
-                .OrderBy(p => p.StartTick))
-            {
-                var allNotes = airSlide.AirSlideNotes.OrderBy(p => p.Tick).ToList();
-                bool hasCurve = allNotes.Any(p => p.IsCurve);
-
-                List<SlideStepElement> bgSteps;
-                if (hasCurve)
-                {
-                    // ベジェ曲線制御点あり: De Casteljau補間で曲線経路を生成
-                    var bezierPoints = CalculateAirSlideBezierPoints(allNotes, airSlide.StartLaneIndex, airSlide.StartWidth, airSlide.StartTick, airSlide.StartHeight);
-
-                    var allPoints = new List<SlideStepElement>
-                    {
-                        // 開始点
-                        new SlideStepElement
-                        {
-                            Point = new PointF((UnitLaneWidth + BorderThickness) * airSlide.StartLaneIndex,
-                                               GetYPositionFromTick(airSlide.StartTick)),
-                            Width = (UnitLaneWidth + BorderThickness) * airSlide.StartWidth - BorderThickness
-                        }
-                    };
-                    // ベジェ補間点（絶対座標）
-                    allPoints.AddRange(bezierPoints.Select(p => new SlideStepElement
-                    {
-                        Point = new PointF(
-                            (UnitLaneWidth + BorderThickness) * p.Point.X,
-                            GetYPositionFromTick(airSlide.StartTick + (int)p.Point.Y)),
-                        Width = (UnitLaneWidth + BorderThickness) * p.Width - BorderThickness
-                    }));
-
-                    // 表示範囲内の点のみにフィルタ
-                    float clipHeadY = GetYPositionFromTick(Math.Max(airSlide.StartTick, HeadTick));
-                    float clipTailY = GetYPositionFromTick(Math.Min(airSlide.EndTick, tailTick));
-                    bgSteps = allPoints.Where(p => p.Point.Y >= clipHeadY && p.Point.Y <= clipTailY).ToList();
-                }
-                else
-                {
-                    // 通常の直線AirSlide
-                    bgSteps = new List<SlideStepElement>();
-                    bgSteps.Add(new SlideStepElement
-                    {
-                        Point = new PointF((UnitLaneWidth + BorderThickness) * airSlide.StartLaneIndex,
-                                           GetYPositionFromTick(airSlide.StartTick)),
-                        Width = (UnitLaneWidth + BorderThickness) * airSlide.StartWidth - BorderThickness
-                    });
-                    bgSteps.AddRange(allNotes.Select(n => new SlideStepElement
-                    {
-                        Point = new PointF((UnitLaneWidth + BorderThickness) * n.LaneIndex,
-                                           GetYPositionFromTick(n.Tick)),
-                        Width = (UnitLaneWidth + BorderThickness) * n.Width - BorderThickness
-                    }));
-                }
-
-                if (!bgSteps.Any()) continue;
-                dc.DrawAirSlideBackground(bgSteps);
-
-                // ラインを描画（ベジェ有りの場合は補間点を使用）
-                // AIR-ACTIONのガイド線と同じスタイル（AirHoldLineColor）を使用
-                Color airSlideLineColor = ColorProfile.AirHoldLineColor;
-                if (airSlide.LaneColor != Color.Empty)
-                    airSlideLineColor = airSlide.LaneColor;
-                var lineSteps = bgSteps.OrderBy(p => p.Point.Y).ToList();
-                for (int i = 0; i < lineSteps.Count - 1; i++)
-                {
-                    var from = lineSteps[i];
-                    var to = lineSteps[i + 1];
-                    float x1 = from.Point.X + from.Width / 2f;
-                    float y1 = from.Point.Y;
-                    float x2 = to.Point.X + to.Width / 2f;
-                    float y2 = to.Point.Y;
-                    dc.DrawAirSlide(x1, y1, x2, y2, ShortNoteHeight, airSlideLineColor);
-                }
-
-                // 中継点を描画（三態: 不可視→白色外枠, 制御点→青緑色, 可視→紫色）
-                foreach (var airSlideNote in allNotes.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
-                {
-                    RectangleF rect = GetRectFromNotePosition(airSlideNote.Tick, airSlideNote.LaneIndex, airSlideNote.Width);
-                    if (!airSlideNote.Visible)
-                        dc.DrawAirSlideNoteInvisible(rect);
-                    else if (airSlideNote.IsCurve)
-                        dc.DrawAirSlideCurve(rect);
-                    else
-                        dc.DrawAirAction(rect.Expand(-ShortNoteHeight * 0.28f));
                 }
             }
 
@@ -4027,7 +3083,6 @@ namespace Ched.UI
             }
 
             pe.Graphics.Transform = prevMatrix;
-            DrawAirSlideHeightHint(pe.Graphics);
         }
 
         /// <summary>
@@ -4134,32 +3189,16 @@ namespace Ched.UI
         /// BELL(ExTAP) は左端ではなく中心が位置を表すため、描画/当たり判定用の矩形を半グリッド左へずらす。
         /// 他のノートは <see cref="GetRectFromNotePosition(int, int, int)"/> と同じ。
         /// </summary>
-        private RectangleF GetRectFromNotePosition(IAirable note)
+        private RectangleF GetRectFromNotePosition(INotePosition note)
         {
             RectangleF rect = GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
             if (note is ExTap) rect.Offset(-(UnitLaneWidth + BorderThickness) / 2f, 0);
             return rect;
         }
 
-        private RectangleF GetClickableRectFromNotePosition(IAirable note)
+        private RectangleF GetClickableRectFromNotePosition(INotePosition note)
         {
             return GetRectFromNotePosition(note).Expand(1, 3);
-        }
-
-        private bool IsAirSlideSegmentHit(int fromTick, int fromLaneIndex, int fromWidth,
-            int toTick, int toLaneIndex, int toWidth, PointF position)
-        {
-            float laneStep = UnitLaneWidth + BorderThickness;
-            using (var path = NoteGraphics.GetSlideBackgroundPath(
-                laneStep * fromWidth - BorderThickness,
-                laneStep * toWidth - BorderThickness,
-                laneStep * fromLaneIndex,
-                GetYPositionFromTick(fromTick),
-                laneStep * toLaneIndex,
-                GetYPositionFromTick(toTick)))
-            {
-                return path.PathPoints.ContainsPoint(position);
-            }
         }
 
         private int GetNewNoteLaneIndex(float xpos, int width)
@@ -4240,7 +3279,7 @@ namespace Ched.UI
 
             var c = new Core.NoteCollection();
 
-            bool contained(IAirable p) => p.Tick >= minTick && p.Tick <= maxTick & p.LaneIndex >= startLaneIndex && p.LaneIndex + p.Width <= endLaneIndex;
+            bool contained(INotePosition p) => p.Tick >= minTick && p.Tick <= maxTick & p.LaneIndex >= startLaneIndex && p.LaneIndex + p.Width <= endLaneIndex;
             c.Taps.AddRange(Notes.Taps.Where(p => contained(p)));
             c.ExTaps.AddRange(Notes.ExTaps.Where(p => contained(p)));
             c.Flicks.AddRange(Notes.Flicks.Where(p => contained(p)));
@@ -4249,24 +3288,6 @@ namespace Ched.UI
             c.Slides.AddRange(Notes.Slides.Where(p => p.StartTick >= minTick && p.StartTick + p.GetDuration() <= maxTick && p.StartLaneIndex >= startLaneIndex && p.StartLaneIndex + p.StartWidth <= endLaneIndex && p.StepNotes.All(r => r.LaneIndex >= startLaneIndex && r.LaneIndex + r.Width <= endLaneIndex)));
             c.Slas.AddRange(Notes.Slas.Where(p => p.StartTick >= minTick && p.EndTick <= maxTick && p.LaneIndex >= startLaneIndex && p.LaneIndex + p.Width <= endLaneIndex));
 
-            var airables = c.GetShortNotes().Cast<IAirable>()
-                .Concat(c.Holds.Select(p => p.EndNote))
-                .Concat(c.Slides.SelectMany(p => p.StepNotes))
-                .ToList();
-            c.Airs.AddRange(airables.SelectMany(p => Notes.GetReferencedAir(p)));
-            // AIR-ACTIONはとりあえず全コピー
-            c.AirActions.AddRange(airables.SelectMany(p => Notes.GetReferencedAirAction(p)));
-
-            // AIR-SLIDEは親ノートが選択範囲に含まれている場合のみ選択されたものとして扱います。
-            // 親ノートを含む自己完結した選択にすることで、貼り付け/API書き戻し時に
-            // 保存済み起点から同じ親ノートへ一意に再束縛できます。
-            var selectedAirables = new HashSet<IAirable>(airables
-                .Concat(c.Holds.Select(p => p.StartNote))
-                .Concat(c.Slides.Select(p => p.StartNote)));
-            c.AirSlides.AddRange(Notes.AirSlides.Where(p => p.StartTick >= minTick && p.EndTick <= maxTick
-                && p.StartLaneIndex >= startLaneIndex && p.StartLaneIndex + p.StartWidth <= endLaneIndex
-                && p.AirSlideNotes.All(r => r.LaneIndex >= startLaneIndex && r.LaneIndex + r.Width <= endLaneIndex)
-                && (p.ParentNote == null || selectedAirables.Contains(p.ParentNote))));
             c.Crushes.AddRange(Notes.Crushes.Where(p => p.CrushLanes.Count > 0 && p.CrushLanes.All(lane =>
                 lane.StartTick >= minTick
                 && lane.EndTick <= maxTick
@@ -4414,9 +3435,6 @@ namespace Ched.UI
             notes.ExTaps.Clear();
             notes.Flicks.Clear();
             notes.Damages.Clear();
-            notes.Airs.Clear();
-            notes.AirActions.Clear();
-            notes.AirSlides.Clear();
             notes.Crushes.Clear();
             notes.Slas.Clear();
             // 绑定音符跟随宿主；宿主不在粘贴数据里时丢弃
@@ -4436,9 +3454,6 @@ namespace Ched.UI
             notes.Holds.Clear();
             notes.Slides.Clear();
             notes.Lines.Clear();
-            notes.Airs.Clear();
-            notes.AirActions.Clear();
-            notes.AirSlides.Clear();
             notes.Crushes.Clear();
             notes.Slas.Clear();
             notes.LineChips.Clear();
@@ -4709,33 +3724,6 @@ namespace Ched.UI
                 line.StartTick = Math.Max(0, line.StartTick - originTick + CurrentTick);
             }
 
-            foreach (var airSlide in data.SelectedNotes.AirSlides)
-            {
-                if (airSlide.ParentNote != null)
-                {
-                    // 有父音符：保留 parentNote 引用，getter 自动跟随已偏移的父音符
-                    // 不调用 DetachParent()，否则会固化偏移前的旧值
-                }
-                else
-                {
-                    // 无父音符（已脱绑）：直接偏移 local startTick
-                    airSlide.StartTick = airSlide.StartTick - originTick + CurrentTick;
-                }
-                // 偏移所有中继点的 tick（绝对坐标）
-                foreach (var note in airSlide.AirSlideNotes)
-                {
-                    note.Tick = note.Tick - originTick + CurrentTick;
-                }
-            }
-
-            foreach (var airAction in data.SelectedNotes.AirActions)
-            {
-                // AIR-ACTIONの親ノート復元できないんやった……クソ設計だわ……
-                var notes = airAction.ActionNotes.Select(p => new AirAction.ActionNote(airAction) { Offset = p.Offset }).ToList();
-                airAction.ActionNotes.Clear();
-                airAction.ActionNotes.AddRange(notes);
-            }
-
             foreach (var crush in data.SelectedNotes.Crushes)
             {
                 int offset = CurrentTick - originTick;
@@ -4755,9 +3743,6 @@ namespace Ched.UI
                 .Concat(data.SelectedNotes.Damages.Select(p => new InsertDamageOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Slides.Select(p => new InsertSlideOperation(Notes, p)))
-                .Concat(data.SelectedNotes.Airs.Select(p => new InsertAirOperation(Notes, p)))
-                .Concat(data.SelectedNotes.AirActions.Select(p => new InsertAirActionOperation(Notes, p)))
-                .Concat(data.SelectedNotes.AirSlides.Select(p => new InsertAirSlideOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
                 // 绑定音符的 tick 相对宿主保存，宿主平移后自动跟随
                 .Concat(data.SelectedNotes.LineChips.Select(p => new InsertLineChipOperation(Notes, p)))
@@ -4771,40 +3756,12 @@ namespace Ched.UI
             return composite;
         }
 
-        /// <summary>
-        /// 差し替えるAIR-SLIDEの親ノートを、実際に譜面に残る/挿入されるノートへ解決します。
-        /// JSON往復後のAIR-SLIDEは親ノートを持たず保存済み起点だけを持つため、tick/lane/width が一致する実ノートへ
-        /// 再束縛し、特定できない場合は <see cref="AirSlide.DetachParent"/> で起点をローカルに固化します
-        /// （C2S書き出し時に一致する親ノートへ自動的に再束縛されます）。
-        /// </summary>
-        private void ResolveReplacementAirSlideParents(Core.NoteCollection removed, Core.NoteCollection replacement)
-        {
-            if (replacement.AirSlides.Count == 0) return;
-
-            // 操作後に譜面に存在するノート = 既存 - 削除される選択範囲 + 挿入される差し替え
-            var surviving = new HashSet<IAirable>(Notes.GetAirables());
-            surviving.ExceptWith(removed.GetAirables());
-            surviving.UnionWith(replacement.GetAirables());
-
-            foreach (var airSlide in replacement.AirSlides)
-            {
-                if (surviving.Contains(airSlide.ParentNote)) continue;
-                if (!airSlide.TryRebindParent(surviving)) airSlide.DetachParent();
-            }
-        }
-
         public void ReplaceSelectedNotes(Core.NoteCollection replacement)
         {
             if (replacement == null) throw new ArgumentNullException(nameof(replacement));
 
             var selected = GetSelectedNotes();
-            ResolveReplacementAirSlideParents(selected, replacement);
-            foreach (var airSlide in replacement.AirSlides)
-                airSlide.NormalizeGeometry();
-            var operations = selected.Airs.Select(p => new RemoveAirOperation(Notes, p)).Cast<IOperation>()
-                .Concat(selected.AirActions.Select(p => new RemoveAirActionOperation(Notes, p)))
-                .Concat(selected.AirSlides.Select(p => new RemoveAirSlideOperation(Notes, p)))
-                .Concat(selected.Taps.Select(p => new RemoveTapOperation(Notes, p)))
+            var operations = selected.Taps.Select(p => new RemoveTapOperation(Notes, p)).Cast<IOperation>()
                 .Concat(selected.ExTaps.Select(p => new RemoveExTapOperation(Notes, p)))
                 .Concat(selected.Flicks.Select(p => new RemoveFlickOperation(Notes, p)))
                 .Concat(selected.Damages.Select(p => new RemoveDamageOperation(Notes, p)))
@@ -4820,9 +3777,6 @@ namespace Ched.UI
                 .Concat(replacement.Slides.Select(p => new InsertSlideOperation(Notes, p)))
                 .Concat(replacement.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
                 .Concat(replacement.Slas.Select(p => new InsertSlaNoteOperation(Notes, p)))
-                .Concat(replacement.Airs.Select(p => new InsertAirOperation(Notes, p)))
-                .Concat(replacement.AirActions.Select(p => new InsertAirActionOperation(Notes, p)))
-                .Concat(replacement.AirSlides.Select(p => new InsertAirSlideOperation(Notes, p)))
                 .ToList();
 
             if (operations.Count == 0) return;
@@ -4838,7 +3792,7 @@ namespace Ched.UI
         {
             if (fragment == null) throw new ArgumentNullException(nameof(fragment));
 
-            // 计算片段最早起始 tick（不含由其父音符决定的 Air 等）
+            // 计算片段最早起始 tick
             int origin = int.MaxValue;
             void Min(int tick)
             {
@@ -4849,8 +3803,6 @@ namespace Ched.UI
             foreach (var s in fragment.Slides) Min(s.StartTick);
             foreach (var sla in fragment.Slas) Min(sla.StartTick);
             foreach (var cs in fragment.Crushes) Min(cs.StartTick);
-            foreach (var asl in fragment.AirSlides)
-                if (asl.ParentNote == null) Min(asl.RawStartTick);
             if (origin == int.MaxValue) origin = 0;
 
             int offset = CurrentTick - origin;
@@ -4859,14 +3811,6 @@ namespace Ched.UI
             foreach (var h in fragment.Holds) h.StartTick += offset;
             foreach (var s in fragment.Slides) s.StartTick += offset;
             foreach (var sla in fragment.Slas) sla.StartTick += offset;
-            foreach (var asl in fragment.AirSlides)
-            {
-                // 有父音符时由其父音符驱动；此处父音符也在片段中被平移。
-                if (asl.ParentNote == null) asl.StartTick = asl.RawStartTick + offset;
-                foreach (var note in asl.AirSlideNotes) note.Tick += offset;
-            }
-            // Air / AirAction 的坐标由其父音符决定，父音符在上述循环/上级集合已被平移到 CurrentTick，
-            // 无需（也无法）单独平移 Air 自身。
             foreach (var cs in fragment.Crushes)
             {
                 foreach (var lane in cs.CrushLanes)
@@ -4878,8 +3822,6 @@ namespace Ched.UI
             }
 
             ClampFragment(fragment);
-            foreach (var asl in fragment.AirSlides.Where(p => p.ParentNote == null))
-                asl.DetachParent();
 
             var ops = fragment.Taps.Select(p => new InsertTapOperation(Notes, p)).Cast<IOperation>()
                 .Concat(fragment.ExTaps.Select(p => new InsertExTapOperation(Notes, p)))
@@ -4889,9 +3831,6 @@ namespace Ched.UI
                 .Concat(fragment.Slides.Select(p => new InsertSlideOperation(Notes, p)))
                 .Concat(fragment.Slas.Select(p => new InsertSlaNoteOperation(Notes, p)))
                 .Concat(fragment.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
-                .Concat(fragment.Airs.Select(p => new InsertAirOperation(Notes, p)))
-                .Concat(fragment.AirActions.Select(p => new InsertAirActionOperation(Notes, p)))
-                .Concat(fragment.AirSlides.Select(p => new InsertAirSlideOperation(Notes, p)))
                 .ToList();
             if (ops.Count == 0) return;
 
@@ -4924,7 +3863,6 @@ namespace Ched.UI
             foreach (var s in fragment.Slides) Max(s.StartTick + s.GetDuration());
             foreach (var sla in fragment.Slas) Max(sla.EndTick);
             foreach (var cs in fragment.Crushes) Max(cs.EndTick);
-            foreach (var asl in fragment.AirSlides) Max(asl.EndTick);
             return last == int.MinValue ? 0 : last;
         }
 
@@ -4964,17 +3902,6 @@ namespace Ched.UI
 
         private void RemoveNotes(Core.NoteCollection selected)
         {
-            var airs = selected.Airs.ToList().Select(p =>
-            {
-                Notes.Remove(p);
-                return new RemoveAirOperation(Notes, p);
-            });
-            var airActions = selected.AirActions.Select(p =>
-            {
-                Notes.Remove(p);
-                return new RemoveAirActionOperation(Notes, p);
-            }).ToList();
-
             var taps = selected.Taps.Select(p =>
             {
                 Notes.Remove(p);
@@ -5004,12 +3931,6 @@ namespace Ched.UI
             {
                 Notes.Remove(p);
                 return new RemoveSlideOperation(Notes, p);
-            });
-
-            var airSlides = selected.AirSlides.Select(p =>
-            {
-                Notes.Remove(p);
-                return new RemoveAirSlideOperation(Notes, p);
             });
 
             var crushes = selected.Crushes.Select(p =>
@@ -5045,8 +3966,7 @@ namespace Ched.UI
 
             var opList = lineChips.Cast<IOperation>().Concat(lineLongs)
                 .Concat(taps).Concat(extaps).Concat(flicks).Concat(damages)
-                .Concat(holds).Concat(slides).Concat(lines).Concat(airSlides).Concat(crushes).Concat(slas)
-                .Concat(airs).Concat(airActions)
+                .Concat(holds).Concat(slides).Concat(lines).Concat(crushes).Concat(slas)
                 .ToList();
 
             if (opList.Count == 0) return;
@@ -5102,14 +4022,7 @@ namespace Ched.UI
             var dicShortNotes = notes.GetShortNotes().ToDictionary(q => q, q => new MoveShortNoteOperation.NotePosition(q.Tick, q.LaneIndex));
             var dicHolds = notes.Holds.ToDictionary(q => q, q => new MoveHoldOperation.NotePosition(q.StartTick, q.LaneIndex, q.Width));
             var dicSlides = notes.Slides;
-            var dicAirSlides = notes.AirSlides;
             var crushes = notes.Crushes;
-            var referenced = new NoteCollection(notes);
-            var airs = notes.GetShortNotes().Cast<IAirable>()
-                .Concat(notes.Holds.Select(p => p.EndNote))
-                .Concat(notes.Slides.Select(p => p.StepNotes.OrderByDescending(q => q.TickOffset).First()))
-                .SelectMany(p => referenced.GetReferencedAir(p));
-
             var opShortNotes = dicShortNotes.Select(p =>
             {
                 p.Key.LaneIndex = Constants.LanesCount - p.Key.LaneIndex - p.Key.Width;
@@ -5130,23 +4043,10 @@ namespace Ched.UI
                 return new FlipSlideOperation(p);
             });
 
-            var opAirSlides = dicAirSlides.Select(p =>
-            {
-                var operation = new FlipAirSlideOperation(p);
-                operation.Redo();
-                return operation;
-            });
-
             var opCrushes = crushes.Select(p =>
             {
                 p.Flip();
                 return new FlipCrushOperation(p);
-            });
-
-            var opAirs = airs.Select(p =>
-            {
-                p.Flip();
-                return new FlipAirHorizontalDirectionOperation(p);
             });
 
             // FLICK は位置だけでなく方向も左右反転
@@ -5165,9 +4065,7 @@ namespace Ched.UI
             var opList = opShortNotes.Cast<IOperation>()
                 .Concat(opHolds)
                 .Concat(opSlides)
-                .Concat(opAirSlides)
                 .Concat(opCrushes)
-                .Concat(opAirs)
                 .Concat(opFlicks)
                 .Concat(opLines)
                 .ToList();
@@ -5190,7 +4088,6 @@ namespace Ched.UI
 
         public void UpdateScore(Score score)
         {
-            EndAirSlideHeightGesture();
             UnitBeatTick = score.TicksPerBeat;
             if (NoteCollectionCache.ContainsKey(score))
             {
@@ -5212,7 +4109,6 @@ namespace Ched.UI
         /// </summary>
         public void RefreshFromScore(Score score)
         {
-            EndAirSlideHeightGesture();
             UnitBeatTick = score.TicksPerBeat;
             Notes = new NoteCollection(score.Notes);
             NoteCollectionCache[score] = Notes;
@@ -5226,8 +4122,6 @@ namespace Ched.UI
 
             private Core.NoteCollection source = new Core.NoteCollection();
 
-            private Dictionary<IAirable, HashSet<Air>> AirDictionary { get; } = new Dictionary<IAirable, HashSet<Air>>();
-            private Dictionary<IAirable, HashSet<AirAction>> AirActionDictionary { get; } = new Dictionary<IAirable, HashSet<AirAction>>();
 
             /// <summary>
             /// 删除宿主(Slide/HOLD/Line)时一并移走的绑定音符。宿主被加回(撤销)时恢复。
@@ -5238,12 +4132,9 @@ namespace Ched.UI
             public IReadOnlyCollection<ExTap> ExTaps { get { return source.ExTaps; } }
             public IReadOnlyCollection<Hold> Holds { get { return source.Holds; } }
             public IReadOnlyCollection<Slide> Slides { get { return source.Slides; } }
-            public IReadOnlyCollection<Air> Airs { get { return source.Airs; } }
-            public IReadOnlyCollection<AirAction> AirActions { get { return source.AirActions; } }
             public IReadOnlyCollection<Flick> Flicks { get { return source.Flicks; } }
             public IReadOnlyCollection<Damage> Damages { get { return source.Damages; } }
             public IReadOnlyCollection<Crush> Crushes { get { return source.Crushes; } }
-            public IReadOnlyCollection<AirSlide> AirSlides { get { return source.AirSlides; } }
             public IReadOnlyCollection<SlaNote> Slas { get { return source.Slas; } }
             public IReadOnlyCollection<Line> Lines { get { return source.Lines; } }
             public IReadOnlyCollection<LineChip> LineChips { get { return source.LineChips; } }
@@ -5252,11 +4143,6 @@ namespace Ched.UI
             public NoteCollection(Core.NoteCollection src)
             {
                 Load(src);
-            }
-
-            public IEnumerable<IAirable> GetAirables()
-            {
-                return source.GetAirables();
             }
 
             public void Add(Tap note)
@@ -5285,24 +4171,6 @@ namespace Ched.UI
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
-            public void Add(Air note)
-            {
-                source.Airs.Add(note);
-                if (!AirDictionary.ContainsKey(note.ParentNote))
-                    AirDictionary.Add(note.ParentNote, new HashSet<Air>());
-                AirDictionary[note.ParentNote].Add(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            public void Add(AirAction note)
-            {
-                source.AirActions.Add(note);
-                if (!AirActionDictionary.ContainsKey(note.ParentNote))
-                    AirActionDictionary.Add(note.ParentNote, new HashSet<AirAction>());
-                AirActionDictionary[note.ParentNote].Add(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
             public void Add(Flick note)
             {
                 source.Flicks.Add(note);
@@ -5318,12 +4186,6 @@ namespace Ched.UI
             public void Add(Crush note)
             {
                 source.Crushes.Add(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            public void Add(AirSlide note)
-            {
-                source.AirSlides.Add(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -5380,20 +4242,6 @@ namespace Ched.UI
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
-            public void Remove(Air note)
-            {
-                source.Airs.Remove(note);
-                AirDictionary[note.ParentNote].Remove(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            public void Remove(AirAction note)
-            {
-                source.AirActions.Remove(note);
-                AirActionDictionary[note.ParentNote].Remove(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
             public void Remove(Flick note)
             {
                 source.Flicks.Remove(note);
@@ -5409,12 +4257,6 @@ namespace Ched.UI
             public void Remove(Crush note)
             {
                 source.Crushes.Remove(note);
-                NoteChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            public void Remove(AirSlide note)
-            {
-                source.AirSlides.Remove(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -5474,18 +4316,6 @@ namespace Ched.UI
                 }
             }
 
-            public IEnumerable<Air> GetReferencedAir(IAirable note)
-            {
-                if (!AirDictionary.ContainsKey(note)) return Enumerable.Empty<Air>();
-                return AirDictionary[note];
-            }
-
-            public IEnumerable<AirAction> GetReferencedAirAction(IAirable note)
-            {
-                if (!AirActionDictionary.ContainsKey(note)) return Enumerable.Empty<AirAction>();
-                return AirActionDictionary[note];
-            }
-
             public int GetLastTick()
             {
                 return source.GetLastTick();
@@ -5500,12 +4330,9 @@ namespace Ched.UI
                 foreach (var note in collection.ExTaps) Add(note);
                 foreach (var note in collection.Holds) Add(note);
                 foreach (var note in collection.Slides) Add(note);
-                foreach (var note in collection.Airs) Add(note);
-                foreach (var note in collection.AirActions) Add(note);
                 foreach (var note in collection.Flicks) Add(note);
                 foreach (var note in collection.Damages) Add(note);
                 foreach (var note in collection.Crushes) Add(note);
-                foreach (var note in collection.AirSlides) Add(note);
                 foreach (var note in collection.Slas) Add(note);
                 foreach (var note in collection.Lines) Add(note);
                 foreach (var note in collection.LineChips) Add(note);
@@ -5516,8 +4343,6 @@ namespace Ched.UI
             {
                 source = new Core.NoteCollection();
 
-                AirDictionary.Clear();
-                AirActionDictionary.Clear();
                 BoundNoteStash.Clear();
 
                 NoteChanged?.Invoke(this, EventArgs.Empty);
@@ -5555,30 +4380,14 @@ namespace Ched.UI
         ExTap = 1 << 1,
         Hold = 1 << 2,
         Slide = 1 << 3,
-        Air = 1 << 4,
-        AirAction = 1 << 5,
         Flick = 1 << 6,
         Damage = 1 << 7,
         SlideCurve = 1 << 8,
         Crush = 1 << 9,
-        AirSlide = 1 << 10,
         SlaNote = 1 << 11,
-        SmartAir = 1 << 12,
         Line = 1 << 13,
         LineChip = 1 << 14,
         LineLong = 1 << 15
-    }
-
-    public struct AirDirection
-    {
-        public VerticalAirDirection VerticalDirection { get; }
-        public HorizontalAirDirection HorizontalDirection { get; }
-
-        public AirDirection(VerticalAirDirection verticalDirection, HorizontalAirDirection horizontaiDirection)
-        {
-            VerticalDirection = verticalDirection;
-            HorizontalDirection = horizontaiDirection;
-        }
     }
 
     [Serializable]
@@ -5612,7 +4421,7 @@ namespace Ched.UI
             get
             {
                 CheckRestored();
-                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Airs.Count == 0 && SelectedNotes.AirActions.Count == 0 && SelectedNotes.AirSlides.Count == 0 && SelectedNotes.Crushes.Count == 0 && SelectedNotes.Lines.Count == 0;
+                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Crushes.Count == 0 && SelectedNotes.Lines.Count == 0;
             }
         }
 
@@ -5687,12 +4496,9 @@ namespace Ched.UI
             res.ExTaps = collection.ExTaps.ToList();
             res.Holds = collection.Holds.ToList();
             res.Slides = collection.Slides.ToList();
-            res.Airs = collection.Airs.ToList();
-            res.AirActions = collection.AirActions.ToList();
             res.Flicks = collection.Flicks.ToList();
             res.Damages = collection.Damages.ToList();
             res.Crushes = collection.Crushes.ToList();
-            res.AirSlides = collection.AirSlides.ToList();
             res.Slas = collection.Slas.ToList();
             res.Lines = collection.Lines.ToList();
             res.LineChips = collection.LineChips.ToList();

@@ -129,6 +129,8 @@
     <Compile Include="Components\Exporter\C2sExporter.cs" />
     <Compile Include="Components\Importer\OgkrImporter.cs" />
     <Compile Include="Plugins\ImportPlugins\OgkrImportPlugin.cs" />
+    <Compile Include="Plugins\ExportPlugins\OgkrExportPlugin.cs" />
+    <Compile Include="Components\Exporter\OgkrExporter.cs" />
     <Compile Include="Configuration\ApplicationSettings.cs" />
     <Compile Include="Configuration\SettingsBase.cs" />
     <Compile Include="Configuration\SoundSettings.cs" />
@@ -201,10 +203,8 @@
     <Compile Include="Plugins\SlideProcessing\SlideReverser.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideSplitter.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideHolePuncher.cs" />
-    <Compile Include="Plugins\SlideProcessing\SlideToAirSlideConverter.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideToFlickConverter.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideTrimmer.cs" />
-    <Compile Include="Plugins\SlideProcessing\AirSlideSplitter.cs" />
     <Compile Include="Plugins\Editors\EditorDialogUi.cs" />
     <Compile Include="Plugins\Editors\NotePropertyManagerPlugin.cs" />
     <Compile Include="Plugins\Editors\NotePropertyForm.cs">
@@ -214,11 +214,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Plugins\Editors\EventManagerPlugin.cs" />
-    <Compile Include="Plugins\LaneProcessing\AirSlideBoundaryHealer.cs" />
     <Compile Include="Plugins\LaneProcessing\LeftMirrorNormalizer.cs" />
     <Compile Include="Plugins\LaneProcessing\LaneClampHelper.cs" />
     <Compile Include="Plugins\LaneProcessing\NoteLaneNormalizer.cs" />
-    <Compile Include="Plugins\LaneProcessing\SlideAirSlideLaneNormalizer.cs" />
     <Compile Include="UI\Helpers.cs" />
     <Compile Include="UI\Shortcuts\Commands.cs" />
     <Compile Include="UI\Shortcuts\KeyExtensions.cs" />
@@ -297,14 +295,9 @@
     <Compile Include="UI\NoteView.Designer.cs">
       <DependentUpon>NoteView.cs</DependentUpon>
     </Compile>
-    <Compile Include="UI\NoteView.AirSlideHeight.cs">
-      <SubType>Component</SubType>
-    </Compile>
-    <Compile Include="UI\Operations\ChangeAirSlideHeightOperation.cs" />
     <Compile Include="UI\Operations\CompositeOperation.cs" />
     <Compile Include="UI\Operations\ConvertBezierSlideOperation.cs" />
     <Compile Include="UI\Operations\ConvertFitSlideOperation.cs" />
-    <Compile Include="UI\Operations\ConvertBezierAirSlideOperation.cs" />
     <Compile Include="UI\Operations\EditNoteOperation.cs" />
     <Compile Include="UI\Operations\EventCollectionOperation.cs" />
     <Compile Include="UI\Operations\IOperation.cs" />

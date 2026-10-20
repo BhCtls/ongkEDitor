@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -91,9 +91,8 @@ namespace Ched.Plugins
                 .DefaultIfEmpty(0)
                 .Max();
 
-            // 终点挂载物不能跟着提前；末段不足 1/384 小节时也不能安全构造辅助段。
-            if (HasAttachments(score, headingEndStep)
-                || shortenedEndOffset <= previousEndOffset
+            // 末段不足 1/384 小节时不能安全构造辅助段。
+            if (shortenedEndOffset <= previousEndOffset
                 || heading.StartTick + headingEndStep.TickOffset != connectionTick)
             {
                 return false;
@@ -115,7 +114,6 @@ namespace Ched.Plugins
                 trailing.StartWidth - heading.StartWidth);
             heading.StepNotes.Add(connectorStep);
 
-            var copiedSteps = new Dictionary<Slide.StepTap, Slide.StepTap>();
             foreach (var oldStep in trailingSteps)
             {
                 var newStep = new Slide.StepTap(heading)
@@ -128,13 +126,6 @@ namespace Ched.Plugins
                     oldStep.LaneIndex - heading.StartLaneIndex,
                     oldStep.Width - heading.StartWidth);
                 heading.StepNotes.Add(newStep);
-                copiedSteps.Add(oldStep, newStep);
-            }
-
-            MoveAttachments(score, trailing.StartNote, connectorStep);
-            foreach (var pair in copiedSteps)
-            {
-                MoveAttachments(score, pair.Key, pair.Value);
             }
 
             return true;
@@ -145,43 +136,5 @@ namespace Ched.Plugins
             return slide.StartTick + slide.StepNotes.Max(p => p.TickOffset);
         }
 
-        private static bool HasAttachments(Ched.Core.Score score, IAirable parent)
-        {
-            return score.Notes.Airs.Any(p => ReferenceEquals(p.ParentNote, parent))
-                || score.Notes.AirActions.Any(p => ReferenceEquals(p.ParentNote, parent))
-                || score.Notes.AirSlides.Any(p => ReferenceEquals(p.ParentNote, parent));
-        }
-
-        private static void MoveAttachments(Ched.Core.Score score, IAirable oldParent, IAirable newParent)
-        {
-            foreach (var oldAir in score.Notes.Airs
-                .Where(p => ReferenceEquals(p.ParentNote, oldParent)).ToList())
-            {
-                score.Notes.Airs.Add(new Air(newParent)
-                {
-                    VerticalDirection = oldAir.VerticalDirection,
-                    HorizontalDirection = oldAir.HorizontalDirection,
-                    LaneColor = oldAir.LaneColor,
-                    LaneColorName = oldAir.LaneColorName
-                });
-                score.Notes.Airs.Remove(oldAir);
-            }
-
-            foreach (var oldAction in score.Notes.AirActions
-                .Where(p => ReferenceEquals(p.ParentNote, oldParent)).ToList())
-            {
-                var newAction = new AirAction(newParent) { IsExStart = oldAction.IsExStart };
-                newAction.ActionNotes.AddRange(oldAction.ActionNotes.Select(p =>
-                    new AirAction.ActionNote(newAction) { Offset = p.Offset }));
-                score.Notes.AirActions.Add(newAction);
-                score.Notes.AirActions.Remove(oldAction);
-            }
-
-            foreach (var airSlide in score.Notes.AirSlides
-                .Where(p => ReferenceEquals(p.ParentNote, oldParent)).ToList())
-            {
-                airSlide.RebindParent(newParent);
-            }
-        }
     }
 }

@@ -78,17 +78,6 @@ namespace Ched.UI
             var removeSelectedNotesItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedNotes, MainFormStrings.RemoveSelectedNotes);
             var removeEventsItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedEvents, MainFormStrings.RemoveEvents);
 
-            var insertAirWithAirActionItem = new ToolStripMenuItem(MainFormStrings.InsertAirWithAirAction, null, (s, e) =>
-            {
-                var item = s as ToolStripMenuItem;
-                item.Checked = !item.Checked;
-                NoteView.InsertAirWithAirAction = item.Checked;
-                ApplicationSettings.Default.InsertAirWithAirAction = item.Checked;
-            })
-            {
-                Checked = ApplicationSettings.Default.InsertAirWithAirAction
-            };
-
             var allowOutOfBoundsItem = new ToolStripMenuItem(MainFormStrings.AllowOutOfBoundsSelection, null, (s, e) =>
             {
                 var item = s as ToolStripMenuItem;
@@ -151,7 +140,6 @@ namespace Ched.UI
                 cutItem, copyItem, pasteItem, pasteFlippedItem, new ToolStripSeparator(),
                 selectAllItem, selectToEndItem, selectoToBeginningItem, new ToolStripSeparator(),
                 flipSelectedNotesItem, removeSelectedNotesItem, removeEventsItem, new ToolStripSeparator(),
-                insertAirWithAirActionItem,
                 allowOutOfBoundsItem, handFilterItem, new ToolStripSeparator(),
                 pluginItem
             };
@@ -233,8 +221,7 @@ namespace Ched.UI
                 var selected = noteView.GetSelectedNotes();
                 if (!selected.GetShortNotes().Any() && selected.Holds.Count == 0
                     && selected.Slides.Count == 0 && selected.Slas.Count == 0
-                    && selected.Crushes.Count == 0 && selected.Airs.Count == 0
-                    && selected.AirActions.Count == 0 && selected.AirSlides.Count == 0)
+                    && selected.Crushes.Count == 0)
                 {
                     MessageBox.Show(this, "选区内没有可保存的音符。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;

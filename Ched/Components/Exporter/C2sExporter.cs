@@ -15,16 +15,13 @@ namespace Ched.Components.Exporter
     public class C2sExporter
     {
         private const int ParentLinePhase = 0;
-        private const int AirPhase = 10;
-        private const int AirActionPhase = 20;
-        private const int AirSlidePhase = 30;
         private const int StandalonePhase = 40;
 
         private sealed class C2sNoteLine
         {
             public int Tick { get; set; }
             public string Text { get; set; }
-            public IAirable Parent { get; set; }
+            public INotePosition Parent { get; set; }
             public int Phase { get; set; }
             public int SegmentIndex { get; set; }
             public int StableOrder { get; set; }
@@ -79,9 +76,6 @@ namespace Ched.Components.Exporter
             var score = book.Score;
             // 烘焙曲线
             BakeAllSlides(book);
-            BakeAllAirSlides(book);
-            RemoveDuplicatedAir(book);
-            ValidateAirParentNotes(book);
 
 
             // --- Header ---
@@ -161,34 +155,6 @@ namespace Ched.Components.Exporter
             // --- Notes ---
             var noteLines = new List<C2sNoteLine>();
 
-            // C2S does not carry an object id for AIR-family parent notes.  Keep the
-            // order of the actual IAirable instances so equal-position parents and
-            // their children are serialized in the same occurrence order.
-            var parentOrders = new Dictionary<IAirable, int>();
-            int nextParentOrder = 0;
-            foreach (var parent in score.Notes.GetAirables()
-                .Where(p => p != null)
-                .Select((parent, index) => new { Parent = parent, Index = index })
-                .OrderBy(p => p.Parent.Tick)
-                .ThenBy(p => p.Index))
-            {
-                if (!parentOrders.ContainsKey(parent.Parent))
-                    parentOrders.Add(parent.Parent, nextParentOrder++);
-            }
-
-            // 构建 AirSlide 父音符查找表；实际输出顺序由 Parent/Phase 元数据统一决定。
-            var airSlideParents = new Dictionary<IAirable, List<AirSlide>>();
-            var emittedAirSlides = new HashSet<AirSlide>();
-            foreach (var airSlide in score.Notes.AirSlides)
-            {
-                if (airSlide.ParentNote != null)
-                {
-                    if (!airSlideParents.ContainsKey(airSlide.ParentNote))
-                        airSlideParents[airSlide.ParentNote] = new List<AirSlide>();
-                    airSlideParents[airSlide.ParentNote].Add(airSlide);
-                }
-            }
-
             // 去重逻辑: Flick > ExTap > Tap
             var occupiedPositions = new HashSet<Tuple<int, int, int>>();
             
@@ -198,15 +164,6 @@ namespace Ched.Components.Exporter
                 var key = Tuple.Create(f.Tick, f.LaneIndex, f.Width);
                 if (occupiedPositions.Add(key))
                     AddNoteLine(noteLines, f.Tick, string.Format("FLK\t{0}\t{1}\t{2}\tL", this.ConvMath(f.Tick, false), f.LaneIndex, f.Width), f, ParentLinePhase);
-                // 登记挂在此 FLK 上的 AirSlide
-                if (airSlideParents.TryGetValue(f, out var flkAirSlides))
-                {
-                    foreach (var asl in flkAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines, imageColors);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
             }
             // CHR
             foreach (var e in score.Notes.ExTaps)
@@ -214,15 +171,6 @@ namespace Ched.Components.Exporter
                 var key = Tuple.Create(e.Tick, e.LaneIndex, e.Width);
                 if (occupiedPositions.Add(key))
                     AddNoteLine(noteLines, e.Tick, string.Format("CHR\t{0}\t{1}\t{2}\tUP", this.ConvMath(e.Tick, false), e.LaneIndex, e.Width), e, ParentLinePhase);
-                // 登记挂在此 CHR 上的 AirSlide
-                if (airSlideParents.TryGetValue(e, out var chrAirSlides))
-                {
-                    foreach (var asl in chrAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines, imageColors);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
             }
             // TAP
             foreach (var t in score.Notes.Taps)
@@ -230,30 +178,12 @@ namespace Ched.Components.Exporter
                 var key = Tuple.Create(t.Tick, t.LaneIndex, t.Width);
                 if (occupiedPositions.Add(key))
                     AddNoteLine(noteLines, t.Tick, string.Format("TAP\t{0}\t{1}\t{2}", this.ConvMath(t.Tick, false), t.LaneIndex, t.Width), t, ParentLinePhase);
-                // 登记挂在此 TAP 上的 AirSlide
-                if (airSlideParents.TryGetValue(t, out var tapAirSlides))
-                {
-                    foreach (var asl in tapAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines, imageColors);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
             }
             // MNE (DAMAGE / 地雷)
             foreach (var d in score.Notes.Damages)
             {
                 var key = Tuple.Create(d.Tick, d.LaneIndex, d.Width);
                 AddNoteLine(noteLines, d.Tick, string.Format("MNE\t{0}\t{1}\t{2}", this.ConvMath(d.Tick, false), d.LaneIndex, d.Width), d, ParentLinePhase);
-                // 登记挂在此 MNE 上的 AirSlide
-                if (airSlideParents.TryGetValue(d, out var dmgAirSlides))
-                {
-                    foreach (var asl in dmgAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines, imageColors);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
             }
 
             // HLD / HXD (保留扩展)
@@ -269,15 +199,6 @@ namespace Ched.Components.Exporter
                     AddNoteLine(noteLines, h.StartTick, string.Format("HLD\t{0}\t{1}\t{2}\t{3}",
                         this.ConvMath(h.StartTick, false), h.LaneIndex, h.Width, this.ConvMath(h.Duration, true)), h.StartNote, ParentLinePhase);
                 }
-                // 登记挂在此 HLD 的 StartNote (StartTap) 上的 AirSlide
-                if (airSlideParents.TryGetValue(h.StartNote, out var snAirSlides))
-                {
-                    foreach (var asl in snAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
             }
 
             // SLD / SXD / SLC / SXC (修复：改用debug相邻段格式，保留SXD扩展)
@@ -287,7 +208,7 @@ namespace Ched.Components.Exporter
                 int tempTick = slide.StartTick;
                 int tempLaneIndex = slide.StartLaneIndex;
                 int tempWidth = slide.StartWidth;
-                IAirable segmentStartParent = slide.StartNote;
+                INotePosition segmentStartParent = slide.StartNote;
                 bool isCharm = slide.IsExStart;
                 Color centerlineColor = slide.CenterlineColor;
                 string centerlineToken = !centerlineColor.IsEmpty && centerlineColor.A == 0
@@ -315,111 +236,11 @@ namespace Ched.Components.Exporter
                         tag, this.ConvMath(tempTick, false), tempLaneIndex, tempWidth,
                         durC2s, step.LaneIndex, step.Width, centerlineSuffix), segmentStartParent, ParentLinePhase);
 
-                    // 登记挂在此 StepTap 上的 AirSlide
-                    if (airSlideParents.TryGetValue(step, out var stepAirSlides))
-                    {
-                        foreach (var asl in stepAirSlides)
-                        {
-                            EmitAirSlideLines(asl, score, noteLines, imageColors);
-                            emittedAirSlides.Add(asl);
-                        }
-                    }
 
                     tempTick = absTick;
                     tempLaneIndex = step.LaneIndex;
                     tempWidth = step.Width;
                     segmentStartParent = step;
-                }
-                // 登记挂在 StartNote 上的 AirSlide
-                if (airSlideParents.TryGetValue(slide.StartNote, out var startAirSlides))
-                {
-                    foreach (var asl in startAirSlides)
-                    {
-                        EmitAirSlideLines(asl, score, noteLines, imageColors);
-                        emittedAirSlides.Add(asl);
-                    }
-                }
-            }
-
-            // Air (使用 LaneColor 进行颜色转换)
-            foreach (var air in score.Notes.Airs)
-            {
-                string type = GetAirTag(air.VerticalDirection, air.HorizontalDirection);
-                string parentType = GetAirParentType(air.ParentNote, score.Notes);
-                string colorCode = imageColors ? ToImageColor(air.LaneColor) : LaneColorHelper.ToC2sCode(air.LaneColor);
-                AddNoteLine(noteLines, air.Tick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5}",
-                    type, this.ConvMath(air.Tick, false), air.LaneIndex, air.Width, parentType, colorCode), air.ParentNote, AirPhase);
-            }
-
-            // AHD (修复：首个真实parentType，后续AHD，全加\tDEF)
-            foreach (var action in score.Notes.AirActions)
-            {
-                var actions = action.ActionNotes.OrderBy(a => a.Offset).ToList();
-                if (actions.Count == 0) continue;
-                
-                var firstAction = actions.First();
-                int tempOffset = firstAction.Offset;
-                int tempTick = action.StartTick + tempOffset;
-                string parentType = GetAirParentType(action.ParentNote, score.Notes);
-                
-                int firstC2sEnd = ToC2sPosition(action.StartTick + firstAction.Offset);
-                int firstC2sStart = ToC2sPosition(action.StartTick);
-                int firstDurC2s = firstC2sEnd - firstC2sStart;
-                string firstTag = action.IsExStart && actions.Count == 1 ? "AHX" : "AHD";
-                AddNoteLine(noteLines, action.StartTick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}",
-                    firstTag,
-                    this.ConvMath(action.StartTick, false), action.ParentNote.LaneIndex, action.ParentNote.Width, 
-                    parentType, firstDurC2s, "DEF"), action.ParentNote, AirActionPhase, 0);
-                    
-                foreach (var actionNote in actions.Skip(1))
-                {
-                    int time = actionNote.Offset - tempOffset;
-                    int prevC2sPos = ToC2sPosition(action.StartTick + tempOffset);
-                    int curC2sPos = ToC2sPosition(action.StartTick + actionNote.Offset);
-                    int durC2s = curC2sPos - prevC2sPos;
-                    AddNoteLine(noteLines, tempTick, string.Format("AHD\t{0}\t{1}\t{2}\tAHD\t{3}\t{4}",
-                        this.ConvMath(tempTick, false), action.ParentNote.LaneIndex, action.ParentNote.Width, 
-                        durC2s, "DEF"), action.ParentNote, AirActionPhase, actions.IndexOf(actionNote));
-                    tempOffset = actionNote.Offset;
-                    tempTick = action.StartTick + tempOffset;
-                }
-            }
-
-            // AirSlide (保留：ASD / ASC 扩展功能) — 补充尚未登记的对象
-            foreach (var airSlide in score.Notes.AirSlides)
-            {
-                if (emittedAirSlides.Contains(airSlide)) continue;
-                var sortedNotes = airSlide.AirSlideNotes.OrderBy(n => n.Tick).ToList();
-                if (sortedNotes.Count == 0) continue;
-                
-                string baseParentType = GetAirParentType(airSlide.ParentNote, score.Notes);
-                string prevTag = "ASD";
-                
-                for (int i = 0; i < sortedNotes.Count; i++)
-                {
-                    var note = sortedNotes[i];
-                    int fromTick = (i == 0) ? airSlide.StartTick : sortedNotes[i - 1].Tick;
-                    int toTick = note.Tick;
-                    int durTicks = toTick - fromTick;
-                    
-                    int fromLane = (i == 0) ? airSlide.StartLaneIndex : sortedNotes[i - 1].LaneIndex;
-                    int toLane = note.LaneIndex;
-                    int fromWidth = (i == 0) ? airSlide.StartWidth : sortedNotes[i - 1].Width;
-                    int toWidth = note.Width;
-                    float fromHeight = (i == 0) ? airSlide.StartHeight : sortedNotes[i - 1].Height;
-                    float toHeight = note.Height;
-                    
-                    string tag = note.Visible ? "ASD" : "ASC";
-                    string parentType = (i == 0) ? baseParentType : prevTag;
-                    string colorCode = (i == 0) ? (imageColors ? ToImageColor(airSlide.LaneColor) : LaneColorHelper.ToC2sCode(airSlide.LaneColor)) : "DEF";
-                    
-                    int fromC2sPos = ToC2sPosition(fromTick);
-                    int toC2sPos = ToC2sPosition(toTick);
-                    int durC2s = toC2sPos - fromC2sPos;
-                    AddNoteLine(noteLines, fromTick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5:F1}\t{6}\t{7}\t{8}\t{9:F1}\t{10}",
-                        tag, this.ConvMath(fromTick, false), fromLane, fromWidth, parentType, 
-                        fromHeight, durC2s, toLane, toWidth, toHeight, colorCode), airSlide.ParentNote, AirSlidePhase, i);
-                    prevTag = tag;
                 }
             }
 
@@ -449,7 +270,6 @@ namespace Ched.Components.Exporter
             // moving AHD/AHX/ASD/ASC/ALD to separate type blocks.
             foreach (var group in noteLines
                 .OrderBy(n => n.Tick)
-                .ThenBy(n => GetParentOrder(n.Parent, parentOrders))
                 .ThenBy(n => n.Phase)
                 .ThenBy(n => n.SegmentIndex)
                 .ThenBy(n => n.StableOrder))
@@ -474,7 +294,7 @@ namespace Ched.Components.Exporter
         }
 
         private static void AddNoteLine(List<C2sNoteLine> noteLines, int tick, string text,
-            IAirable parent, int phase, int segmentIndex = 0)
+            INotePosition parent, int phase, int segmentIndex = 0)
         {
             noteLines.Add(new C2sNoteLine
             {
@@ -485,18 +305,6 @@ namespace Ched.Components.Exporter
                 SegmentIndex = segmentIndex,
                 StableOrder = noteLines.Count
             });
-        }
-
-        private static int GetParentOrder(IAirable parent, Dictionary<IAirable, int> parentOrders)
-        {
-            if (parent == null) return int.MaxValue;
-            if (parentOrders.TryGetValue(parent, out int order)) return order;
-
-            // A detached-but-valid parent should not normally reach this path,
-            // but retaining a deterministic order is safer than string sorting.
-            order = parentOrders.Count;
-            parentOrders[parent] = order;
-            return order;
         }
 
         private void WriteFooter(TextWriter writer, ScoreBook book, List<C2sNoteLine> noteLines)
@@ -639,125 +447,6 @@ namespace Ched.Components.Exporter
             return res;
         }
 
-        private static string GetAirTag(VerticalAirDirection vert, HorizontalAirDirection horiz)
-        {
-            if (vert == VerticalAirDirection.Up)
-            {
-                switch (horiz)
-                {
-                    case HorizontalAirDirection.Center: return "AIR";
-                    case HorizontalAirDirection.Left: return "AUL";
-                    case HorizontalAirDirection.Right: return "AUR";
-                }
-            }
-            else
-            {
-                switch (horiz)
-                {
-                    case HorizontalAirDirection.Center: return "ADW";
-                    case HorizontalAirDirection.Left: return "ADL";
-                    case HorizontalAirDirection.Right: return "ADR";
-                }
-            }
-            return "AIR";
-        }
-
-        private string GetAirParentType(IAirable parent, NoteCollection notes)
-        {
-            if (parent == null) return "???"; // should be caught by ValidateAirParentNotes
-            if (parent is ExTap) return "CHR";
-            if (parent is Tap) return "TAP";
-            if (parent is Flick) return "FLK";
-            if (parent is Hold.StartTap || parent is Hold.EndTap || parent is Hold) return "HLD";
-            if (parent is Slide.StartTap || parent is Slide.StepTap || parent is Slide) return "SLD";
-            // 官方格式允许把 AirSlide 写在 DAMAGE（地雷, MNE）上
-            if (parent is Damage) return "MNE";
-            return "???";
-        }
-
-        public ScoreBook RemoveDuplicatedAir(ScoreBook book)
-        {
-            var airs = book.Score.Notes.Airs;
-            var airholds = book.Score.Notes.AirActions;
-            var airslides = book.Score.Notes.AirSlides;
-            // 收集所有 AirAction 和 AirSlide 的父音符
-            var parentNoteSet = new HashSet<IAirable>(
-                from airhold in airholds select airhold.ParentNote);
-            foreach (var airslide in airslides)
-            {
-                if (airslide.ParentNote != null)
-                    parentNoteSet.Add(airslide.ParentNote);
-            }
-
-            // 移除与 AirAction 或 AirSlide 共享父音符的短 Air
-            airs.RemoveAll(air => parentNoteSet.Contains(air.ParentNote));
-            return book;
-        }
-
-
-        private void ValidateAirParentNotes(ScoreBook book)
-        {
-            var errors = new System.Collections.Generic.List<string>();
-            var notes = book.Score.Notes;
-
-            foreach (var air in notes.Airs)
-                if (air.ParentNote == null)
-                    errors.Add(string.Format("Air Tick={0} LaneIndex={1} Width={2}: ParentNote is null",
-                        air.Tick, air.LaneIndex, air.Width));
-            foreach (var action in notes.AirActions)
-                if (action.ParentNote == null)
-                    errors.Add(string.Format("AirAction StartTick={0}: ParentNote is null",
-                        action.StartTick));
-            foreach (var slide in notes.AirSlides)
-                if (slide.ParentNote == null)
-                    errors.Add(string.Format("AirSlide StartTick={0}: ParentNote is null",
-                        slide.StartTick));
-
-            if (errors.Count > 0)
-                throw new System.InvalidOperationException(
-                    "C2S Export failed: the following Air/AirAction/AirSlide have null ParentNote:\n" +
-                    string.Join("\n", errors));
-        }
-
-        /// <summary>
-        /// 将单个 AirSlide 的所有 ASD/ASC 段加入 noteLines，并保留父实例与段序号。
-        /// 最终输出仍按时间线排序，因此中间时刻可正常插入其他音符。
-        /// </summary>
-        private void EmitAirSlideLines(AirSlide airSlide, Score score, List<C2sNoteLine> noteLines, bool imageColors = false)
-        {
-            var sortedNotes = airSlide.AirSlideNotes.OrderBy(n => n.Tick).ToList();
-            if (sortedNotes.Count == 0) return;
-
-            string baseParentType = GetAirParentType(airSlide.ParentNote, score.Notes);
-            string prevTag = "ASD";
-
-            for (int i = 0; i < sortedNotes.Count; i++)
-            {
-                var note = sortedNotes[i];
-                int fromTick = (i == 0) ? airSlide.StartTick : sortedNotes[i - 1].Tick;
-                int toTick = note.Tick;
-                int durTicks = toTick - fromTick;
-
-                int fromLane = (i == 0) ? airSlide.StartLaneIndex : sortedNotes[i - 1].LaneIndex;
-                int toLane = note.LaneIndex;
-                int fromWidth = (i == 0) ? airSlide.StartWidth : sortedNotes[i - 1].Width;
-                int toWidth = note.Width;
-                float fromHeight = (i == 0) ? airSlide.StartHeight : sortedNotes[i - 1].Height;
-                float toHeight = note.Height;
-
-                string tag = note.Visible ? "ASD" : "ASC";
-                string parentType = (i == 0) ? baseParentType : prevTag;
-                string colorCode = (i == 0) ? (imageColors ? ToImageColor(airSlide.LaneColor) : LaneColorHelper.ToC2sCode(airSlide.LaneColor)) : "DEF";
-
-                int fromC2sPos = ToC2sPosition(fromTick);
-                int toC2sPos = ToC2sPosition(toTick);
-                int durC2s = toC2sPos - fromC2sPos;
-                AddNoteLine(noteLines, fromTick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5:F1}\t{6}\t{7}\t{8}\t{9:F1}\t{10}",
-                    tag, this.ConvMath(fromTick, false), fromLane, fromWidth, parentType,
-                    fromHeight, durC2s, toLane, toWidth, toHeight, colorCode), airSlide.ParentNote, AirSlidePhase, i);
-                prevTag = tag;
-            }
-        }
 
         private static string ToImageColor(Color color, string defaultToken = "DEF")
         {
@@ -820,129 +509,7 @@ namespace Ched.Components.Exporter
             }
         }
 
-        public void BakeAllAirSlides(ScoreBook book)
-        {
-            foreach (var airSlide in book.Score.Notes.AirSlides)
-            {
-                if (airSlide.IsFitCurve || airSlide.AirSlideNotes.Any(p => p.IsCurve))
-                {
-                    BakeAirSlideCurves(airSlide);
-                }
-            }
-        }
-
-        private void BakeAirSlideCurves(AirSlide airSlide)
-        {
-            var originalNotes = airSlide.AirSlideNotes.ToList();
-            if (originalNotes.Count == 0) return;
-
-            List<AirSlideNote> bakedNotes;
-            if (airSlide.IsFitCurve)
-            {
-                bakedNotes = airSlide.BakeFitCurve();
-            }
-            else
-            {
-                bakedNotes = airSlide.BakeCurves();
-            }
-
-            if (operationManager != null)
-            {
-                var op = new ConvertBezierAirSlideOperation(airSlide, originalNotes, bakedNotes);
-                operationManager.InvokeAndPush(op);
-            }
-            else
-            {
-                airSlide.AirSlideNotes.Clear();
-                airSlide.AirSlideNotes.AddRange(bakedNotes);
-                if (airSlide.IsFitCurve)
-                {
-                    airSlide.IsFitCurve = false;
-                }
-            }
-        }
-
         #region C2S Check 辅助方法
-
-        /// <summary>
-        /// 烘焙滑条和AirSlide的贝塞尔曲线控制点，并返回音符字典。
-        /// </summary>
-        public Dictionary<int, string> ConvertNotes(ScoreBook book)
-        {
-            BakeAllSlides(book);
-            BakeAllAirSlides(book);
-            return new Dictionary<int, string>();
-        }
-
-        /// <summary>
-        /// 去除重复的短音符（Tap/ExTap/Flick），在同一 tick/lane/width 下只保留一个。
-        /// </summary>
-        public void RemoveDuplicatedShortNotes(ScoreBook book)
-        {
-            var notes = book.Score.Notes;
-
-            // 去重 Tap
-            var tapDups = notes.Taps
-                .GroupBy(t => new { t.Tick, t.LaneIndex, t.Width })
-                .Where(g => g.Count() > 1)
-                .SelectMany(g => g.Skip(1))
-                .ToList();
-            notes.Taps.RemoveAll(t => tapDups.Contains(t));
-
-            // 去重 ExTap
-            var exTapDups = notes.ExTaps
-                .GroupBy(t => new { t.Tick, t.LaneIndex, t.Width })
-                .Where(g => g.Count() > 1)
-                .SelectMany(g => g.Skip(1))
-                .ToList();
-            notes.ExTaps.RemoveAll(t => exTapDups.Contains(t));
-
-            // 去重 Flick
-            var flickDups = notes.Flicks
-                .GroupBy(t => new { t.Tick, t.LaneIndex, t.Width })
-                .Where(g => g.Count() > 1)
-                .SelectMany(g => g.Skip(1))
-                .ToList();
-            notes.Flicks.RemoveAll(t => flickDups.Contains(t));
-        }
-
-        /// <summary>
-        /// Marks legacy ExTap-overlap long notes as EX start without removing the ExTap.
-        /// </summary>
-        public List<string> GetHxdHoldInfos(ScoreBook book)
-        {
-            var score = book.Score;
-            var result = new List<string>();
-
-            // 收集 ExTap 位置
-            var exTapPositions = new HashSet<Tuple<int, int, int>>();
-            foreach (var e in score.Notes.ExTaps)
-                exTapPositions.Add(Tuple.Create(e.Tick, e.LaneIndex, e.Width));
-
-            foreach (var hold in score.Notes.Holds)
-            {
-                var key = Tuple.Create(hold.StartTick, hold.LaneIndex, hold.Width);
-                if (exTapPositions.Contains(key) && !hold.IsExStart)
-                {
-                    hold.IsExStart = true;
-                    result.Add(string.Format("EXStart Hold at Tick={0}, Lane={1}, Width={2}, Duration={3}",
-                        hold.StartTick, hold.LaneIndex, hold.Width, hold.Duration));
-                }
-            }
-
-            foreach (var slide in score.Notes.Slides)
-            {
-                var key = Tuple.Create(slide.StartTick, slide.StartLaneIndex, slide.StartWidth);
-                if (exTapPositions.Contains(key) && !slide.IsExStart)
-                {
-                    slide.IsExStart = true;
-                    result.Add(string.Format("EXStart Slide at Tick={0}, Lane={1}, Width={2}, Duration={3}",
-                        slide.StartTick, slide.StartLaneIndex, slide.StartWidth, slide.GetDuration()));
-                }
-            }
-
-            return result;
-        }
 
         /// <summary>
         /// 以 C2S 格式导出到指定文件路径（委托给 Export 方法）。

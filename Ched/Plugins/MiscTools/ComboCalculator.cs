@@ -24,8 +24,6 @@ namespace Ched.Plugins
             sb.AppendLine(string.Format("TAP: {0}", combo.Tap));
             sb.AppendLine(string.Format("HOLD: {0}", combo.Hold));
             sb.AppendLine(string.Format("SLIDE: {0}", combo.Slide));
-            sb.AppendLine(string.Format("AIR-SLIDE: {0}", combo.AirSlide));
-            sb.AppendLine(string.Format("AIR: {0}", combo.Air));
             sb.AppendLine(string.Format("FLICK: {0}", combo.Flick));
             sb.AppendLine(string.Format("CRUSH: {0}", combo.Crush));
 
@@ -45,13 +43,9 @@ namespace Ched.Plugins
             }.Sum();
 
             combo.Flick += score.Notes.Flicks.Count;
-            combo.Air += score.Notes.Airs.Count;
 
             int barTick = 4 * score.TicksPerBeat;
             var bpmEvents = score.Events.BpmChangeEvents.OrderBy(p => p.Tick).ToList();
-            var airList = new HashSet<IAirable>(score.Notes.Airs.Select(p => p.ParentNote));
-            double getHeadBpmAt(int tick) => (bpmEvents.LastOrDefault(p => p.Tick <= tick) ?? bpmEvents[0]).Bpm;
-            double getTailBpmAt(int tick) => (bpmEvents.LastOrDefault(p => p.Tick < tick) ?? bpmEvents[0]).Bpm;
             int comboDivider(double bpm) => bpm < 120 ? 16 : (bpm < 240 ? 8 : 4);
 
             // コンボとしてカウントされるstartTickからのオフセットを求める
@@ -76,52 +70,18 @@ namespace Ched.Plugins
 
                 return tickList;
             }
-            IEnumerable<int> removeLostTicks(IEnumerable<int> ticks, int startTick, int duration)
-            {
-                int interval = barTick / comboDivider(getTailBpmAt(startTick + duration));
-                return ticks.Where(p => p <= duration - interval).ToList();
-            }
-
             foreach (var hold in score.Notes.Holds)
             {
                 var tickList = new HashSet<int>(calcComboTicks(hold.StartTick, new int[] { hold.Duration }));
 
-                if (airList.Contains(hold.EndNote))
-                {
-                    combo.Hold += removeLostTicks(tickList, hold.StartTick, hold.Duration).Count();
-                }
-                else
-                {
-                    combo.Hold += tickList.Count;
-                }
+                combo.Hold += tickList.Count;
             }
 
             foreach (var slide in score.Notes.Slides)
             {
                 var tickList = new HashSet<int>(calcComboTicks(slide.StartTick, slide.StepNotes.Where(p => p.IsVisible).Select(p => p.TickOffset)));
 
-                if (airList.Contains(slide.StepNotes.OrderByDescending(p => p.TickOffset).First()))
-                {
-                    combo.Slide += removeLostTicks(tickList, slide.StartTick, slide.GetDuration()).Count();
-                }
-                else
-                {
-                    combo.Slide += tickList.Count;
-                }
-            }
-
-            foreach (var airSlide in score.Notes.AirSlides)
-            {
-                int duration = airSlide.GetDuration();
-                if (duration <= 0) continue;
-
-                var stepTicks = airSlide.AirSlideNotes
-                    .Where(p => p.Visible && p.Tick > airSlide.StartTick)
-                    .Select(p => p.Tick - airSlide.StartTick)
-                    .ToList();
-                stepTicks.Add(duration);
-
-                combo.AirSlide += new HashSet<int>(calcComboTicks(airSlide.StartTick, stepTicks)).Count;
+                combo.Slide += tickList.Count;
             }
 
             foreach (var crush in score.Notes.Crushes.Where(p => p.CrushLanes.Count > 0))
@@ -143,34 +103,15 @@ namespace Ched.Plugins
                 }
             }
 
-            foreach (var airAction in score.Notes.AirActions)
-            {
-                var airActionTicks = airAction.ActionNotes.Select(p => p.Offset).ToList();
-                var lostSections = airActionTicks.Concat(new[] { 0 }).Select(p =>
-                 {
-                     int interval = barTick / comboDivider(getHeadBpmAt(airAction.StartTick + p));
-                     return Tuple.Create(p, interval);
-                 }).ToList();
-
-                var validAirHoldTicks = calcComboTicks(airAction.StartTick, airActionTicks)
-                    .Where(p => lostSections.All(q => p <= q.Item1 || p > q.Item1 + q.Item2))
-                    .Except(airActionTicks)
-                    .ToList();
-
-                combo.Air += validAirHoldTicks.Count + airActionTicks.Count;
-            }
-
             return combo;
         }
 
         public struct ComboDetails
         {
-            public int Total => Tap + Hold + Slide + AirSlide + Air + Flick + Crush;
+            public int Total => Tap + Hold + Slide + Flick + Crush;
             public int Tap { get; set; }
             public int Hold { get; set; }
             public int Slide { get; set; }
-            public int AirSlide { get; set; }
-            public int Air { get; set; }
             public int Flick { get; set; }
             public int Crush { get; set; }
         }

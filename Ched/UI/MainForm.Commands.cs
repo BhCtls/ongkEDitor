@@ -183,63 +183,13 @@ namespace Ched.UI
             });
             commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SetSlideCurveMode(false));
             commandSource.RegisterCommand(Commands.SelectSlideFitCurve, "SLIDE-FitCurve", () => NoteView.SetSlideCurveMode(true));
-            commandSource.RegisterCommand(Commands.SelectAir, "AIR", () =>
-            {
-                if (NoteView.NewNoteType != NoteType.Air)
-                {
-                    NoteView.NewNoteType = NoteType.Air;
-                    return;
-                }
-                if (NoteView.AirDirection.HorizontalDirection == HorizontalAirDirection.Left)
-                {
-                    NoteView.AirDirection = new AirDirection(
-                        NoteView.AirDirection.VerticalDirection == VerticalAirDirection.Up ? VerticalAirDirection.Down : VerticalAirDirection.Up,
-                        GetNextHorizontalDirection(NoteView.AirDirection.HorizontalDirection));
-                    return;
-                }
-                HandleHorizontalAirDirection(NoteView.AirDirection.VerticalDirection);
-            });
-            commandSource.RegisterCommand(Commands.SelectSmartAir, MainFormStrings.SmartAir, () => NoteView.NewNoteType = NoteType.SmartAir);
-            commandSource.RegisterCommand(Commands.SelectAirUp, MainFormStrings.AirUp, () => HandleHorizontalAirDirection(VerticalAirDirection.Up));
-            commandSource.RegisterCommand(Commands.SelectAirDown, MainFormStrings.AirDown, () => HandleHorizontalAirDirection(VerticalAirDirection.Down));
-            commandSource.RegisterCommand(Commands.SelectAirAction, "AIR-ACTION", () => NoteView.NewNoteType = NoteType.AirAction);
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
             // CRUSH 的添加功能已停用（工具栏位置由 LINE 取代）
             commandSource.RegisterCommand(Commands.SelectCrush, "CRUSH", () => { });
-            commandSource.RegisterCommand(Commands.SelectAirSlide, "AIR-SLIDE", () => NoteView.NewNoteType = NoteType.AirSlide);
             commandSource.RegisterCommand(Commands.SelectSla, "SLA", () => NoteView.NewNoteType = NoteType.SlaNote);
             commandSource.RegisterCommand(Commands.C2SCheck, "Ongeki Check", () => C2SCheckSilent());
 
-            void HandleHorizontalAirDirection(VerticalAirDirection verticalDirection)
-            {
-                if (NoteView.NewNoteType != NoteType.Air)
-                {
-                    NoteView.NewNoteType = NoteType.Air;
-                    NoteView.AirDirection = new AirDirection(verticalDirection, NoteView.AirDirection.HorizontalDirection);
-                    return;
-                }
-                var horizontalDirection = NoteView.AirDirection.HorizontalDirection;
-                if (verticalDirection == NoteView.AirDirection.VerticalDirection)
-                    horizontalDirection = GetNextHorizontalDirection(horizontalDirection);
-                NoteView.AirDirection = new AirDirection(verticalDirection, horizontalDirection);
-            }
-
-            HorizontalAirDirection GetNextHorizontalDirection(HorizontalAirDirection direction)
-            {
-                switch (direction)
-                {
-                    case HorizontalAirDirection.Center:
-                        return HorizontalAirDirection.Right;
-
-                    case HorizontalAirDirection.Right:
-                        return HorizontalAirDirection.Left;
-
-                    case HorizontalAirDirection.Left:
-                        return HorizontalAirDirection.Center;
-                }
-                throw new ArgumentException();
-            }
         }
 
         private UserShortcutKeySource LoadUserShortcutKeySource()

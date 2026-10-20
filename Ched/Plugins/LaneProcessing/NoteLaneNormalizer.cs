@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -14,7 +14,7 @@ namespace Ched.Plugins
     /// <summary>
     /// 将所有 note 的 LaneIndex 限制在 [0, 16) 范围内。
     /// 完全超出范围的 Tap/Hold 类 note 将被丢弃；
-    /// Slide/AirSlide 完全超出时强制设为 (14, 2) 宽度；
+    /// Slide 完全超出时强制设为 (14, 2) 宽度；
     /// 中继点同样受限制。
     /// </summary>
     public class NoteLaneNormalizer : IScorePlugin
@@ -84,9 +84,6 @@ namespace Ched.Plugins
 
             // 3. 处理 Slide（起始位置 + 所有 StepTap）
             ProcessSlides(score.Notes.Slides, range);
-
-            // 4. 处理 AirSlide（起始位置 + 所有 AirSlideNote）
-            ProcessAirSlides(score.Notes.AirSlides, range);
 
             args.UpdateScore(score);
         }
@@ -159,46 +156,5 @@ namespace Ched.Plugins
             }
         }
 
-        private static void ProcessAirSlides(List<AirSlide> airSlides, SelectionRange range)
-        {
-            foreach (var airSlide in airSlides)
-            {
-                if (!IsNoteInRange(airSlide.StartTick, range))
-                    continue;
-
-                // 与 Air / AirAction 一致：保持 AirSlide 与母音符的绑定，就地修改原 note，不 detach / 不 rebind。
-                // 绑定的 AirSlide 起点由母音符决定——母音符已在上面的 Slide/Hold/Tap 归一化中被就地修正，
-                // 保持绑定后起点即自动合法，因此不在此重写起点。
-                // 特例：AirSlide 挂在选区外（StartTick 不在选区）的 Hold/Slide 终点上时，该终点不会被其单位自身处理，
-                // 这里额外就地钳制这一个终点母音符，确保绑定的 AirSlide 起点仍合法。
-                bool bound = airSlide.ParentNote != null;
-                if (bound)
-                {
-                    AirSlideBoundaryHealer.HealTerminalParentIfSkipped(airSlide, range);
-                }
-                else
-                {
-                    // 仅对未绑定的 AirSlide（游离起点）独立钳制其起点，避免回归；各 AirSlideNote 中继点始终就地钳制。
-                    int startLane = airSlide.StartLaneIndex;
-                    int startWidth = airSlide.StartWidth;
-                    if (LaneClampHelper.Clamp(ref startLane, ref startWidth, true))
-                    {
-                        airSlide.StartLaneIndex = startLane;
-                        airSlide.StartWidth = startWidth;
-                    }
-                }
-
-                foreach (var note in airSlide.AirSlideNotes)
-                {
-                    int lane = note.LaneIndex;
-                    int width = note.Width;
-                    if (LaneClampHelper.Clamp(ref lane, ref width, true))
-                    {
-                        note.LaneIndex = lane;
-                        note.Width = width;
-                    }
-                }
-            }
-        }
     }
 }

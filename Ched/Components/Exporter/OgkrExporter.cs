@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+using Ched.Components.Ongeki;
+using Ched.Core;
+using Ched.Core.Events;
+using Ched.Core.Notes;
+using Ched.Core.Ongeki;
+
+namespace Ched.Components.Exporter
+{
+    /// <summary>
+    /// OGKR (Ongeki) 导出。格式参照 OngekiFumenEditor 的 DefaultOngekiFumenFormatter。
+    ///
+    /// 坐标：TGrid = (tick / 4拍, 1920 分之几)；XGrid = 2 × lane 位置 − 24（游戏区 0〜24 对应 −24〜24）。
+    /// 轨道来自 <see cref="LaneFlattener"/> 压平后的折线；CHIP / LONG 引用其所在宿主线被合并进的轨道。
+    /// 目前写出：头部、轨道（红绿蓝/墙/彩色）、BPM / MET / SFL、BELL、FLICK、CHIP(TAP)、LONG(HLD)。
+    /// 尚未写出：Damage(子弹)、SLA(区域变速)、普通 Tap / Hold（没有轨道）。
+    /// </summary>
+    public class OgkrExporter
+    {
+        private const int TResolution = 1920;
+        private const int XResolution = 4096;
+        private const double ProgJudgeBpm = 240;
+
+        private readonly List<string> warnings = new List<string>();
+        private int ticksPerBar;
+        private int roundedPoints;
+
+        public string FormatName { get { return "OGKR"; } }
+
+        /// <summary>最近一次导出产生的警告。</summary>
+        public IReadOnlyList<string> Warnings { get { return warnings; } }
+
+        public void Export(string path, ScoreBook book)
+        {
+            File.WriteAllText(path, ExportToString(book), new UTF8Encoding(false));
+        }
+
+        public void Export(Stream stream, ScoreBook book)
+        {
+            var bytes = new UTF8Encoding(false).GetBytes(ExportToString(book));
+            stream.Write(bytes, 0, bytes.Length);
+        }
+
+        public string ExportToString(ScoreBook book)
+        {
+            if (book == null) throw new ArgumentNullException(nameof(book));
+            if (book.Score.TicksPerBeat <= 0) throw new ArgumentOutOfRangeException("TicksPerBeat");
+
+            warnings.Clear();
+            roundedPoints = 0;
+
+            // 烘焙会改动谱面，只在副本上做
+            var copy = book.Clone();
+            var preprocessor = new OngekiChartPreprocessor();
+            preprocessor.BakeAllSlides(copy);
+            preprocessor.RemoveDuplicatedShortNotes(copy);
+
+            var score = copy.Score;
+            ticksPerBar = score.TicksPerBeat * 4;
+            var notes = score.Notes;
+            var flat = LaneFlattener.Flatten(notes);
+            warnings.AddRange(flat.Warnings);
+
+            var previousCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+                var sb = new StringBuilder();
+                WriteHeader(sb, copy, OngekiStatistics.Calculate(notes, score.TicksPerBeat));
+                sb.Append("[B_PALETTE]\n\n");
+                WriteComposition(sb, score);
+                WriteLanes(sb, flat);
+                sb.Append("[LANE_BLOCK]\n\n");
+                if (notes.Damages.Count > 0)
+                    warnings.Add(string.Format("{0} 个 DAMAGE(子弹) 尚未支持导出，已忽略。", notes.Damages.Count));
+                sb.Append("[BULLET]\n\n");
+                sb.Append("[BEAM]\n\n");
+                WriteBells(sb, notes);
+                WriteFlicks(sb, notes);
+                WriteNotes(sb, notes, flat);
+
+                if (notes.Slas.Count > 0)
+                    warnings.Add(string.Format("{0} 个 SLA(区域变速) 尚未支持导出，已忽略。", notes.Slas.Count));
+                if (notes.Taps.Count > 0 || notes.Holds.Any(p => p.Variant == HoldVariant.Normal))
+                    warnings.Add("普通 TAP / HOLD 没有轨道，无法导出；请改用 CHIP / LONG。");
+                if (roundedPoints > 0)
+                    warnings.Add(string.Format("{0} 个坐标不是整数 XGrid，已四舍五入。", roundedPoints));
+
+                return sb.ToString();
+            }
+            finally { CultureInfo.CurrentCulture = previousCulture; }
+        }
+
+        #region 坐标
+
+        private int ToGrid(int tick)
+        {
+            return (int)Math.Round(tick * (double)TResolution / ticksPerBar);
+        }
+
+        /// <summary>TGrid 的两个字段：小节序号（从 0 起）与小节内的格。</summary>
+        private string T(int tick)
+        {
+            int grid = ToGrid(tick);
+            int unit = (int)Math.Floor(grid / (double)TResolution);
+            return unit + "\t" + (grid - unit * TResolution);
+        }
+
+        private static double ToX(float lanePosition)
+        {
+            return 2.0 * lanePosition - Constants.LanesCount;
+        }
+
+        /// <summary>只写整数 unit 的行（轨道 / BEL / FLK）。</summary>
+        private int XUnit(float lanePosition)
+        {
+            double x = ToX(lanePosition);
+            int rounded = (int)Math.Round(x);
+            if (Math.Abs(x - rounded) > 1e-3) roundedPoints++;
+            return rounded;
+        }
+
+        /// <summary>unit 与 grid 两个字段（NOTES）。</summary>
+        private static string X(float lanePosition)
+        {
+            double x = ToX(lanePosition);
+            int unit = (int)Math.Floor(x + 1e-6);
+            int grid = (int)Math.Round((x - unit) * XResolution);
+            if (grid >= XResolution) { unit++; grid = 0; }
+            if (grid < 0) grid = 0;
+            return unit + "\t" + grid;
+        }
+
+        #endregion
+
+        #region 各段
+
+        private void WriteHeader(StringBuilder sb, ScoreBook book, OngekiStatistics stats)
+        {
+            var score = book.Score;
+            var bpms = score.Events.BpmChangeEvents.OrderBy(p => p.Tick).ToList();
+            double first = bpms.Count > 0 ? bpms[0].Bpm : 120;
+            double max = bpms.Count > 0 ? bpms.Max(p => p.Bpm) : first;
+            double min = bpms.Count > 0 ? bpms.Min(p => p.Bpm) : first;
+            double common = first;
+            if (bpms.Count > 1)
+            {
+                // 持续时间最长的 BPM
+                int end = Math.Max(score.Notes.GetLastTick(), bpms[bpms.Count - 1].Tick + ticksPerBar);
+                common = Enumerable.Range(0, bpms.Count)
+                    .GroupBy(i => bpms[i].Bpm)
+                    .OrderByDescending(g => g.Sum(i => (i + 1 < bpms.Count ? bpms[i + 1].Tick : end) - bpms[i].Tick))
+                    .First().Key;
+            }
+
+            var met = score.Events.TimeSignatureChangeEvents.OrderBy(p => p.Tick).FirstOrDefault();
+            int bunshi = met == null ? 4 : met.Numerator;
+            int bunbo = met == null ? 4 : (met.RawDenominator > 0 ? met.RawDenominator : met.Denominator);
+
+            sb.Append("[HEADER]\n");
+            sb.Append("VERSION\t1\t7\t0\n");
+            sb.Append("CREATOR\t").Append(string.IsNullOrEmpty(book.NotesDesignerName) ? "Unknown" : book.NotesDesignerName).Append('\n');
+            sb.AppendFormat("BPM_DEF\t{0:0.000}\t{1:0.000}\t{2:0.000}\t{3:0.000}\n", first, common, max, min);
+            sb.AppendFormat("MET_DEF\t{0}\t{1}\n", bunshi, bunbo);
+            sb.AppendFormat("TRESOLUTION\t{0}\n", TResolution);
+            sb.AppendFormat("XRESOLUTION\t{0}\n", XResolution);
+            sb.AppendFormat("CLK_DEF\t{0}\n", TResolution);
+            sb.AppendFormat("PROGJUDGE_BPM\t{0:0.000}\n", ProgJudgeBpm);
+            sb.Append("TUTORIAL\t0\n");
+            sb.Append("BULLET_DAMAGE\t1.000\n");
+            sb.Append("HARDBULLET_DAMAGE\t2.000\n");
+            sb.Append("DANGERBULLET_DAMAGE\t4.000\n");
+            sb.Append("BEAM_DAMAGE\t2.000\n");
+            sb.AppendFormat("T_TOTAL\t{0}\n", stats.Total);
+            sb.AppendFormat("T_TAP\t{0}\n", stats.Tap);
+            sb.AppendFormat("T_HOLD\t{0}\n", stats.Hold);
+            sb.AppendFormat("T_SIDE\t{0}\n", stats.Side);
+            sb.AppendFormat("T_SHOLD\t{0}\n", stats.SideHold);
+            sb.AppendFormat("T_FLICK\t{0}\n", stats.Flick);
+            sb.AppendFormat("T_BELL\t{0}\n\n", stats.Bell);
+        }
+
+        private void WriteComposition(StringBuilder sb, Score score)
+        {
+            sb.Append("[COMPOSITION]\n");
+            foreach (var bpm in score.Events.BpmChangeEvents.OrderBy(p => p.Tick).Where(p => p.Tick > 0))
+                sb.AppendFormat("BPM\t{0}\t{1:0.000000}\n", T(bpm.Tick), bpm.Bpm);
+
+            foreach (var met in score.Events.TimeSignatureChangeEvents.OrderBy(p => p.Tick).Skip(1))
+            {
+                int bunbo = met.RawDenominator > 0 ? met.RawDenominator : met.Denominator;
+                sb.AppendFormat("MET\t{0}\t{1}\t{2}\n", T(met.Tick), met.Numerator, bunbo);
+            }
+
+            // SFL：每个 Group 内，每个事件持续到同组下一个事件（最后一个持续到谱面末尾，至少一小节）
+            int lastTick = Math.Max(score.Notes.GetLastTick(), 0);
+            foreach (var group in score.Events.HighSpeedChangeEvents.GroupBy(p => p.Group))
+            {
+                var events = group.OrderBy(p => p.Tick).ToList();
+                for (int i = 0; i < events.Count; i++)
+                {
+                    if (events[i].SpeedRatio == 1m) continue;
+                    int endTick = i + 1 < events.Count ? events[i + 1].Tick : Math.Max(lastTick, events[i].Tick + ticksPerBar);
+                    int length = Math.Max(1, ToGrid(endTick) - ToGrid(events[i].Tick));
+                    sb.AppendFormat("SFL\t{0}\t{1}\t{2:0.000000}\t{3}\n", T(events[i].Tick), length, events[i].SpeedRatio, events[i].Group);
+                }
+            }
+            sb.Append('\n');
+        }
+
+        private static string[] LaneTags(FlatLaneType type)
+        {
+            switch (type)
+            {
+                case FlatLaneType.Left: return new[] { "LLS", "LLN", "LLE" };
+                case FlatLaneType.Center: return new[] { "LCS", "LCN", "LCE" };
+                case FlatLaneType.Right: return new[] { "LRS", "LRN", "LRE" };
+                case FlatLaneType.WallLeft: return new[] { "WLS", "WLN", "WLE" };
+                case FlatLaneType.WallRight: return new[] { "WRS", "WRN", "WRE" };
+                default: return new[] { "CLS", "CLN", "CLE" };
+            }
+        }
+
+        private void WriteLanes(StringBuilder sb, LaneFlattenResult flat)
+        {
+            sb.Append("[LANE]\n");
+            foreach (var lane in flat.Lanes)
+            {
+                var tags = LaneTags(lane.Type);
+                for (int i = 0; i < lane.Points.Count; i++)
+                {
+                    string tag = i == 0 ? tags[0] : i == lane.Points.Count - 1 ? tags[2] : tags[1];
+                    var point = lane.Points[i];
+                    int colorId = lane.Type == FlatLaneType.Colorful ? lane.ColorId : 0;
+                    int brightness = lane.Type == FlatLaneType.Colorful ? lane.Brightness : 0;
+                    sb.AppendFormat("{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t0\n", tag, lane.RecordId, T(point.Tick), XUnit(point.Position), colorId, brightness);
+                }
+                sb.Append('\n');
+            }
+        }
+
+        private void WriteBells(StringBuilder sb, NoteCollection notes)
+        {
+            sb.Append("[BELL]\n");
+            // BELL 的位置是它所在 lane 的左边界（与编辑器里向左偏半格显示一致）
+            foreach (var bell in notes.ExTaps.OrderBy(p => p.Tick).ThenBy(p => p.LaneIndex))
+                sb.AppendFormat("BEL\t{0}\t{1}\t--\n", T(bell.Tick), XUnit(bell.LaneIndex));
+            sb.Append('\n');
+        }
+
+        private void WriteFlicks(StringBuilder sb, NoteCollection notes)
+        {
+            sb.Append("[FLICK]\n");
+            foreach (var flick in notes.Flicks.OrderBy(p => p.Tick).ThenBy(p => p.LaneIndex))
+                sb.AppendFormat("FLK\t{0}\t{1}\t{2}\n", T(flick.Tick), XUnit(flick.LaneIndex + flick.Width / 2f),
+                    flick.Direction == FlickDirection.Left ? "L" : "R");
+            sb.Append('\n');
+        }
+
+        private void WriteNotes(StringBuilder sb, NoteCollection notes, LaneFlattenResult flat)
+        {
+            var lines = new List<KeyValuePair<int, string>>();
+
+            foreach (var chip in notes.LineChips)
+            {
+                FlatLane lane;
+                float position;
+                if (!flat.TryGetLane(chip.Host, chip.Color, chip.Ordinal, out lane) || !chip.TryGetPosition(chip.Tick, out position))
+                {
+                    warnings.Add(string.Format("CHIP 不在所绑定的线上，已忽略（tick {0}）", chip.Tick));
+                    continue;
+                }
+                lines.Add(new KeyValuePair<int, string>(chip.Tick,
+                    string.Format("TAP\t{0}\t{1}\t{2}", lane.RecordId, T(chip.Tick), X(position))));
+            }
+
+            foreach (var lineLong in notes.LineLongs)
+            {
+                FlatLane lane;
+                float startPosition, endPosition;
+                if (!flat.TryGetLane(lineLong.Host, lineLong.Color, lineLong.Ordinal, out lane)
+                    || !lineLong.TryGetPosition(lineLong.StartTick, out startPosition)
+                    || !lineLong.TryGetPosition(lineLong.EndTick, out endPosition))
+                {
+                    warnings.Add(string.Format("LONG 不在所绑定的线上，已忽略（tick {0}-{1}）", lineLong.StartTick, lineLong.EndTick));
+                    continue;
+                }
+                lines.Add(new KeyValuePair<int, string>(lineLong.StartTick,
+                    string.Format("HLD\t{0}\t{1}\t{2}\t{3}\t{4}", lane.RecordId, T(lineLong.StartTick), X(startPosition), T(lineLong.EndTick), X(endPosition))));
+            }
+
+            sb.Append("[NOTES]\n");
+            foreach (var line in lines.OrderBy(p => p.Key))
+                sb.Append(line.Value).Append('\n');
+            sb.Append('\n');
+        }
+
+        #endregion
+    }
+}

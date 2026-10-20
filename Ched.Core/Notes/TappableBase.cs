@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace Ched.Core.Notes
 {
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public abstract class TappableBase : IAirable
+    public abstract class TappableBase : INotePosition
     {
         [Newtonsoft.Json.JsonProperty]
         private int tick;

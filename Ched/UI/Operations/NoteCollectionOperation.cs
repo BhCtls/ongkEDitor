@@ -214,82 +214,6 @@ namespace Ched.UI.Operations
         }
     }
 
-    public class InsertAirOperation : NoteCollectionOperation<Air>
-    {
-        public override string Description { get { return "添加 AIR"; } }
-
-        public InsertAirOperation(NoteView.NoteCollection collection, Air note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Add(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Remove(Note);
-        }
-    }
-
-    public class RemoveAirOperation : NoteCollectionOperation<Air>
-    {
-        public override string Description { get { return "删除 AIR"; } }
-
-        public RemoveAirOperation(NoteView.NoteCollection collection, Air note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Remove(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Add(Note);
-        }
-    }
-
-    public class InsertAirActionOperation : NoteCollectionOperation<AirAction>
-    {
-        public override string Description { get { return "添加 AIR-ACTION"; } }
-
-        public InsertAirActionOperation(NoteView.NoteCollection collection, AirAction note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Add(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Remove(Note);
-        }
-    }
-
-    public class RemoveAirActionOperation : NoteCollectionOperation<AirAction>
-    {
-        public override string Description { get { return "删除 AIR-ACTION"; } }
-
-        public RemoveAirActionOperation(NoteView.NoteCollection collection, AirAction note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Remove(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Add(Note);
-        }
-    }
-
 
     public class InsertDamageOperation : NoteCollectionOperation<Damage>
     {
@@ -353,44 +277,6 @@ namespace Ched.UI.Operations
         public override string Description { get { return "删除 CRUSH"; } }
 
         public RemoveCrushOperation(NoteView.NoteCollection collection, Crush note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Remove(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Add(Note);
-        }
-    }
-
-    public class InsertAirSlideOperation : NoteCollectionOperation<AirSlide>
-    {
-        public override string Description { get { return "添加 AIR-SLIDE"; } }
-
-        public InsertAirSlideOperation(NoteView.NoteCollection collection, AirSlide note) : base(collection, note)
-        {
-        }
-
-        public override void Redo()
-        {
-            Collection.Add(Note);
-        }
-
-        public override void Undo()
-        {
-            Collection.Remove(Note);
-        }
-    }
-
-    public class RemoveAirSlideOperation : NoteCollectionOperation<AirSlide>
-    {
-        public override string Description { get { return "删除 AIR-SLIDE"; } }
-
-        public RemoveAirSlideOperation(NoteView.NoteCollection collection, AirSlide note) : base(collection, note)
         {
         }
 

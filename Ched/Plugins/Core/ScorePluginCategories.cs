@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Ched.Plugins
@@ -14,7 +14,6 @@ namespace Ched.Plugins
         /// </summary>
         private static readonly HashSet<Type> SlideProcessingPlugins = new HashSet<Type>()
         {
-            typeof(AirSlideSplitter),
             typeof(SlideConnector),
             typeof(SlideHolePuncher),
             typeof(SlideKnitter),
@@ -22,7 +21,6 @@ namespace Ched.Plugins
             typeof(SlideNoiseKnitter),
             typeof(SlideReverser),
             typeof(SlideSplitter),
-            typeof(SlideToAirSlideConverter),
             typeof(SlideToFlickConverter),
             typeof(SlideTrimmer)
         };

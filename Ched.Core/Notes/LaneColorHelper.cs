@@ -140,7 +140,7 @@ namespace Ched.Core.Notes
 
         /// <summary>
         /// 统一设置音符的 LaneColor 和 LaneColorName。
-        /// 对于 Air、AirSlide、CrushLane 等具有这两个属性的音符对象。
+        /// 对于 CrushLane 等具有这两个属性的音符对象。
         /// </summary>
         /// <param name="note">音符对象（需有 LaneColor 和 LaneColorName 属性）。</param>
         /// <param name="color">颜色；null 表示使用默认色。</param>

@@ -168,9 +168,7 @@ namespace Ched.UI
                     UseNewMode = ApplicationSettings.Default.UseNewChartImageMode,
                     BarsPerColumn = 8,
                     PixelsPerBeat = 96f,
-                    LaneWidth = 0,
-                    // 写谱（编辑器）是平面预览；导出纵条图时把 CRUSH/AIR-SLIDE 的 Height 以伪 3D 抬升呈现
-                    Perspective = true
+                    LaneWidth = 0
                 };
                 using (var bmp = ChartImageExporter.Render(ScoreBook.Score, opts))
                 {

@@ -74,8 +74,10 @@
     <Compile Include="Events\InvalidTimeSignatureException.cs" />
     <Compile Include="Events\TimeSignatureChangeEvent.cs" />
     <Compile Include="NoteCollection.cs" />
-    <Compile Include="Notes\Air.cs" />
-    <Compile Include="Notes\AirAction.cs" />
+    <Compile Include="Notes\INotePosition.cs" />
+    <Compile Include="Ongeki\OngekiColors.cs" />
+    <Compile Include="Ongeki\LaneFlattener.cs" />
+    <Compile Include="Ongeki\OngekiStatistics.cs" />
     <Compile Include="Notes\Damage.cs" />
     <Compile Include="Notes\ExTap.cs" />
     <Compile Include="Notes\Flick.cs" />
@@ -91,7 +93,6 @@
     <Compile Include="Notes\ColorfulLongNoteBase.cs" />
     <Compile Include="Notes\LaneColorHelper.cs" />
     <Compile Include="Notes\Crush.cs" />
-    <Compile Include="Notes\AirSlide.cs" />
     <Compile Include="Notes\Tap.cs" />
     <Compile Include="Notes\TappableBase.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

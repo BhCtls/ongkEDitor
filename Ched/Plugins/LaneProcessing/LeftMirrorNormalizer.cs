@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -44,9 +44,6 @@ namespace Ched.Plugins
 
             // 3. Slide（起始位置 + 所有 StepTap）
             ProcessSlides(score.Notes.Slides, range);
-
-            // 4. AirSlide（起始位置 + 所有 AirSlideNote）
-            ProcessAirSlides(score.Notes.AirSlides, range);
 
             args.UpdateScore(score);
         }
@@ -191,58 +188,5 @@ namespace Ched.Plugins
             foreach (var s in removableSlides) slides.Remove(s);
         }
 
-        /// <summary>
-        /// 处理 AirSlide。与 Air / AirAction 一致，保持 AirSlide 与母音符的绑定，就地修改原 note，
-        /// 不 detach / 不 rebind。
-        /// 起点由母音符决定：母音符已被上面的 Slide/Hold/短音符左对称处理就地折叠（lane<8 保留、宽度折成
-        /// 2×(8−lane)），因此绑定的 AirSlide 起点会随之合法。这里只就地处理各 AirSlideNote 中继点：
-        /// lane ≥ 8 丢弃、lane < 8 的宽度折成 2×(8−lane)。
-        /// 仅当 AirSlide 本身未绑定母音符时才需要独立折叠其起点（rule 与短音符一致：起点 lane≥8 → 整条移除，
-        /// lane<8 → 宽度折成 2×(8−lane)）。
-        /// </summary>
-        private void ProcessAirSlides(List<AirSlide> airSlides, SelectionRange range)
-        {
-            var removableSlides = new List<AirSlide>();
-
-            foreach (var airSlide in airSlides)
-            {
-                if (!IsNoteInRange(airSlide.StartTick, range))
-                    continue;
-
-                bool bound = airSlide.ParentNote != null;
-
-                // 未绑定的 AirSlide 独立折叠起点（与短音符一致）；
-                // 绑定的 AirSlide 起点交给母音符决定，此处不改。
-                if (!bound)
-                {
-                    int startLane = airSlide.StartLaneIndex;
-                    if (startLane >= 8)
-                    {
-                        removableSlides.Add(airSlide);
-                        continue;
-                    }
-                    airSlide.StartWidth = 2 * (8 - startLane);
-                }
-
-                // 每个 AirSlideNote：lane ≥ 8 丢弃；lane < 8 → 宽度折叠
-                var keptNotes = new List<AirSlideNote>();
-                foreach (var note in airSlide.AirSlideNotes)
-                {
-                    if (note.LaneIndex >= 8) continue; // 丢弃
-                    note.Width = 2 * (8 - note.LaneIndex);
-                    keptNotes.Add(note);
-                }
-
-                airSlide.AirSlideNotes.Clear();
-                airSlide.AirSlideNotes.AddRange(keptNotes);
-
-                if (airSlide.AirSlideNotes.Count == 0)
-                {
-                    removableSlides.Add(airSlide);
-                }
-            }
-
-            foreach (var s in removableSlides) airSlides.Remove(s);
-        }
     }
 }
