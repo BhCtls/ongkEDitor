@@ -16,6 +16,17 @@ namespace Ched.Drawing
             g.DrawTapSymbol(rect);
         }
 
+        /// <summary>
+        /// 角丸を最大にした（カプセル形の）タップ可能ノーツを描画します。
+        /// </summary>
+        public static void DrawTappableNoteCapsule(this Graphics g, RectangleF rect, GradientColor foregroundColors, GradientColor borderColors)
+        {
+            float radius = Math.Min(rect.Width, rect.Height) / 2;
+            g.DrawNoteBase(rect, foregroundColors, radius);
+            g.DrawBorder(rect, borderColors, radius);
+            g.DrawTapSymbol(rect);
+        }
+
         public static void DrawNote(this Graphics g, RectangleF rect, GradientColor foregroundColors, GradientColor borderColors)
         {
             DrawNoteBase(g, rect, foregroundColors);
@@ -24,7 +35,12 @@ namespace Ched.Drawing
 
         public static void DrawNoteBase(this Graphics g, RectangleF rect, GradientColor colors)
         {
-            using (var path = rect.ToRoundedPath(rect.Height * 0.3f))
+            DrawNoteBase(g, rect, colors, rect.Height * 0.3f);
+        }
+
+        public static void DrawNoteBase(this Graphics g, RectangleF rect, GradientColor colors, float cornerRadius)
+        {
+            using (var path = rect.ToRoundedPath(cornerRadius))
             {
                 using (var brush = new LinearGradientBrush(rect, colors.DarkColor, colors.LightColor, LinearGradientMode.Vertical))
                 {
@@ -35,12 +51,17 @@ namespace Ched.Drawing
 
         public static void DrawBorder(this Graphics g, RectangleF rect, GradientColor colors)
         {
+            DrawBorder(g, rect, colors, rect.Height * 0.3f);
+        }
+
+        public static void DrawBorder(this Graphics g, RectangleF rect, GradientColor colors, float cornerRadius)
+        {
             float borderWidth = rect.Height * 0.1f;
             using (var brush = new LinearGradientBrush(rect.Expand(borderWidth), colors.DarkColor, colors.LightColor, LinearGradientMode.Vertical))
             {
                 using (var pen = new Pen(brush, borderWidth))
                 {
-                    using (var path = rect.ToRoundedPath(rect.Height * 0.3f))
+                    using (var path = rect.ToRoundedPath(cornerRadius))
                     {
                         g.DrawPath(pen, path);
                     }

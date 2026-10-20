@@ -100,6 +100,18 @@ namespace Ched.UI
                 Checked = ApplicationSettings.Default.AllowOutOfBoundsSelection
             };
 
+            var handFilterItem = new ToolStripMenuItem(MainFormStrings.FilterOperationsByHand, null, (s, e) =>
+            {
+                var item = s as ToolStripMenuItem;
+                item.Checked = !item.Checked;
+                NoteView.FilterOperationsByHand = item.Checked;
+                ApplicationSettings.Default.FilterOperationsByHand = item.Checked;
+            })
+            {
+                Checked = ApplicationSettings.Default.FilterOperationsByHand,
+                ToolTipText = "开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。\n复制/剪切/粘贴/镜像始终按手上的种类执行，不受此开关影响。"
+            };
+
             ToolStripMenuItem buildScorePluginItem(IScorePlugin p) => new ToolStripMenuItem(p.DisplayName, null, (s, e) =>
             {
                 CommitChanges();
@@ -140,7 +152,7 @@ namespace Ched.UI
                 selectAllItem, selectToEndItem, selectoToBeginningItem, new ToolStripSeparator(),
                 flipSelectedNotesItem, removeSelectedNotesItem, removeEventsItem, new ToolStripSeparator(),
                 insertAirWithAirActionItem,
-                allowOutOfBoundsItem, new ToolStripSeparator(),
+                allowOutOfBoundsItem, handFilterItem, new ToolStripSeparator(),
                 pluginItem
             };
 

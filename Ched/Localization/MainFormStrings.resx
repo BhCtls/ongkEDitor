@@ -273,6 +273,9 @@
   <data name="AllowOutOfBoundsSelection" xml:space="preserve">
     <value>選択範囲の拡張レーン領域を許可する</value>
   </data>
+  <data name="FilterOperationsByHand" xml:space="preserve">
+    <value>手持ちフィルター</value>
+  </data>
   <data name="Import" xml:space="preserve">
     <value>インポート</value>
   </data>

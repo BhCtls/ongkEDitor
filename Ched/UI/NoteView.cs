@@ -333,10 +333,16 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 手持过滤：复制/剪切/粘贴/镜像只作用于“手上”的种类（物件 / 轨道）。
-        /// 这些操作必须经由手持过滤，关闭时（默认）它们不执行，见 <see cref="EnsureHandFilter"/>。
+        /// 手持过滤：开启时，音符的拖动/移动只作用于“手上”的种类（物件 / 轨道），避免误拖另一类音符。
+        /// 关闭时（默认）为原版操作逻辑。复制/剪切/粘贴/镜像不受此开关影响，始终按手上的种类执行。
         /// </summary>
         public bool FilterOperationsByHand { get; set; } = false;
+
+        /// <summary>手持过滤开启，且手上有明确的种类（物件 / 轨道）。</summary>
+        private bool IsHandFilterActive => FilterOperationsByHand && CurrentHand != HandKind.None;
+
+        /// <summary>手持过滤开启时，是否允许拖动/移动指定种类的音符。</summary>
+        private bool CanMoveByHand(HandKind kind) => !IsHandFilterActive || CurrentHand == kind;
 
         /// <summary>
         /// 当前手上（NewNoteType）的种类。
@@ -346,7 +352,6 @@ namespace Ched.UI
         {
             get
             {
-                if (!FilterOperationsByHand) return HandKind.None;
                 switch (NewNoteType)
                 {
                     case NoteType.LineChip:
@@ -755,22 +760,27 @@ namespace Ched.UI
                         .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
 
                     // BELL / FLICK は幅固定なので端をつかんでも移動のみ
-                    var fixedWidthNotes = Enumerable.Empty<TappableBase>()
-                        .Concat(Notes.ExTaps.Reverse())
-                        .Concat(Notes.Flicks.Reverse())
-                        .Where(q => visibleTick(q.Tick))
-                        .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
-                    foreach (RectangleF rect in fixedWidthNotes)
+                    if (CanMoveByHand(HandKind.Object))
                     {
-                        if (!rect.Contains(pos)) continue;
-                        Cursor = Cursors.SizeAll;
-                        return;
+                        var fixedWidthNotes = Enumerable.Empty<TappableBase>()
+                            .Concat(Notes.ExTaps.Reverse())
+                            .Concat(Notes.Flicks.Reverse())
+                            .Where(q => visibleTick(q.Tick))
+                            .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
+                        foreach (RectangleF rect in fixedWidthNotes)
+                        {
+                            if (!rect.Contains(pos)) continue;
+                            Cursor = Cursors.SizeAll;
+                            return;
+                        }
                     }
 
-                    var slides = Notes.Slides.Reverse()
-                        .SelectMany(q => q.StepNotes.OrderByDescending(r => r.TickOffset).Concat(new LongNoteTapBase[] { q.StartNote }))
-                        .Where(q => visibleTick(q.Tick))
-                        .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
+                    var slides = CanMoveByHand(HandKind.Track)
+                        ? Notes.Slides.Reverse()
+                            .SelectMany(q => q.StepNotes.OrderByDescending(r => r.TickOffset).Concat(new LongNoteTapBase[] { q.StartNote }))
+                            .Where(q => visibleTick(q.Tick))
+                            .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width))
+                        : Enumerable.Empty<RectangleF>();
 
                     foreach (RectangleF rect in airActions)
                     {
@@ -788,20 +798,23 @@ namespace Ched.UI
                         return;
                     }
 
-                    foreach (var hold in Notes.Holds.Reverse())
+                    if (CanMoveByHand(HandKind.Track))
                     {
-                        if (GetClickableRectFromNotePosition(hold.EndNote.Tick, hold.LaneIndex, hold.Width).Contains(pos))
+                        foreach (var hold in Notes.Holds.Reverse())
                         {
-                            Cursor = Cursors.SizeNS;
+                            if (GetClickableRectFromNotePosition(hold.EndNote.Tick, hold.LaneIndex, hold.Width).Contains(pos))
+                            {
+                                Cursor = Cursors.SizeNS;
+                                return;
+                            }
+
+                            RectangleF rect = GetClickableRectFromNotePosition(hold.StartTick, hold.LaneIndex, hold.Width);
+                            if (!rect.Contains(pos)) continue;
+                            RectangleF left = rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
+                            RectangleF right = rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
+                            Cursor = (left.Contains(pos) || right.Contains(pos)) ? Cursors.SizeWE : Cursors.SizeAll;
                             return;
                         }
-
-                        RectangleF rect = GetClickableRectFromNotePosition(hold.StartTick, hold.LaneIndex, hold.Width);
-                        if (!rect.Contains(pos)) continue;
-                        RectangleF left = rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
-                        RectangleF right = rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth);
-                        Cursor = (left.Contains(pos) || right.Contains(pos)) ? Cursors.SizeWE : Cursors.SizeAll;
-                        return;
                     }
 
                     foreach (var crush in Notes.Crushes.Reverse())
@@ -1810,10 +1823,13 @@ namespace Ched.UI
                             if (subscription != null) return subscription;
                         }
 
-                        foreach (var note in Notes.ExTaps.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
+                        if (CanMoveByHand(HandKind.Object))
                         {
-                            var subscription = shortNoteHandler(note);
-                            if (subscription != null) return subscription;
+                            foreach (var note in Notes.ExTaps.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
+                            {
+                                var subscription = shortNoteHandler(note);
+                                if (subscription != null) return subscription;
+                            }
                         }
 
                         foreach (var note in Notes.Taps.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
@@ -1822,22 +1838,28 @@ namespace Ched.UI
                             if (subscription != null) return subscription;
                         }
 
-                        foreach (var note in Notes.Flicks.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
+                        if (CanMoveByHand(HandKind.Object))
                         {
-                            var subscription = shortNoteHandler(note);
-                            if (subscription != null) return subscription;
+                            foreach (var note in Notes.Flicks.Reverse().Where(q => q.Tick >= HeadTick && q.Tick <= tailTick))
+                            {
+                                var subscription = shortNoteHandler(note);
+                                if (subscription != null) return subscription;
+                            }
                         }
 
-                        foreach (var note in Notes.Slides.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick))
+                        if (CanMoveByHand(HandKind.Track))
                         {
-                            var subscription = slideHandler(note);
-                            if (subscription != null) return subscription;
-                        }
+                            foreach (var note in Notes.Slides.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick))
+                            {
+                                var subscription = slideHandler(note);
+                                if (subscription != null) return subscription;
+                            }
 
-                        foreach (var note in Notes.Holds.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick))
-                        {
-                            var subscription = holdHandler(note);
-                            if (subscription != null) return subscription;
+                            foreach (var note in Notes.Holds.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick))
+                            {
+                                var subscription = holdHandler(note);
+                                if (subscription != null) return subscription;
+                            }
                         }
 
                         foreach (var crush in Notes.Crushes.Reverse().Where(q => q.StartTick <= tailTick && q.EndTick >= HeadTick))
@@ -1936,20 +1958,23 @@ namespace Ched.UI
                         });
                     }
 
-                    foreach (var lineLong in Notes.LineLongs.Reverse())
+                    if (CanMoveByHand(HandKind.Object))
                     {
-                        RectangleF rect;
-                        if (TryGetLineBoundRect(lineLong, lineLong.EndTick, out rect) && rect.Contains(scorePos))
-                            return pushBoundChange(lineLongEndHandler(lineLong), lineLong, "改变 LONG 长度");
-                        if (TryGetLineBoundRect(lineLong, lineLong.StartTick, out rect) && rect.Contains(scorePos))
-                            return pushBoundChange(lineBoundMoveHandler(lineLong), lineLong, "移动 LONG");
-                    }
+                        foreach (var lineLong in Notes.LineLongs.Reverse())
+                        {
+                            RectangleF rect;
+                            if (TryGetLineBoundRect(lineLong, lineLong.EndTick, out rect) && rect.Contains(scorePos))
+                                return pushBoundChange(lineLongEndHandler(lineLong), lineLong, "改变 LONG 长度");
+                            if (TryGetLineBoundRect(lineLong, lineLong.StartTick, out rect) && rect.Contains(scorePos))
+                                return pushBoundChange(lineBoundMoveHandler(lineLong), lineLong, "移动 LONG");
+                        }
 
-                    foreach (var chip in Notes.LineChips.Reverse())
-                    {
-                        RectangleF rect;
-                        if (TryGetLineBoundRect(chip, chip.Tick, out rect) && rect.Contains(scorePos))
-                            return pushBoundChange(lineBoundMoveHandler(chip), chip, "移动 CHIP");
+                        foreach (var chip in Notes.LineChips.Reverse())
+                        {
+                            RectangleF rect;
+                            if (TryGetLineBoundRect(chip, chip.Tick, out rect) && rect.Contains(scorePos))
+                                return pushBoundChange(lineBoundMoveHandler(chip), chip, "移动 CHIP");
+                        }
                     }
 
                     if (NewNoteType == NoteType.LineChip || NewNoteType == NoteType.LineLong)
@@ -3021,6 +3046,23 @@ namespace Ched.UI
                         int endLaneIndex = SelectedRange.StartLaneIndex + SelectedRange.SelectedLanesCount;
 
                         var selectedNotes = GetSelectedNotes();
+                        // 手持过滤：拖动选区时只移动与手上种类一致的音符，避免想动轨道却拖走了绑定在线上的物件
+                        if (FilterOperationsByHand)
+                        {
+                            if (CurrentHand == HandKind.Object)
+                            {
+                                selectedNotes.Holds.Clear();
+                                selectedNotes.Slides.Clear();
+                            }
+                            else if (CurrentHand == HandKind.Track)
+                            {
+                                selectedNotes.ExTaps.Clear();
+                                selectedNotes.Flicks.Clear();
+                                selectedNotes.LineChips.Clear();
+                                selectedNotes.LineLongs.Clear();
+                            }
+                        }
+
                         var dicShortNotes = selectedNotes.GetShortNotes().ToDictionary(q => q, q => new MoveShortNoteOperation.NotePosition(q.Tick, q.LaneIndex));
                         var dicHolds = selectedNotes.Holds.ToDictionary(q => q, q => new MoveHoldOperation.NotePosition(q.StartTick, q.LaneIndex, q.Width));
                         var dicSlides = selectedNotes.Slides.ToDictionary(q => q, q => new MoveSlideOperation.NotePosition(q.StartTick, q.StartLaneIndex, q.StartWidth));
@@ -3240,30 +3282,6 @@ namespace Ched.UI
             };
         }
 
-        /// <summary>
-        /// BELL(ExTAP)：レーン中央の黄色い丸。
-        /// </summary>
-        private void DrawBellNote(Graphics g, RectangleF rect)
-        {
-            var prevMode = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float d = ShortNoteHeight * 1.5f;
-            var center = new PointF(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
-            var circle = new RectangleF(center.X - d / 2, center.Y - d / 2, d, d);
-            using (var brush = new SolidBrush(Color.FromArgb(255, 220, 40)))
-            using (var edge = new Pen(Color.FromArgb(150, 110, 0), 1.5f))
-            using (var shine = new SolidBrush(Color.FromArgb(200, 255, 255, 230)))
-            {
-                g.FillEllipse(brush, circle);
-                g.DrawEllipse(edge, circle);
-                g.FillEllipse(shine, circle.Left + d * 0.22f, circle.Top + d * 0.18f, d * 0.3f, d * 0.24f);
-            }
-            g.SmoothingMode = prevMode;
-        }
-
-        /// <summary>
-        /// FLICK：レーン中央を中心に、方向を指す矢印（幅 2 レーン分）。
-        /// </summary>
         private void DrawFlickNote(Graphics g, RectangleF rect, FlickDirection direction)
         {
             var prevMode = g.SmoothingMode;
@@ -3770,7 +3788,7 @@ namespace Ched.UI
 
             foreach (var note in Notes.ExTaps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
-                DrawBellNote(pe.Graphics, GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                dc.DrawBell(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
             }
 
             foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -4290,7 +4308,6 @@ namespace Ched.UI
 
         public void CutSelectedNotes()
         {
-            if (!EnsureHandFilter("剪切")) return;
             var hand = CurrentHand;
             CopySelectedNotes();
             RemoveNotes(GetSelectedNotesForHand(hand));
@@ -4298,7 +4315,6 @@ namespace Ched.UI
 
         public void CopySelectedNotes()
         {
-            if (!EnsureHandFilter("复制")) return;
             var hand = CurrentHand;
             if (hand == HandKind.Object)
             {
@@ -4317,7 +4333,6 @@ namespace Ched.UI
 
         public void PasteNotes()
         {
-            if (!EnsureHandFilter("粘贴")) return;
             var op = PasteForHand(false);
             if (op == null) return;
             OperationManager.Push(op);
@@ -4326,7 +4341,6 @@ namespace Ched.UI
 
         public void PasteFlippedNotes()
         {
-            if (!EnsureHandFilter("镜像粘贴")) return;
             var op = PasteForHand(true);
             if (op == null) return;
             OperationManager.Push(op);
@@ -4336,23 +4350,8 @@ namespace Ched.UI
         #region 按手上种类的复制/粘贴/镜像
 
         /// <summary>
-        /// 复制/剪切/粘贴/镜像必须经由手持过滤：开关打开且手上是物件或轨道，否则意图不明确，拒绝执行并提示。
-        /// </summary>
-        private bool EnsureHandFilter(string action)
-        {
-            if (CurrentHand != HandKind.None) return true;
-            string reason = FilterOperationsByHand
-                ? "当前手上的工具既不是物件也不是轨道。"
-                : "手持过滤未开启。";
-            MessageBox.Show(this,
-                reason + "\n\n" + action + "需要经由手持过滤：请开启工具栏的“手持过滤”，并选择物件工具（CHIP / LONG / BELL / FLICK）或轨道工具（HOLD / SLIDE / LINE）。",
-                action, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return false;
-        }
-
-        /// <summary>
         /// 选中范围内、与手上种类对应的音符。
-        /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(含段落) / SLIDE / LINE；None：原版（不含 LINE）。
+        /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(含段落) / SLIDE / LINE；None（手上不明确）：原版（不含 LINE）。
         /// </summary>
         private Core.NoteCollection GetSelectedNotesForHand(HandKind hand)
         {
@@ -4437,8 +4436,11 @@ namespace Ched.UI
                     });
 
                 default:
-                    // 未经手持过滤的粘贴意图不明确（EnsureHandFilter で弾かれる）
-                    return null;
+                    // 手上既不是物件也不是轨道：按原版逻辑粘贴范围内的全部音符
+                    return PasteNotes(p =>
+                    {
+                        if (flip) FlipNotes(p.SelectedNotes);
+                    });
             }
         }
 
@@ -5056,7 +5058,6 @@ namespace Ched.UI
 
         public void FlipSelectedNotes()
         {
-            if (!EnsureHandFilter("镜像")) return;
             var hand = CurrentHand;
             var selected = GetSelectedNotesForHand(hand);
             // 物件：红↔蓝换线（轨道不动）；轨道/原版：几何镜像
@@ -5515,7 +5516,7 @@ namespace Ched.UI
     /// <summary>手上（NewNoteType）的种类，决定复制/粘贴/镜像的作用对象。</summary>
     public enum HandKind
     {
-        /// <summary>手持过滤关闭，或手上既不是物件也不是轨道：复制/粘贴/镜像不执行。</summary>
+        /// <summary>手上既不是物件也不是轨道：复制/粘贴/镜像按原版逻辑作用于范围内全部音符。</summary>
         None,
         /// <summary>物件：CHIP / LONG / BELL / FLICK。</summary>
         Object,

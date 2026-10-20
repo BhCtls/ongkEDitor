@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows.Forms;
 
 using Ched.Core.Notes;
+using Ched.Drawing;
 using Ched.Localization;
 using Ched.Properties;
 using Ched.UI.Shortcuts;
@@ -242,16 +243,6 @@ namespace Ched.UI
                 flickButton.Text = "FLICK";
             };
 
-            // 复制/粘贴/镜像必须经由手持过滤，只作用于手上的种类（物件 / 轨道）。默认关闭，关闭时这些操作不执行
-            var handFilterButton = new ToolStripButton("按手上种类复制/粘贴/镜像")
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Text,
-                Text = "手持过滤",
-                ToolTipText = "复制/剪切/粘贴/镜像必须经由手持过滤。\n开启：手上是物件(CHIP/LONG/BELL/FLICK)时只操作物件，手上是轨道(HOLD/SLIDE/LINE)时只操作轨道。\n关闭：这些操作不执行（意图不明确）。",
-                CheckOnClick = true,
-                Checked = noteView.FilterOperationsByHand
-            };
-            handFilterButton.CheckedChanged += (s, e) => noteView.FilterOperationsByHand = handFilterButton.Checked;
             var damageButton = shortcutItemBuilder.BuildItem(Commands.SelectDamage, "DAMAGE", Resources.DamgeIcon);
             var airSlideButton = shortcutItemBuilder.BuildItem(Commands.SelectAirSlide, "AIR-SLIDE", Resources.AirSlideIcon);
             var slaButton = shortcutItemBuilder.BuildItem(Commands.SelectSla, "SLA", Resources.SlaIcon);
@@ -425,23 +416,26 @@ namespace Ched.UI
             return new ToolStrip(new ToolStripItem[]
             {
                  lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, lineButton,tapButton,holdButton, slaButton,
-                quantizeComboBox, new ToolStripSeparator(), handFilterButton
+                quantizeComboBox
             });
         }
 
-        /// <summary>BELL のアイコン（黄色い丸）。</summary>
+        /// <summary>BELL のアイコン（角丸を最大にした ExTAP）。</summary>
         private static Bitmap CreateBellIcon()
         {
             var bmp = new Bitmap(16, 16);
+            var shape = new RectangleF(2, 4, 12, 8);
             using (var g = Graphics.FromImage(bmp))
-            using (var brush = new SolidBrush(Color.FromArgb(255, 220, 40)))
-            using (var edge = new Pen(Color.FromArgb(150, 110, 0), 1.5f))
-            using (var shine = new SolidBrush(Color.FromArgb(220, 255, 255, 230)))
+            using (var path = shape.ToCapsulePath())
+            using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(shape, Color.FromArgb(204, 192, 0), Color.FromArgb(255, 236, 68), System.Drawing.Drawing2D.LinearGradientMode.Vertical))
+            using (var edgeBrush = new System.Drawing.Drawing2D.LinearGradientBrush(shape, Color.FromArgb(160, 160, 160), Color.FromArgb(208, 208, 208), System.Drawing.Drawing2D.LinearGradientMode.Vertical))
+            using (var edge = new Pen(edgeBrush, 1.5f))
+            using (var symbol = new Pen(Color.White, 1f))
             {
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.FillEllipse(brush, 2, 2, 12, 12);
-                g.DrawEllipse(edge, 2, 2, 12, 12);
-                g.FillEllipse(shine, 5, 4, 4, 3);
+                g.FillPath(brush, path);
+                g.DrawPath(edge, path);
+                g.DrawLine(symbol, shape.Left + shape.Width * 0.25f, shape.Top + shape.Height / 2, shape.Right - shape.Width * 0.25f, shape.Top + shape.Height / 2);
             }
             return bmp;
         }

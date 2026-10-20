@@ -28,6 +28,14 @@ namespace Ched.Drawing
             return path;
         }
 
+        /// <summary>
+        /// 角丸を最大にしたカプセル形のパスを取得します。
+        /// </summary>
+        public static GraphicsPath ToCapsulePath(this RectangleF rect)
+        {
+            return rect.ToRoundedPath(Math.Min(rect.Width, rect.Height) / 2);
+        }
+
         public static RectangleF Expand(this RectangleF rect, float size)
         {
             return rect.Expand(size, size);

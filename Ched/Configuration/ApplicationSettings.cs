@@ -70,5 +70,13 @@ namespace Ched.Configuration
             get { return ((bool)(this["AllowOutOfBoundsSelection"])); }
             set { this["AllowOutOfBoundsSelection"] = value; }
         }
+
+        [UserScopedSetting]
+        [DefaultSettingValue("False")]
+        public bool FilterOperationsByHand
+        {
+            get { return ((bool)(this["FilterOperationsByHand"])); }
+            set { this["FilterOperationsByHand"] = value; }
+        }
     }
 }

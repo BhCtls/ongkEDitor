@@ -103,7 +103,8 @@ namespace Ched.UI
                 UnitBeatHeight = ApplicationSettings.Default.UnitBeatHeight,
                 UnitLaneWidth = ApplicationSettings.Default.UnitLaneWidth,
                 InsertAirWithAirAction = ApplicationSettings.Default.InsertAirWithAirAction,
-                AllowOutOfBoundsSelection = ApplicationSettings.Default.AllowOutOfBoundsSelection
+                AllowOutOfBoundsSelection = ApplicationSettings.Default.AllowOutOfBoundsSelection,
+                FilterOperationsByHand = ApplicationSettings.Default.FilterOperationsByHand
             };
 
             NoteApiServer = new LocalNoteApiServer(

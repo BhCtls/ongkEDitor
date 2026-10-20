@@ -270,6 +270,9 @@
   <data name="InsertAirWithAirAction" xml:space="preserve">
     <value>Add AIR with AIR-ACTION</value>
   </data>
+  <data name="FilterOperationsByHand" xml:space="preserve">
+    <value>Hand filter</value>
+  </data>
   <data name="Import" xml:space="preserve">
     <value>Import</value>
   </data>

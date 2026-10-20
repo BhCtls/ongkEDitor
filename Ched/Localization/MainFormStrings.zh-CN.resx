@@ -56,6 +56,7 @@
   <data name="SlideStep" xml:space="preserve"><value>SLIDE（中继点）</value></data>
   <data name="InsertAirWithAirAction" xml:space="preserve"><value>同时添加 AIR 和airAction</value></data>
   <data name="AllowOutOfBoundsSelection" xml:space="preserve"><value>允许选择扩展轨道区域</value></data>
+  <data name="FilterOperationsByHand" xml:space="preserve"><value>手持过滤</value></data>
   <data name="Import" xml:space="preserve"><value>导入</value></data>
   <data name="NarrowLaneWidth" xml:space="preserve"><value>缩小轨道宽度</value></data>
   <data name="WidenLaneWidth" xml:space="preserve"><value>扩大轨道宽度</value></data>

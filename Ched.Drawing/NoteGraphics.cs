@@ -22,6 +22,17 @@ namespace Ched.Drawing
             dc.Graphics.DrawTappableNote(rect, dc.ColorProfile.ExTapColor, dc.ColorProfile.BorderColor);
         }
 
+        /// <summary>
+        /// BELL（ExTAP の見た目のまま角丸を最大にしたカプセル形）を描画します。
+        /// </summary>
+        public static void DrawBell(this DrawingContext dc, RectangleF rect)
+        {
+            var prevMode = dc.Graphics.SmoothingMode;
+            dc.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            dc.Graphics.DrawTappableNoteCapsule(rect, dc.ColorProfile.ExTapColor, dc.ColorProfile.BorderColor);
+            dc.Graphics.SmoothingMode = prevMode;
+        }
+
         public static void DrawFlick(this DrawingContext dc, RectangleF rect)
         {
             var foregroundRect = new RectangleF(rect.Left + rect.Width / 4, rect.Top, rect.Width / 2, rect.Height);

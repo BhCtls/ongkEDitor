@@ -376,6 +376,15 @@ namespace Ched.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 手持ちフィルター.
+        /// </summary>
+        public static string FilterOperationsByHand {
+            get {
+                return ResourceManager.GetString("FilterOperationsByHand", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to 挿入(&amp;I).
         /// </summary>
         public static string InsertMenu {
