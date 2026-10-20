@@ -767,7 +767,7 @@ namespace Ched.UI
                             .Concat(Notes.ExTaps.Reverse())
                             .Concat(Notes.Flicks.Reverse())
                             .Where(q => visibleTick(q.Tick))
-                            .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width));
+                            .Select(q => GetClickableRectFromNotePosition(q));
                         foreach (RectangleF rect in fixedWidthNotes)
                         {
                             if (!rect.Contains(pos)) continue;
@@ -1015,7 +1015,7 @@ namespace Ched.UI
 
                     IObservable<MouseEventArgs> shortNoteHandler(TappableBase note)
                     {
-                        RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                        RectangleF rect = GetClickableRectFromNotePosition(note);
                         bool resizable = !IsFixedWidthNote(note);
                         // ノートの左側
                         if (resizable && rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
@@ -2080,7 +2080,7 @@ namespace Ched.UI
                         {
                             foreach (var note in airables)
                             {
-                                RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                                RectangleF rect = GetClickableRectFromNotePosition(note);
                                 if (rect.Contains(scorePos))
                                 {
                                     // 既に配置されていれば追加しない
@@ -2133,7 +2133,7 @@ namespace Ched.UI
 
                             foreach (var note in airables)
                             {
-                                RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                                RectangleF rect = GetClickableRectFromNotePosition(note);
                                 if (rect.Contains(scorePos))
                                 {
                                     // 既に配置されていれば追加しない
@@ -2276,7 +2276,7 @@ namespace Ched.UI
                         // 親ノートへのAIR-SLIDE新規追加
                             foreach (var note in airables)
                             {
-                                RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                                RectangleF rect = GetClickableRectFromNotePosition(note);
                                 if (rect.Contains(scorePos))
                                 {
                                     // 既に配置されていれば追加しない
@@ -2461,8 +2461,12 @@ namespace Ched.UI
                         int fixedWidth = GetFixedWidth(newNote);
                         if (fixedWidth > 0)
                         {
-                            // BELL / FLICK：幅固定、クリック位置を中心に置く
-                            int lane = (int)Math.Floor(scorePos.X / (UnitLaneWidth + BorderThickness) - (fixedWidth - 1) / 2f);
+                            // BELL / FLICK：幅固定
+                            // BELL は中心が位置を表すので最も近いレーン境界へ、FLICK はクリック位置を中心に置く
+                            float laneStep = UnitLaneWidth + BorderThickness;
+                            int lane = newNote is ExTap
+                                ? (int)Math.Floor(scorePos.X / laneStep + 0.5f)
+                                : (int)Math.Floor(scorePos.X / laneStep - (fixedWidth - 1) / 2f);
                             newNote.SetPosition(Math.Min(Constants.LaneMaxExclusive - fixedWidth, Math.Max(Constants.LaneMin, lane)), fixedWidth);
                         }
                         else
@@ -2858,7 +2862,7 @@ namespace Ched.UI
 
                     foreach (var note in Notes.ExTaps.Reverse())
                     {
-                        RectangleF rect = GetClickableRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+                        RectangleF rect = GetClickableRectFromNotePosition(note);
                         if (rect.Contains(scorePos))
                         {
                             var airOp = removeReferencedAirs(note).ToList();
@@ -3607,22 +3611,15 @@ namespace Ched.UI
             using (var lightPen = new Pen(LaneBorderLightColor, BorderThickness))
             using (var darkPen = new Pen(LaneBorderDarkColor, BorderThickness))
             {
-                // ゲーム内の有効レーン（0〜15）のみグリッド線を描画
-                // -8〜-1 と 16〜23 はグリッド線なし（ノート配置は可能）
+                // ゲーム内の有効レーン（0〜LanesCount-1）のみグリッド線を描画
+                // 拡張レーンにはグリッド線なし（ノート配置は可能）
+                // 奇数番目の境界と三分割線（LanesCount/3, 2*LanesCount/3）は暗色
+                int thirdStep = Constants.LanesCount / 3;
                 for (int i = 0; i <= Constants.LanesCount; i++)
                 {
+                    bool isThird = i % thirdStep == 0 && i > 0 && i < Constants.LanesCount;
                     float x = i * (UnitLaneWidth + BorderThickness);
-                    pe.Graphics.DrawLine(i % 2 == 0 ? lightPen : darkPen, x, GetYPositionFromTick(HeadTick), x, GetYPositionFromTick(tailTick));
-                }
-            }
-
-            // 三分割線：24k の 8 / 16 レーン境界に橙色の線
-            using (var thirdPen = new Pen(Color.FromArgb(220, 255, 140, 0), Math.Max(2f, BorderThickness * 2)))
-            {
-                for (int i = 1; i < 3; i++)
-                {
-                    float x = Constants.LanesCount * i / 3 * (UnitLaneWidth + BorderThickness);
-                    pe.Graphics.DrawLine(thirdPen, x, GetYPositionFromTick(HeadTick), x, GetYPositionFromTick(tailTick));
+                    pe.Graphics.DrawLine(i % 2 != 0 || isThird ? darkPen : lightPen, x, GetYPositionFromTick(HeadTick), x, GetYPositionFromTick(tailTick));
                 }
             }
 
@@ -3789,7 +3786,7 @@ namespace Ched.UI
 
             foreach (var note in Notes.ExTaps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
-                dc.DrawBell(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                dc.DrawBell(GetRectFromNotePosition(note));
             }
 
             foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -4133,6 +4130,22 @@ namespace Ched.UI
             return GetRectFromNotePosition(tick, laneIndex, width).Expand(1, 3);
         }
 
+        /// <summary>
+        /// BELL(ExTAP) は左端ではなく中心が位置を表すため、描画/当たり判定用の矩形を半グリッド左へずらす。
+        /// 他のノートは <see cref="GetRectFromNotePosition(int, int, int)"/> と同じ。
+        /// </summary>
+        private RectangleF GetRectFromNotePosition(IAirable note)
+        {
+            RectangleF rect = GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width);
+            if (note is ExTap) rect.Offset(-(UnitLaneWidth + BorderThickness) / 2f, 0);
+            return rect;
+        }
+
+        private RectangleF GetClickableRectFromNotePosition(IAirable note)
+        {
+            return GetRectFromNotePosition(note).Expand(1, 3);
+        }
+
         private bool IsAirSlideSegmentHit(int fromTick, int fromLaneIndex, int fromWidth,
             int toTick, int toLaneIndex, int toWidth, PointF position)
         {
@@ -4324,8 +4337,15 @@ namespace Ched.UI
             }
 
             var notes = GetSelectedNotesForHand(hand);
+            // 复制轨道时，绑定在被复制轨道（HOLD / SLIDE / LINE）上的 CHIP / LONG 一并复制
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds).Concat(notes.Lines));
+            if (hand == HandKind.Track)
+            {
+                var copied = new HashSet<LineBoundNote>(notes.LineChips.Cast<LineBoundNote>().Concat(notes.LineLongs));
+                notes.LineChips.AddRange(Notes.LineChips.Where(p => hosts.Contains(p.Host) && !copied.Contains(p)));
+                notes.LineLongs.AddRange(Notes.LineLongs.Where(p => hosts.Contains(p.Host) && !copied.Contains(p)));
+            }
             // 宿主不在复制范围内的绑定音符无法单独粘贴
-            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds));
             notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
             notes.LineLongs.RemoveAll(p => !hosts.Contains(p.Host));
             var data = new SelectionData(SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0), UnitBeatTick, notes);
@@ -4353,6 +4373,7 @@ namespace Ched.UI
         /// <summary>
         /// 选中范围内、与手上种类对应的音符。
         /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(含段落) / SLIDE / LINE；None（手上不明确）：原版（不含 LINE）。
+        /// 轨道上绑定的 CHIP / LONG 不在这里加入（剪切/删除时只删轨道，由宿主删除一并移走），复制时另行补上。
         /// </summary>
         private Core.NoteCollection GetSelectedNotesForHand(HandKind hand)
         {
@@ -4386,7 +4407,7 @@ namespace Ched.UI
             return Notes.Lines.Where(p => p.GetPoints().All(q => q.Tick >= minTick && q.Tick <= maxTick && q.Position >= startLaneIndex && q.Position <= endLaneIndex)).ToList();
         }
 
-        /// <summary>只留下轨道（HOLD / SLIDE / LINE）。</summary>
+        /// <summary>只留下轨道（HOLD / SLIDE / LINE）以及绑定在这些轨道上的 CHIP / LONG。</summary>
         private static void KeepTracksOnly(Core.NoteCollection notes)
         {
             notes.Taps.Clear();
@@ -4398,8 +4419,10 @@ namespace Ched.UI
             notes.AirSlides.Clear();
             notes.Crushes.Clear();
             notes.Slas.Clear();
-            notes.LineChips.Clear();
-            notes.LineLongs.Clear();
+            // 绑定音符跟随宿主；宿主不在粘贴数据里时丢弃
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds).Concat(notes.Lines));
+            notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
+            notes.LineLongs.RemoveAll(p => !hosts.Contains(p.Host));
         }
 
         /// <summary>
@@ -4568,7 +4591,7 @@ namespace Ched.UI
 
             if (skipped > 0)
             {
-                MessageBox.Show(this, string.Format("有 {0} 个物件没有粘贴：所在轨道已不存在，或轨道不覆盖粘贴后的时间。", skipped),
+                MessageBox.Show(this, string.Format("有 {0} 个物件粘贴失败：对应轨道不存在或不覆盖粘贴后的时间。\n（需要粘贴全轨道时，请手持轨道进行复制。）", skipped),
                     "粘贴物件", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
 

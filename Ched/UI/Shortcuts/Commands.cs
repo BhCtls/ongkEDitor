@@ -71,7 +71,6 @@ namespace Ched.UI.Shortcuts
         public static string SelectFlick => "editor.selectFlick";
         public static string C2SCheck => "editor.c2sCheck";
         public static string SaveAsC2s => "files.saveAsC2s";
-        public static string SaveAsMgxc => "files.saveAsMgxc";
         public static string SelectDamage => "editor.selectDamage";
         public static string SelectCrush => "editor.selectCrush";
         public static string SelectAirSlide => "editor.selectAirSlide";

@@ -47,13 +47,14 @@ HOLD 的整段宽度 W 是墙到墙的距离，被均分为 WidthUnit 格，每�
 
 ## 三分割线
 
-24k 游戏区的第 8、16 条 lane 边界上画两条橙色粗线，把场地三等分。
+24k 游戏区的第 8、16 条 lane 边界用更暗的分割线（与普通分割线同色同粗，即 `LaneBorderDarkColor`）重画，把场地三等分。
 
 ## BELL / FLICK
 
-- **BELL** 复用 ExTAP（工具栏 / 命令名显示为 BELL），宽度固定为 1，画成圆角拉满的 ExTAP（ExTAP 同款渐变/描边/中间横线，形状为 lane 内的胶囊）。
+- **BELL** 复用 ExTAP（工具栏 / 命令名显示为 BELL），宽度固定为 1，画成圆角拉满的 ExTAP（ExTAP 同款渐变/描边/中间横线，形状为胶囊）。
 - **FLICK** 复用 Flick，宽度固定为 8（**暂定**，见下），新增方向 `Direction`（Left / Right，默认 Left），画成指向该方向的箭头（左粉、右蓝）。工具栏 FLICK 是分裂按钮，下拉选择 ← / →。
-- 两者都不绑定轨道（与 OngekiFumenEditor 一致：BEL / FLK 只有 XGrid 坐标），放置时以点击位置为中心，拖动只移动、不能改宽度。
+- 两者都不绑定轨道（与 OngekiFumenEditor 一致：BEL / FLK 只有 XGrid 坐标），拖动只移动、不能改宽度。
+- **BELL 的位置**：BELL 是“只有左边缘”的 ExTAP，`LaneIndex` 表示它的中心所在的 lane 边界。因此绘制、光标、拖动/擦除的判定都左偏 0.5 格，胶囊中心落在 `LaneIndex` 的边界线上；放置时吸附到最接近的 lane 边界（`floor(x / laneStep + 0.5)`）。FLICK 仍以点击位置为中心放置。
 - 镜像时位置左右翻转，FLICK 方向同时互换。
 
 **与 OngekiFumenEditor 的对照**：OFE 里 FLICK / BELL 的大小是贴图像素（flick 104×69.333、bell 40×40，按 TextureSizeScale 缩放），不是 XGrid 宽度，所以 8 lane 只是占位，固定宽度集中在 `NoteView.FlickWidth` / `NoteView.BellWidth`。OFE 的网格是我们的 2 倍（其场地 ±24 XUnit = 48 单位，对应我们的 24 lane），今后导入/导出 OFE 时 X 要减半；OFE 的 `FlickDirection` 为 `Left = 1, Right = -1`，与这里的枚举值不同，转换时按名称对应。
@@ -65,13 +66,13 @@ HOLD 的整段宽度 W 是墙到墙的距离，被均分为 WidthUnit 格，每�
 | 手上 | 作用对象 |
 | --- | --- |
 | 物件：CHIP / LONG / BELL / FLICK | BELL、FLICK、CHIP、LONG |
-| 轨道：HOLD（含段落）/ SLIDE / SLIDE-Curve / LINE | HOLD、SLIDE、LINE |
+| 轨道：HOLD（含段落）/ SLIDE / SLIDE-Curve / LINE | HOLD、SLIDE、LINE，以及绑定在这些轨道上的 CHIP、LONG |
 | 其他（TAP、DAMAGE、SLA…） | 按原版逻辑作用于选区内的全部音符 |
 
 - **复制物件**：CHIP / LONG 记住自己所在的那条轨道本身（进程内剪贴板）。粘贴时只做时间平移，必须保证同一条轨道还在谱面上且覆盖粘贴后的时间，否则跳过并提示跳过数量。系统剪贴板里是普通复制数据时，只粘贴其中的 BELL / FLICK。
 - **镜像物件**：轨道不动，CHIP / LONG 红↔蓝、左墙↔右墙换线，绿不变；同色线有多条时序号反转（5key / 6key 段落里最左的红 ↔ 最右的蓝），即几何镜像。宿主没有目标色的线（例如单独一条 Line）时保持原样。BELL / FLICK 左右镜像。
-- **复制轨道**：只复制 HOLD / SLIDE / LINE，不带上面的物件，LINE 也参与复制/剪切/粘贴。
-- **镜像轨道**：只改变几何位置（原有镜像逻辑），红线仍在左、蓝线仍在右；LINE 同样左右镜像。
+- **复制轨道**：复制 HOLD / SLIDE / LINE，以及绑定在这些轨道上的 CHIP / LONG（物件保留宿主、颜色、序号和相对时间）；LINE 也参与复制/剪切/粘贴。粘贴后轨道和物件一起出现。
+- **镜像轨道 / 镜像粘贴轨道**：只改变轨道的几何位置（原有镜像逻辑），红线仍在左、蓝线仍在右；LINE 同样左右镜像。轨道上的 CHIP / LONG 与镜像无关，颜色、序号保持原样，跟随宿主的几何。
 - 剪切 = 按同样规则复制 + 删除；Delete 键删除范围内全部音符，不受手上种类影响。
 
 ## 手持过滤（拖动）

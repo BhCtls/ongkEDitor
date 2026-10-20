@@ -193,15 +193,6 @@ namespace Ched.UI
         private void HandleExport(ScoreBook book, ExportContext context)
         {
             CommitChanges();
-            // 将当前「谱面属性 → 音源信息 → 偏移」(MusicSource 延迟) 值同步到谱面文件，
-            // 供 UGC 导出器输出到 @BGMOFS。
-            // 其余导出格式会忽略该键，不影响原有行为。
-            if (book.ExportArgs != null)
-            {
-                book.ExportArgs[Ched.Components.Exporter.UgcExporter.BgmOffsetExportArgKey] =
-                    (CurrentMusicSource?.Latency ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-
             string message;
             bool hasError = true;
             try

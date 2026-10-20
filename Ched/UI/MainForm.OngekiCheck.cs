@@ -8,7 +8,7 @@ using Ched.Core.Notes;
 namespace Ched.UI
 {
     /// <summary>
-    /// C2SCheck。
+    /// Ongeki 检查。
     /// </summary>
     public partial class MainForm : Form
     {
@@ -76,7 +76,7 @@ namespace Ched.UI
 
         /// <summary>
         /// 把变体 HOLD 替换为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线，可撤销）。
-        /// 宽度不合法、位置超出游戏区、或挂有 AIR 的 HOLD 会保留原样并给出提示。
+        /// 宽度不合法、位置超出游戏区的 HOLD 会保留原样并给出提示。
         /// 4key 段落刻意不替换（不提示）。
         /// </summary>
         private List<string> ReplaceHoldVariants()
@@ -109,14 +109,6 @@ namespace Ched.UI
                         name, Core.Constants.LanesCount, hold.LaneIndex, hold.Width, hold.StartTick));
                     continue;
                 }
-                bool hasAir = new IAirable[] { hold.StartNote, hold.EndNote }.Any(p =>
-                    notes.GetReferencedAir(p).Any() || notes.GetReferencedAirAction(p).Any() || notes.AirSlides.Any(a => a.ParentNote == p));
-                if (hasAir)
-                {
-                    messages.Add(string.Format("段落 HOLD 上挂有 AIR，这是什么游戏", hold.StartTick));
-                    continue;
-                }
-
                 var result = HoldVariants.Compile(hold);
 
                 // 绑定在 PATTERN 上的 chip / long 改绑到生成的场地(墙)与 Slide(红绿蓝)上。
@@ -148,117 +140,38 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// Ongeki 检查：包括AirSlide烘培、重复去除、HXD（ex hold）检测，以及场地重叠 warning。
+        /// Ongeki 检查：包括曲线烘焙、重复去除，以及场地重叠 / 绑定音符 warning。
         /// </summary>
         public bool C2SCheck()
         {
-            
             // 先替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
             var variantMessages = ReplaceHoldVariants();
 
             var score = ScoreBook.Score;
-            var exporter = new Components.Exporter.C2sExporter()
-            {
-                operationManager = OperationManager,
-                TicksPerBeat = score.TicksPerBeat
-            };
+            var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
 
-            // 1. 烘焙滑条 & AirSlide 的贝塞尔曲线控制点
-            bool hasCurve = score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve) || s.IsFitCurve)
-                         || score.Notes.AirSlides.Any(s => s.AirSlideNotes.Any(p => p.IsCurve) || s.IsFitCurve);
+            // 1. 烘焙 Slide 的贝塞尔曲线控制点 / Slide-Fit（均记录为可撤销操作）
+            bool hasCurve = score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve) || s.IsFitCurve);
             if (hasCurve)
-            {
-                exporter.ConvertNotes(ScoreBook);
-                // ConvertNotes 遍历所有滑条和 AirSlide：普通曲线替换中继点，
-                // Slide-Fit 则替换为两条 zigzag Slide；所有变更均记录为可撤销操作。
-            }
+                preprocessor.BakeAllSlides(ScoreBook);
 
-            // 3. 收集 C2S 可以实际输出的 Air 父音符。
-            // Damage(MNE) 也能作为父音符：官方格式允许把 AirSlide/其他挂在 DAMAGE（地雷）上
-            //（见 MNE 行 + ASC/ASD 相邻写法，父类型列为 MNE）。
-            var c2sAirParents = new HashSet<IAirable>(
-                score.Notes.Taps.Cast<IAirable>()
-                    .Concat(score.Notes.ExTaps)
-                    .Concat(score.Notes.Flicks)
-                    .Concat(score.Notes.Damages)
-                    .Concat(score.Notes.Holds.SelectMany(h => new IAirable[] { h.StartNote, h.EndNote }))
-                    .Concat(score.Notes.Slides
-                        .Where(s => s.StepNotes.Count > 0)
-                        .SelectMany(s => new IAirable[] { s.StartNote }.Concat(s.StepNotes))));
-
-            // 自动修复 AirSlide 脱离绑定的父音符。
-            // 曲线烘焙会替换 Slide 的台阶对象；此处同时处理仍指向旧台阶/不存在对象的 AirSlide。
-            int reboundAirSlideCount = 0;
-            var invalidAirSlides = new List<AirSlide>();
-            foreach (var airSlide in score.Notes.AirSlides)
-            {
-                if (airSlide.AirSlideNotes.Count == 0)
-                {
-                    invalidAirSlides.Add(airSlide);
-                    continue;
-                }
-
-                if (c2sAirParents.Contains(airSlide.ParentNote)) continue;
-
-                // 按 tick/lane/width 查找唯一的、C2S 可输出的 IAirable 父音符。
-                // C2S 无法表达没有父音符的 AirSlide，因此找不到唯一匹配时只能丢弃。
-                // 备注：绑定已随修复 1 持久化进谱面文件；此处仅处理仍游离/指向已移除对象的
-                // 旧数据或烘焙替换后的情况。
-                if (airSlide.TryRebindParent(c2sAirParents))
-                {
-                    reboundAirSlideCount++;
-                }
-                else
-                {
-                    invalidAirSlides.Add(airSlide);
-                }
-            }
-            score.Notes.AirSlides.RemoveAll(invalidAirSlides.Contains);
-
-            // Air 和 AirAction 无法在不改变其语义的情况下重新绑定；
-            // 对无效父引用或空动作序列，直接移除，避免 C2S 导出写出 ??? 父类型或抛异常。
-            var invalidAirs = score.Notes.Airs
-                .Where(air => !c2sAirParents.Contains(air.ParentNote))
-                .ToList();
-            score.Notes.Airs.RemoveAll(invalidAirs.Contains);
-
-            var invalidAirActions = score.Notes.AirActions
-                .Where(action => !c2sAirParents.Contains(action.ParentNote)
-                    || action.ActionNotes.Count == 0
-                    || action.ActionNotes.Any(note => note.Offset <= 0))
-                .ToList();
-            score.Notes.AirActions.RemoveAll(invalidAirActions.Contains);
-
-            // 4. 去除重复的短音符（Tap/ExTap/Flick）
+            // 2. 去除重复的短音符（Tap/BELL/Flick）
             int beforeTap = score.Notes.Taps.Count;
-            int beforeExTap = score.Notes.ExTaps.Count;
+            int beforeBell = score.Notes.ExTaps.Count;
             int beforeFlick = score.Notes.Flicks.Count;
-            exporter.RemoveDuplicatedShortNotes(ScoreBook);
+            preprocessor.RemoveDuplicatedShortNotes(ScoreBook);
             int removedTap = beforeTap - score.Notes.Taps.Count;
-            int removedExTap = beforeExTap - score.Notes.ExTaps.Count;
+            int removedBell = beforeBell - score.Notes.ExTaps.Count;
             int removedFlick = beforeFlick - score.Notes.Flicks.Count;
-            int removedTotal = removedTap + removedExTap + removedFlick;
-
-            // 4. 检测旧式 EXStart（ExTap 与 Hold/Slide 起点重叠）
-            var hxdInfos = exporter.GetHxdHoldInfos(ScoreBook);
-            int hxdCount = hxdInfos.Count;
+            int removedTotal = removedTap + removedBell + removedFlick;
 
             // 构建提示消息
             var messages = new List<string>();
             if (hasCurve)
                 messages.Add("Slides Curves baked.");
-            if (reboundAirSlideCount > 0)
-                messages.Add(string.Format("Auto rebound {0} AirSlide to parent note.", reboundAirSlideCount));
-            int removedInvalidAirTotal = invalidAirs.Count + invalidAirActions.Count + invalidAirSlides.Count;
-            if (removedInvalidAirTotal > 0)
-                messages.Add(string.Format(
-                    "Deleted Buggy Airs.This message is not supposed to appear.",
-                    removedInvalidAirTotal, invalidAirs.Count, invalidAirActions.Count, invalidAirSlides.Count));
             if (removedTotal > 0)
-                messages.Add(string.Format("Removed {0} duplicate note(s) (Tap:{1}, ExTap:{2}, Flick:{3}).",
-                    removedTotal, removedTap, removedExTap, removedFlick));
-            if (hxdCount > 0)
-                messages.Add(string.Format("ExHold set.", hxdCount));
+                messages.Add(string.Format("Removed {0} duplicate note(s) (Tap:{1}, Bell:{2}, Flick:{3}).",
+                    removedTotal, removedTap, removedBell, removedFlick));
 
             var errors = CheckIllegalPos();
             if (!string.IsNullOrEmpty(errors))
@@ -272,13 +185,10 @@ namespace Ched.UI
 
             if (messages.Count > 0)
             {
-                MessageBox.Show(this, string.Join("\n", messages), "Ongeki Check", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Ongeki Check", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
 
-            if (!string.IsNullOrEmpty(errors))
-                return false;
-
-            return true;
+            return string.IsNullOrEmpty(errors);
         }
 
         /// <summary>

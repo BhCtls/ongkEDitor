@@ -124,24 +124,11 @@
     <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Components\Ongeki\OngekiChartPreprocessor.cs" />
     <Compile Include="Components\Exporter\C2sArgs.cs" />
     <Compile Include="Components\Exporter\C2sExporter.cs" />
-    <Compile Include="Components\Exporter\MgxcExporter.cs" />
-    <Compile Include="Components\Exporter\SusExporter.cs" />
-    <Compile Include="Components\Exporter\NosExporter.cs" />
-    <Compile Include="Components\Exporter\UgcExporter.cs" />
-    <Compile Include="Components\Importer\C2sImporter.cs" />
-    <Compile Include="Components\Importer\Ma2Importer.cs" />
-    <Compile Include="Components\Importer\NosImporter.cs" />
     <Compile Include="Components\Importer\OgkrImporter.cs" />
-    <Compile Include="Components\Importer\UgcImporter.cs" />
-    <Compile Include="Plugins\ImportPlugins\C2sImportPlugin.cs" />
-    <Compile Include="Plugins\ImportPlugins\Ma2ImportPlugin.cs" />
     <Compile Include="Plugins\ImportPlugins\OgkrImportPlugin.cs" />
-    <Compile Include="Plugins\ExportPlugins\UgcExportPlugin.cs" />
-    <Compile Include="Plugins\ImportPlugins\UgcImportPlugin.cs" />
-    <Compile Include="Plugins\ImportPlugins\NosImportPlugin.cs" />
-    <Compile Include="Plugins\ExportPlugins\NosExportPlugin.cs" />
     <Compile Include="Configuration\ApplicationSettings.cs" />
     <Compile Include="Configuration\SettingsBase.cs" />
     <Compile Include="Configuration\SoundSettings.cs" />
@@ -232,8 +219,6 @@
     <Compile Include="Plugins\LaneProcessing\LaneClampHelper.cs" />
     <Compile Include="Plugins\LaneProcessing\NoteLaneNormalizer.cs" />
     <Compile Include="Plugins\LaneProcessing\SlideAirSlideLaneNormalizer.cs" />
-    <Compile Include="Plugins\ExportPlugins\C2sExportPlugin.cs" />
-    <Compile Include="Plugins\ExportPlugins\SusExportPlugin.cs" />
     <Compile Include="UI\Helpers.cs" />
     <Compile Include="UI\Shortcuts\Commands.cs" />
     <Compile Include="UI\Shortcuts\KeyExtensions.cs" />
@@ -280,7 +265,7 @@
     <Compile Include="UI\MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="UI\MainForm.C2S.cs">
+    <Compile Include="UI\MainForm.OngekiCheck.cs">
       <DependentUpon>MainForm.cs</DependentUpon>
       <SubType>Form</SubType>
     </Compile>
@@ -358,9 +343,6 @@
     <Compile Include="UI\Windows\EnumSourceProvider.cs" />
     <Compile Include="UI\Windows\ShortcutSettingsWindow.xaml.cs">
       <DependentUpon>ShortcutSettingsWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="UI\Windows\SusExportWindow.xaml.cs">
-      <DependentUpon>SusExportWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="UI\Windows\ViewModel.cs" />
     <Compile Include="UI\Windows\WpfExtensions.cs" />
@@ -593,10 +575,6 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UI\Windows\ShortcutSettingsWindow.xaml">
-      <SubType>Designer</SubType>
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="UI\Windows\SusExportWindow.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
