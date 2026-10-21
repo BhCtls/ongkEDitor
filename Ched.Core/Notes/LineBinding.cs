@@ -62,12 +62,23 @@ namespace Ched.Core.Notes
         private LineKind color;
         [Newtonsoft.Json.JsonProperty]
         private int ordinal;
+        [Newtonsoft.Json.JsonProperty]
+        private bool isEx;
 
         /// <summary>绑定的宿主（Slide / PATTERN HOLD / Line）。</summary>
         public ILineHost Host { get { return host; } }
 
         /// <summary>绑定的线：红/绿/蓝线，或左右边界（墙）。</summary>
         public LineKind Color { get { return color; } }
+
+        /// <summary>
+        /// 是否 EX 化。CHIP 导出为 XTP，LONG 导出为 XHD；用 EX 工具点击音符本体切换。
+        /// </summary>
+        public bool IsEx
+        {
+            get { return isEx; }
+            set { isEx = value; }
+        }
 
         /// <summary>同色线中的序号（5k/6k 的 PATTERN 有多条同色线）。</summary>
         public int Ordinal { get { return ordinal; } }

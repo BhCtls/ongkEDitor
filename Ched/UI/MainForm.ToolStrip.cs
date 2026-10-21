@@ -271,6 +271,10 @@ namespace Ched.UI
                 bulletButton.Text = "BULLET";
             };
 
+            // EX 工具：点击 CHIP/LONG 切换 EX化(XTP/XHD)；点击场地 Slide / Pattern 的墙，
+            // 切换点击处前后两个节点之间那段的 exside(LBK)。
+            var exToolButton = shortcutItemBuilder.BuildItem(Commands.SelectExTool, "EX", Resources.ExTapIcon);
+
             var slaButton = shortcutItemBuilder.BuildItem(Commands.SelectSla, "SLA", Resources.SlaIcon);
 
             // CRUSH：下拉选择快速变体
@@ -364,6 +368,7 @@ namespace Ched.UI
                 lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
                 lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
+                exToolButton.Checked = noteView.NewNoteType.HasFlag(NoteType.ExTool);
                 slaButton.Checked = noteView.NewNoteType.HasFlag(NoteType.SlaNote);
                 UpdateCrushVariantMenu();
             };
@@ -376,27 +381,18 @@ namespace Ched.UI
             // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]
             {
-                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, bulletButton, lineButton, slaButton,
+                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, bulletButton, exToolButton, lineButton, slaButton,
                 quantizeComboBox
             });
         }
 
-        /// <summary>BELL のアイコン（角丸を最大にした ExTAP）。</summary>
+        /// <summary>BELL のアイコン（与 BULLET 相同画法的黄色圆形子弹）。</summary>
         private static Bitmap CreateBellIcon()
         {
             var bmp = new Bitmap(16, 16);
-            var shape = new RectangleF(2, 4, 12, 8);
             using (var g = Graphics.FromImage(bmp))
-            using (var path = shape.ToCapsulePath())
-            using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(shape, Color.FromArgb(204, 192, 0), Color.FromArgb(255, 236, 68), System.Drawing.Drawing2D.LinearGradientMode.Vertical))
-            using (var edgeBrush = new System.Drawing.Drawing2D.LinearGradientBrush(shape, Color.FromArgb(160, 160, 160), Color.FromArgb(208, 208, 208), System.Drawing.Drawing2D.LinearGradientMode.Vertical))
-            using (var edge = new Pen(edgeBrush, 1.5f))
-            using (var symbol = new Pen(Color.White, 1f))
             {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.FillPath(brush, path);
-                g.DrawPath(edge, path);
-                g.DrawLine(symbol, shape.Left + shape.Width * 0.25f, shape.Top + shape.Height / 2, shape.Right - shape.Width * 0.25f, shape.Top + shape.Height / 2);
+                g.DrawBullet(new PointF(8, 8), 13, BulletShape.Circle, NoteGraphics.BellColor, false);
             }
             return bmp;
         }

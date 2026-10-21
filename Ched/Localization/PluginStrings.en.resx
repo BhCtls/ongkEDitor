@@ -135,8 +135,8 @@
   <data name="SlideSplitter" xml:space="preserve">
     <value>Slide Splitter</value>
   </data>
-  <data name="SlideToFlickConverter" xml:space="preserve">
-    <value>Slide to Flick Converter</value>
+  <data name="SlideToDamageConverter" xml:space="preserve">
+    <value>Slide to Damage Converter</value>
   </data>
   <data name="SlideToAirSlideConverter" xml:space="preserve">
     <value>Slide to AIR-SLIDE Converter</value>

@@ -115,11 +115,11 @@ namespace Ched.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to スライド→フリック変換.
+        ///   Looks up a localized string similar to 蓝条→Damage変換.
         /// </summary>
-        public static string SlideToFlickConverter {
+        public static string SlideToDamageConverter {
             get {
-                return ResourceManager.GetString("SlideToFlickConverter", resourceCulture);
+                return ResourceManager.GetString("SlideToDamageConverter", resourceCulture);
             }
         }
 

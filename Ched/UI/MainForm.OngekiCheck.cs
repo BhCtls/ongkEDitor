@@ -111,6 +111,12 @@ namespace Ched.UI
                 }
                 var result = HoldVariants.Compile(hold);
 
+                // Pattern 墙上的 exside 原样带到生成的场地 Slide 上（同样是 LeftSide/RightSide 两侧墙）。
+                // result.Field 是刚创建、尚未加入谱面的新对象，这里直接赋值不需要可撤销操作。
+                foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
+                    foreach (var range in hold.GetExSideRanges(side))
+                        result.Field.ToggleExSide(side, range.StartTick, range.EndTick);
+
                 // 绑定在 PATTERN 上的 chip / long 改绑到生成的场地(墙)与 Slide(红绿蓝)上。
                 // 必须排在删除 HOLD 之前，否则会被当作 HOLD 的附属音符一起移走。
                 foreach (var bound in notes.GetBoundNotes(hold).ToList())
@@ -140,12 +146,40 @@ namespace Ched.UI
         }
 
         /// <summary>
+        /// 没有任何子弹的 DAMAGE 在它自己的 LaneIndex 处生成一颗默认子弹（常规·圆形，默认速度），
+        /// 避免导出一个没有子弹的空弹幕组。
+        /// </summary>
+        private List<string> GenerateDefaultBullets()
+        {
+            var messages = new List<string>();
+            var notes = NoteView.Notes;
+            var hasBullet = new HashSet<Damage>(notes.Bullets.Select(p => p.Damage));
+            var operations = new List<Operations.IOperation>();
+
+            foreach (var damage in notes.Damages.Where(d => !hasBullet.Contains(d)))
+            {
+                var bullet = new Bullet(damage, 0) { Variant = BulletVariant.NormalCircle };
+                operations.Add(new Operations.InsertBulletOperation(notes, bullet));
+            }
+
+            if (operations.Count > 0)
+            {
+                OperationManager.InvokeAndPush(new Operations.CompositeOperation("为空弹幕组生成默认子弹", operations));
+                CommitChanges();
+                messages.Add(string.Format("Generated {0} default bullet(s) for DAMAGE without BULLET.", operations.Count));
+            }
+            return messages;
+        }
+
+        /// <summary>
         /// Ongeki 检查：包括曲线烘焙、重复去除，以及场地重叠 / 绑定音符 warning。
         /// </summary>
         public bool C2SCheck()
         {
             // 先替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
             var variantMessages = ReplaceHoldVariants();
+            // 没有子弹的 DAMAGE 补一颗默认子弹
+            var bulletMessages = GenerateDefaultBullets();
 
             var score = ScoreBook.Score;
             var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
@@ -177,6 +211,7 @@ namespace Ched.UI
             if (!string.IsNullOrEmpty(errors))
                 messages.Add(errors);
 
+            messages.InsertRange(0, bulletMessages);
             messages.InsertRange(0, variantMessages);
 
             // 场地重叠仅为 warning，不阻止检查通过

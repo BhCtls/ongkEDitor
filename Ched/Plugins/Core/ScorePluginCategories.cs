@@ -21,7 +21,7 @@ namespace Ched.Plugins
             typeof(SlideNoiseKnitter),
             typeof(SlideReverser),
             typeof(SlideSplitter),
-            typeof(SlideToFlickConverter),
+            typeof(SlideToDamageConverter),
             typeof(SlideTrimmer)
         };
 

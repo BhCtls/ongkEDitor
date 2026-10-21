@@ -20,7 +20,7 @@ namespace Ched.Core.Notes
     }
 
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public class Slide : MovableLongNoteBase, ILineHost
+    public class Slide : MovableLongNoteBase, IExSideHost
     {
         #region 字段
 
@@ -36,6 +36,10 @@ namespace Ched.Core.Notes
         private string centerlineColorName;
         [Newtonsoft.Json.JsonProperty]
         private SlideVariant variant;
+        [Newtonsoft.Json.JsonProperty]
+        private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
+        [Newtonsoft.Json.JsonProperty]
+        private List<ExSideRange> exSideRightRanges = new List<ExSideRange>();
 
         #endregion
 
@@ -200,6 +204,25 @@ namespace Ched.Core.Notes
 
         #endregion
 
+        #region EXSIDE (IExSideHost)
+
+        /// <summary>指定墙(LeftSide/RightSide)上标记为 exside 的区间。场地 Slide 以外的种类没有墙，返回空。</summary>
+        public IReadOnlyList<ExSideRange> GetExSideRanges(LineKind side)
+        {
+            if (side == LineKind.LeftSide) return exSideLeftRanges;
+            if (side == LineKind.RightSide) return exSideRightRanges;
+            return Array.Empty<ExSideRange>();
+        }
+
+        /// <summary>切换 [startTick, endTick] 区间的 exside 状态。</summary>
+        public void ToggleExSide(LineKind side, int startTick, int endTick)
+        {
+            if (side == LineKind.LeftSide) ExSideHelper.Toggle(exSideLeftRanges, startTick, endTick);
+            else if (side == LineKind.RightSide) ExSideHelper.Toggle(exSideRightRanges, startTick, endTick);
+        }
+
+        #endregion
+
         #region 位置验证
 
         /// <summary>
@@ -252,7 +275,8 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 翻转此 Slide。
+        /// 翻转此 Slide。exSide 区间以 tick（而非 lane 位置）保存，翻转不改变 LeftSide/RightSide 的含义
+        /// （始终是起点边/终点边），因此不需要在这里处理。
         /// </summary>
         public void Flip()
         {
@@ -318,7 +342,10 @@ namespace Ched.Core.Notes
                 IsExStart = IsExStart,
                 CenterlineColorName = CenterlineColorName,
                 Variant = Variant,
-                IsFitCurve = false
+                IsFitCurve = false,
+                // exside 的作用时间（tick）原样带到两条新生成的 Slide 上
+                exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
+                exSideRightRanges = ExSideHelper.Clone(exSideRightRanges)
             };
             strand.SetPosition(StartLaneIndex, StartWidth);
 

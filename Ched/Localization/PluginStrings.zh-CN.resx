@@ -11,7 +11,7 @@
   <data name="SlideMerger" xml:space="preserve"><value>蓝条合并</value></data>
   <data name="SlideReverser" xml:space="preserve"><value>蓝条反转</value></data>
   <data name="SlideSplitter" xml:space="preserve"><value>蓝条拆分</value></data>
-  <data name="SlideToFlickConverter" xml:space="preserve"><value>蓝条转 Flick</value></data>
+  <data name="SlideToDamageConverter" xml:space="preserve"><value>蓝条转 Damage</value></data>
   <data name="SlideToAirSlideConverter" xml:space="preserve"><value>蓝条转 AIR-SLIDE</value></data>
   <data name="AirSlideSplitter" xml:space="preserve"><value>AIR-SLIDE 拆分</value></data>
   <data name="SlideHolePuncher" xml:space="preserve"><value>蓝条打孔</value></data>

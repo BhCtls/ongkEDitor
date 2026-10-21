@@ -206,6 +206,7 @@ namespace Ched.Core
             {
                 hold.StartTick = (int)(hold.StartTick * factor);
                 hold.Duration = (int)(hold.Duration * factor);
+                ExSideHelper.ScaleTicks(hold, factor);
             }
 
             foreach (var slide in Slides)
@@ -213,6 +214,7 @@ namespace Ched.Core
                 slide.StartTick = (int)(slide.StartTick * factor);
                 foreach (var step in slide.StepNotes)
                     step.TickOffset = (int)(step.TickOffset * factor);
+                ExSideHelper.ScaleTicks(slide, factor);
             }
 
             foreach (var crush in Crushes)

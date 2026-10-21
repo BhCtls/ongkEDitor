@@ -186,6 +186,8 @@ namespace Ched.UI
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
             commandSource.RegisterCommand(Commands.SelectBullet, "BULLET", () => NoteView.NewNoteType = NoteType.Bullet);
+            commandSource.RegisterCommand(Commands.SelectExTool, "EX", () => NoteView.NewNoteType = NoteType.ExTool);
+            commandSource.RegisterCommand(Commands.ToggleExSelection, "EX化选区", () => NoteView.ToggleExForSelection());
             // CRUSH 的添加功能已停用（工具栏位置由 LINE 取代）
             commandSource.RegisterCommand(Commands.SelectCrush, "CRUSH", () => { });
             commandSource.RegisterCommand(Commands.SelectSla, "SLA", () => NoteView.NewNoteType = NoteType.SlaNote);

@@ -18,7 +18,8 @@ namespace Ched.Components.Exporter
     ///
     /// 坐标：TGrid = (tick / 4拍, 1920 分之几)；XGrid = 2 × lane 位置 − 24（游戏区 0〜24 对应 −24〜24）。
     /// 轨道来自 <see cref="LaneFlattener"/> 压平后的折线；CHIP / LONG 引用其所在宿主线被合并进的轨道。
-    /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、BPM / MET / SFL、子弹(BLT)、BELL、FLICK、CHIP(TAP)、LONG(HLD)。
+    /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、exside(LBK)、BPM / MET / SFL、
+    /// 子弹(BLT)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)。
     /// 尚未写出：SLA(区域变速)、普通 Tap / Hold（没有轨道）。
     /// </summary>
     public class OgkrExporter
@@ -76,7 +77,7 @@ namespace Ched.Components.Exporter
                 var palettes = WriteBulletPalettes(sb, notes);
                 WriteComposition(sb, score);
                 WriteLanes(sb, flat);
-                sb.Append("[LANE_BLOCK]\n\n");
+                WriteExSides(sb, notes, flat);
                 WriteBullets(sb, notes, palettes);
                 sb.Append("[BEAM]\n\n");
                 WriteBells(sb, notes);
@@ -243,6 +244,45 @@ namespace Ched.Components.Exporter
             }
         }
 
+        /// <summary>
+        /// exside：场地 Slide / Pattern 的某一侧墙在一段时间内写成 LBK（LaneBlock），
+        /// GroupId 用该墙被压平进的轨道 RecordId。
+        /// </summary>
+        private void WriteExSides(StringBuilder sb, NoteCollection notes, LaneFlattenResult flat)
+        {
+            sb.Append("[LANE_BLOCK]\n");
+            var lines = new List<KeyValuePair<int, string>>();
+
+            void addHost(IExSideHost host)
+            {
+                foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
+                {
+                    FlatLane lane;
+                    if (!flat.TryGetLane(host, side, 0, out lane)) continue;
+                    foreach (var range in host.GetExSideRanges(side))
+                    {
+                        float startPos, endPos;
+                        if (!host.TryGetLinePosition(side, 0, range.StartTick, out startPos) || !host.TryGetLinePosition(side, 0, range.EndTick, out endPos))
+                        {
+                            warnings.Add(string.Format("EXSIDE 超出所在墙的时间范围，已忽略（tick {0}-{1}）", range.StartTick, range.EndTick));
+                            continue;
+                        }
+                        lines.Add(new KeyValuePair<int, string>(range.StartTick,
+                            string.Format("LBK\t{0}\t{1}\t{2}\t{3}\t{4}", lane.RecordId, T(range.StartTick), X(startPos), T(range.EndTick), X(endPos))));
+                    }
+                }
+            }
+
+            foreach (var slide in notes.Slides.Where(p => p.Variant != SlideVariant.Normal && !p.IsBindingDisabled))
+                addHost(slide);
+            foreach (var hold in notes.Holds.Where(p => p.Variant != HoldVariant.Normal))
+                addHost(hold);
+
+            foreach (var line in lines.OrderBy(p => p.Key))
+                sb.Append(line.Value).Append('\n');
+            sb.Append('\n');
+        }
+
         private static string ShooterCode(BulletShooter shooter)
         {
             switch (shooter)
@@ -364,7 +404,7 @@ namespace Ched.Components.Exporter
                     continue;
                 }
                 lines.Add(new KeyValuePair<int, string>(chip.Tick,
-                    string.Format("TAP\t{0}\t{1}\t{2}", lane.RecordId, T(chip.Tick), X(position))));
+                    string.Format("{0}\t{1}\t{2}\t{3}", chip.IsEx ? "XTP" : "TAP", lane.RecordId, T(chip.Tick), X(position))));
             }
 
             foreach (var lineLong in notes.LineLongs)
@@ -379,7 +419,7 @@ namespace Ched.Components.Exporter
                     continue;
                 }
                 lines.Add(new KeyValuePair<int, string>(lineLong.StartTick,
-                    string.Format("HLD\t{0}\t{1}\t{2}\t{3}\t{4}", lane.RecordId, T(lineLong.StartTick), X(startPosition), T(lineLong.EndTick), X(endPosition))));
+                    string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5}", lineLong.IsEx ? "XHD" : "HLD", lane.RecordId, T(lineLong.StartTick), X(startPosition), T(lineLong.EndTick), X(endPosition))));
             }
 
             sb.Append("[NOTES]\n");

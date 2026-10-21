@@ -293,15 +293,24 @@ namespace Ched.Drawing
         /// <summary>
         /// 子弹的显示尺寸。width 为圆形的直径，其余形状按比例取宽高（竖长）。
         /// </summary>
-        public static SizeF GetBulletSize(BulletVariant variant, float width)
+        public static SizeF GetBulletSize(BulletShape shape, float width)
         {
-            switch (BulletVariants.GetShape(variant))
+            switch (shape)
             {
                 case BulletShape.Trapezoid: return new SizeF(width * 0.8f, width * 1.5f);
                 case BulletShape.Needle: return new SizeF(width * 0.8f, width * 1.8f);
                 default: return new SizeF(width, width);
             }
         }
+
+        /// <summary>子弹的显示尺寸（按样式取形状）。</summary>
+        public static SizeF GetBulletSize(BulletVariant variant, float width)
+        {
+            return GetBulletSize(BulletVariants.GetShape(variant), width);
+        }
+
+        /// <summary>BELL 的颜色（谱面与工具栏图标都画成这个颜色的圆形子弹）。</summary>
+        public static readonly Color BellColor = Color.FromArgb(255, 236, 68);
 
         /// <summary>子弹颜色：常规 = 粉、紫色、橙色。</summary>
         public static Color GetBulletColor(BulletVariant variant)
@@ -315,24 +324,35 @@ namespace Ched.Drawing
         }
 
         /// <summary>
-        /// 子弹を描画します。圆形为圆环，梯形为上宽下窄的梯形，针型为朝下的三角形，外侧带一圈光晕。
+        /// 子弹を描画します（按样式取形状与颜色）。
         /// </summary>
         /// <param name="center">子弹的中心</param>
         /// <param name="width">显示宽度（圆形的直径）</param>
         /// <param name="yAxisUp">坐标系的 Y 轴是否朝上（谱面描画时为 true）。决定“朝下”的方向</param>
         public static void DrawBullet(this Graphics g, PointF center, float width, BulletVariant variant, bool yAxisUp)
         {
+            g.DrawBullet(center, width, BulletVariants.GetShape(variant), GetBulletColor(variant), yAxisUp);
+        }
+
+        /// <summary>
+        /// 子弹を描画します（直接指定形状与颜色，不依赖 <see cref="BulletVariant"/>；供图标等场合复用）。
+        /// 圆形为圆环，梯形为上宽下窄的梯形，针型为朝下的三角形，外侧带一圈光晕。
+        /// </summary>
+        /// <param name="center">子弹的中心</param>
+        /// <param name="width">显示宽度（圆形的直径）</param>
+        /// <param name="yAxisUp">坐标系的 Y 轴是否朝上（谱面描画时为 true）。决定“朝下”的方向</param>
+        public static void DrawBullet(this Graphics g, PointF center, float width, BulletShape shape, Color color, bool yAxisUp)
+        {
             var prevMode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            var color = GetBulletColor(variant);
             var light = BlendColor(color, Color.White, 0.6f);
-            var size = GetBulletSize(variant, width);
+            var size = GetBulletSize(shape, width);
             float down = yAxisUp ? -1 : 1;
             float top = center.Y - down * size.Height / 2;
             float bottom = center.Y + down * size.Height / 2;
 
-            if (BulletVariants.GetShape(variant) == BulletShape.Circle)
+            if (shape == BulletShape.Circle)
             {
                 var rect = new RectangleF(center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
                 float ring = Math.Max(1.5f, size.Width * 0.22f);
@@ -351,11 +371,11 @@ namespace Ched.Drawing
                 return;
             }
 
-            PointF[] shape;
+            PointF[] points;
             PointF lightCenter;
-            if (BulletVariants.GetShape(variant) == BulletShape.Trapezoid)
+            if (shape == BulletShape.Trapezoid)
             {
-                shape = new[]
+                points = new[]
                 {
                     new PointF(center.X - size.Width / 2, top),
                     new PointF(center.X + size.Width / 2, top),
@@ -366,7 +386,7 @@ namespace Ched.Drawing
             }
             else
             {
-                shape = new[]
+                points = new[]
                 {
                     new PointF(center.X - size.Width / 2, top),
                     new PointF(center.X + size.Width / 2, top),
@@ -377,12 +397,12 @@ namespace Ched.Drawing
             }
 
             using (var glow = new Pen(Color.FromArgb(80, color), Math.Max(2f, width * 0.25f)) { LineJoin = LineJoin.Round })
-            using (var brush = new PathGradientBrush(shape) { CenterColor = light, CenterPoint = lightCenter, SurroundColors = Enumerable.Repeat(color, shape.Length).ToArray() })
+            using (var brush = new PathGradientBrush(points) { CenterColor = light, CenterPoint = lightCenter, SurroundColors = Enumerable.Repeat(color, points.Length).ToArray() })
             using (var edge = new Pen(BlendColor(color, Color.White, 0.3f), 1) { LineJoin = LineJoin.Round })
             {
-                g.DrawPolygon(glow, shape);
-                g.FillPolygon(brush, shape);
-                g.DrawPolygon(edge, shape);
+                g.DrawPolygon(glow, points);
+                g.FillPolygon(brush, points);
+                g.DrawPolygon(edge, points);
             }
             g.SmoothingMode = prevMode;
         }

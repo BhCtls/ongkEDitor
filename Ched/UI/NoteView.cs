@@ -1850,6 +1850,51 @@ namespace Ched.UI
                             .Finally(() => OperationManager.Push(new InsertBulletOperation(Notes, newBullet)));
                     }
 
+                    // EX 工具：点在 CHIP/LONG 本体上就切换它的 EX化(XTP/XHD)；
+                    // 否则点在场地 Slide / Pattern 的墙上，就切换点击处前后两个节点之间那段的 exside(LBK)。
+                    // 一次点击即完成（不进入拖动），手持过滤对 EX 工具不生效。
+                    if (NewNoteType == NoteType.ExTool)
+                    {
+                        foreach (var lineLong in Notes.LineLongs.Reverse())
+                        {
+                            RectangleF rect;
+                            if ((TryGetLineBoundRect(lineLong, lineLong.StartTick, out rect) && rect.Contains(scorePos))
+                                || (TryGetLineBoundRect(lineLong, lineLong.EndTick, out rect) && rect.Contains(scorePos)))
+                            {
+                                lineLong.IsEx = !lineLong.IsEx;
+                                OperationManager.Push(new ToggleLineBoundExOperation(lineLong));
+                                Invalidate();
+                                return Observable.Empty<MouseEventArgs>();
+                            }
+                        }
+                        foreach (var chip in Notes.LineChips.Reverse())
+                        {
+                            RectangleF rect;
+                            if (TryGetLineBoundRect(chip, chip.Tick, out rect) && rect.Contains(scorePos))
+                            {
+                                chip.IsEx = !chip.IsEx;
+                                OperationManager.Push(new ToggleLineBoundExOperation(chip));
+                                Invalidate();
+                                return Observable.Empty<MouseEventArgs>();
+                            }
+                        }
+
+                        int exTick = Math.Max(GetTickFromYPosition(scorePos.Y), 0);
+                        IExSideHost wallHost;
+                        LineKind wallSide;
+                        if (TryFindWallAt(scorePos, exTick, out wallHost, out wallSide))
+                        {
+                            int segStart, segEnd;
+                            if (TryGetSegmentAt(wallHost, exTick, out segStart, out segEnd))
+                            {
+                                wallHost.ToggleExSide(wallSide, segStart, segEnd);
+                                OperationManager.Push(new ToggleExSideOperation(wallHost, wallSide, segStart, segEnd));
+                                Invalidate();
+                            }
+                        }
+                        return Observable.Empty<MouseEventArgs>();
+                    }
+
                     if (CanMoveByHand(HandKind.Object))
                     {
                         foreach (var lineLong in Notes.LineLongs.Reverse())
@@ -2672,12 +2717,20 @@ namespace Ched.UI
             g.SmoothingMode = prevMode;
         }
 
-        private void FillLineBoundShape(Graphics g, PointF[] shape, Color color)
+        /// <summary>EX化（CHIP/LONG、exside）用的半透明金色粗线，上面再叠原色线。</summary>
+        private static readonly Color ExEdgeColor = Color.FromArgb(120, 255, 236, 68);
+
+        private void FillLineBoundShape(Graphics g, PointF[] shape, Color color, bool isEx = false)
         {
             using (var brush = new SolidBrush(color))
             using (var edge = new Pen(Color.White, 1))
             {
                 g.FillPolygon(brush, shape);
+                if (isEx)
+                {
+                    using (var exEdge = new Pen(ExEdgeColor, 2.5f) { LineJoin = LineJoin.Round })
+                        g.DrawPolygon(exEdge, shape);
+                }
                 g.DrawPolygon(edge, shape);
                 // 中间的横线：左右两边中点的连线，两端各缩进 20%，不碰到边
                 var left = new PointF((shape[0].X + shape[3].X) / 2, (shape[0].Y + shape[3].Y) / 2);
@@ -2688,6 +2741,51 @@ namespace Ched.UI
                 using (var bar = new Pen(BlendColor(color, Color.White, 0.6f), 2) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawLine(bar, from, to);
             }
+        }
+
+        /// <summary>
+        /// 场地 Slide / Pattern 的墙上标记为 exside 的区间：半透明金色粗线，上面叠一条墙本身颜色的细线。
+        /// </summary>
+        private void DrawExSideOverlays(DrawingContext dc, int tailTick)
+        {
+            var g = dc.Graphics;
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float laneUnit = UnitLaneWidth + BorderThickness;
+
+            foreach (var host in GetExSideHosts())
+            {
+                foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
+                {
+                    foreach (var range in host.GetExSideRanges(side))
+                    {
+                        if (range.EndTick < HeadTick || range.StartTick > tailTick) continue;
+
+                        // 沿线取点：区间起终点 + 宿主转折点
+                        var ticks = new List<int> { range.StartTick };
+                        ticks.AddRange(host.GetLineBreakTicks().Where(t => t > range.StartTick && t < range.EndTick));
+                        ticks.Add(range.EndTick);
+
+                        var points = new List<PointF>();
+                        foreach (int t in ticks.Distinct().OrderBy(t => t))
+                        {
+                            float pos;
+                            if (host.TryGetLinePosition(side, 0, t, out pos)) points.Add(new PointF(laneUnit * pos, GetYPositionFromTick(t)));
+                        }
+                        if (points.Count < 2) continue;
+
+                        var line = points.ToArray();
+                        using (var exPen = new Pen(ExEdgeColor, Math.Max(2.5f, ShortNoteHeight * 0.5f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                        using (var wallPen = new Pen(GetLineKindColor(side, Color.White), Math.Max(1f, ShortNoteHeight * 0.25f)) { LineJoin = LineJoin.Round })
+                        {
+                            g.DrawLines(exPen, line);
+                            g.DrawLines(wallPen, line);
+                        }
+                    }
+                }
+            }
+
+            g.SmoothingMode = prevMode;
         }
 
         /// <summary>
@@ -2741,8 +2839,8 @@ namespace Ched.UI
 
                 // 尾（浅色）→ 头（chip），头画在最上层
                 var last = points[points.Count - 1];
-                FillLineBoundShape(g, GetLineBoundShape(lg.Color, last.X, last.Y, 0.8f), BlendColor(color, Color.White, 0.4f));
-                FillLineBoundShape(g, GetLineBoundShape(lg.Color, points[0].X, points[0].Y, 1f), color);
+                FillLineBoundShape(g, GetLineBoundShape(lg.Color, last.X, last.Y, 0.8f), BlendColor(color, Color.White, 0.4f), lg.IsEx);
+                FillLineBoundShape(g, GetLineBoundShape(lg.Color, points[0].X, points[0].Y, 1f), color, lg.IsEx);
             }
 
             foreach (var chip in Notes.LineChips.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick && p.Host != null))
@@ -2750,7 +2848,7 @@ namespace Ched.UI
                 float pos;
                 if (!chip.TryGetPosition(chip.Tick, out pos)) continue;
                 var shape = GetLineBoundShape(chip.Color, laneUnit * pos, GetYPositionFromTick(chip.Tick), 1f);
-                FillLineBoundShape(g, shape, GetLineKindColor(chip.Color, Color.White));
+                FillLineBoundShape(g, shape, GetLineKindColor(chip.Color, Color.White), chip.IsEx);
             }
 
             g.SmoothingMode = prevMode;
@@ -3061,6 +3159,7 @@ namespace Ched.UI
             DrawSlideBackgrounds(dc, slides, tailTick, false);
             DrawKey4PatternLines(dc, patternHolds);
             DrawLineNotes(dc, tailTick);
+            DrawExSideOverlays(dc, tailTick);
             DrawLineBoundNotes(dc, tailTick);
 
             // 中継点
@@ -3115,7 +3214,8 @@ namespace Ched.UI
 
             foreach (var note in Notes.ExTaps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
-                dc.DrawBell(GetRectFromNotePosition(note));
+                // 与子弹同一画法的黄色圆环，中心落在 lane 边界上
+                pe.Graphics.DrawBullet(GetBulletCenter(note.Tick, note.LaneIndex), BulletDisplayWidth, BulletShape.Circle, NoteGraphics.BellColor, true);
             }
 
             foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -3417,6 +3517,58 @@ namespace Ched.UI
         private bool TryFindLineAt(PointF scorePos, int tick, out LineRef line)
         {
             return LineHostHelper.TryFindNearestLine(GetLineHosts(), tick, scorePos.X / (UnitLaneWidth + BorderThickness), 1.5f, out line);
+        }
+
+        /// <summary>可以有 exside 标记的墙的宿主：场地 Slide（曲线除外）与 Pattern(变体 HOLD)。LINE 的墙暂不支持。</summary>
+        private IEnumerable<IExSideHost> GetExSideHosts()
+        {
+            return Notes.Slides.Where(p => p.Variant != SlideVariant.Normal && !p.IsBindingDisabled).Cast<IExSideHost>()
+                .Concat(Notes.Holds.Where(p => p.Variant != HoldVariant.Normal));
+        }
+
+        /// <summary>EX 工具：scorePos 附近（1.5 lane 以内）tick 处最近的墙（LeftSide/RightSide）。</summary>
+        private bool TryFindWallAt(PointF scorePos, int tick, out IExSideHost host, out LineKind side)
+        {
+            host = null;
+            side = LineKind.LeftSide;
+            float x = scorePos.X / (UnitLaneWidth + BorderThickness);
+            float best = 1.5f;
+            bool found = false;
+            foreach (var h in GetExSideHosts())
+            {
+                foreach (var kind in new[] { LineKind.LeftSide, LineKind.RightSide })
+                {
+                    float pos;
+                    if (!h.TryGetLinePosition(kind, 0, tick, out pos)) continue;
+                    float d = Math.Abs(pos - x);
+                    if (d > best) continue;
+                    best = d;
+                    host = h;
+                    side = kind;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// 宿主 host 上，tick 落在相邻哪两个 break tick 之间（Pattern 只有起止两个节点，即整段长度）。
+        /// 没有落在任何一段里（tick 超出宿主的时间范围）时返回 false。
+        /// </summary>
+        private static bool TryGetSegmentAt(ILineHost host, int tick, out int startTick, out int endTick)
+        {
+            var ticks = host.GetLineBreakTicks().Distinct().OrderBy(t => t).ToList();
+            for (int i = 0; i < ticks.Count - 1; i++)
+            {
+                if (tick >= ticks[i] && tick <= ticks[i + 1])
+                {
+                    startTick = ticks[i];
+                    endTick = ticks[i + 1];
+                    return true;
+                }
+            }
+            startTick = endTick = 0;
+            return false;
         }
 
         /// <summary>绑定音符在 tick 处的点击判定范围。</summary>
@@ -3799,6 +3951,7 @@ namespace Ched.UI
             public int StartTick;
             public int EndTick;
             public bool IsLong;
+            public bool IsEx;
         }
 
         private ObjectClipboardData objectClipboard;
@@ -3818,9 +3971,9 @@ namespace Ched.UI
             var notes = GetSelectedNotesForHand(HandKind.Object);
             var data = new ObjectClipboardData() { StartTick = SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0) };
             foreach (var chip in notes.LineChips)
-                data.Bound.Add(new BoundObjectEntry() { Host = chip.Host, Color = chip.Color, Ordinal = chip.Ordinal, StartTick = chip.Tick, EndTick = chip.Tick });
+                data.Bound.Add(new BoundObjectEntry() { Host = chip.Host, Color = chip.Color, Ordinal = chip.Ordinal, StartTick = chip.Tick, EndTick = chip.Tick, IsEx = chip.IsEx });
             foreach (var lineLong in notes.LineLongs)
-                data.Bound.Add(new BoundObjectEntry() { Host = lineLong.Host, Color = lineLong.Color, Ordinal = lineLong.Ordinal, StartTick = lineLong.StartTick, EndTick = lineLong.EndTick, IsLong = true });
+                data.Bound.Add(new BoundObjectEntry() { Host = lineLong.Host, Color = lineLong.Color, Ordinal = lineLong.Ordinal, StartTick = lineLong.StartTick, EndTick = lineLong.EndTick, IsLong = true, IsEx = lineLong.IsEx });
             foreach (var note in notes.ExTaps.Cast<TappableBase>().Concat(notes.Flicks))
                 data.Free.Add(CloneFreeObject(note));
 
@@ -3875,8 +4028,8 @@ namespace Ched.UI
                     skipped++;
                     continue;
                 }
-                if (entry.IsLong) ops.Add(new InsertLineLongOperation(Notes, new LineLong(entry.Host, color, ordinal, startTick, endTick)));
-                else ops.Add(new InsertLineChipOperation(Notes, new LineChip(entry.Host, color, ordinal, startTick)));
+                if (entry.IsLong) ops.Add(new InsertLineLongOperation(Notes, new LineLong(entry.Host, color, ordinal, startTick, endTick) { IsEx = entry.IsEx }));
+                else ops.Add(new InsertLineChipOperation(Notes, new LineChip(entry.Host, color, ordinal, startTick) { IsEx = entry.IsEx }));
             }
 
             foreach (var free in data.Free)
@@ -4198,6 +4351,65 @@ namespace Ched.UI
                 }
                 crush.RegenerateNotes();
             }
+        }
+
+        /// <summary>
+        /// EX化选区：选区内的 CHIP/LONG 全部切换 EX化，选区完整覆盖(tick 与 lane 都在选区内)的墙段全部切换 exside。
+        /// 只要有一项当前关闭就把所有项都打开；全部已打开时才整体关闭（类似全选复选框的三态逻辑）。
+        /// </summary>
+        public void ToggleExForSelection()
+        {
+            int minTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? SelectedRange.Duration : 0);
+            int maxTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? 0 : SelectedRange.Duration);
+            int startLaneIndex = SelectedRange.StartLaneIndex;
+            int endLaneIndex = SelectedRange.StartLaneIndex + SelectedRange.SelectedLanesCount;
+
+            var selected = GetSelectedNotes();
+            var chipLongItems = selected.LineChips.Cast<LineBoundNote>().Concat(selected.LineLongs).ToList();
+
+            // 选区完整覆盖的墙段：tick 范围在选区内，且两端的位置都在选区的 lane 范围内
+            var wallSegments = new List<Tuple<IExSideHost, LineKind, int, int>>();
+            foreach (var host in GetExSideHosts())
+            {
+                var ticks = host.GetLineBreakTicks().Distinct().OrderBy(t => t).ToList();
+                for (int i = 0; i < ticks.Count - 1; i++)
+                {
+                    int segStart = ticks[i], segEnd = ticks[i + 1];
+                    if (segStart < minTick || segEnd > maxTick) continue;
+                    foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
+                    {
+                        float posStart, posEnd;
+                        if (!host.TryGetLinePosition(side, 0, segStart, out posStart) || !host.TryGetLinePosition(side, 0, segEnd, out posEnd)) continue;
+                        if (posStart < startLaneIndex || posStart > endLaneIndex || posEnd < startLaneIndex || posEnd > endLaneIndex) continue;
+                        wallSegments.Add(Tuple.Create(host, side, segStart, segEnd));
+                    }
+                }
+            }
+
+            if (chipLongItems.Count == 0 && wallSegments.Count == 0) return;
+
+            bool anyOff = chipLongItems.Any(p => !p.IsEx)
+                || wallSegments.Any(p => !ExSideHelper.Contains(p.Item1.GetExSideRanges(p.Item2), p.Item3, p.Item4));
+            bool targetOn = anyOff;
+
+            var ops = new List<IOperation>();
+            foreach (var note in chipLongItems)
+            {
+                if (note.IsEx == targetOn) continue;
+                note.IsEx = targetOn;
+                ops.Add(new ToggleLineBoundExOperation(note));
+            }
+            foreach (var seg in wallSegments)
+            {
+                bool isOn = ExSideHelper.Contains(seg.Item1.GetExSideRanges(seg.Item2), seg.Item3, seg.Item4);
+                if (isOn == targetOn) continue;
+                seg.Item1.ToggleExSide(seg.Item2, seg.Item3, seg.Item4);
+                ops.Add(new ToggleExSideOperation(seg.Item1, seg.Item2, seg.Item3, seg.Item4));
+            }
+
+            if (ops.Count == 0) return;
+            OperationManager.Push(new CompositeOperation(targetOn ? "EX化选区" : "取消选区 EX化", ops));
+            Invalidate();
         }
 
         public void RemoveSelectedNotes()
@@ -4771,7 +4983,8 @@ namespace Ched.UI
         Line = 1 << 13,
         LineChip = 1 << 14,
         LineLong = 1 << 15,
-        Bullet = 1 << 16
+        Bullet = 1 << 16,
+        ExTool = 1 << 17
     }
 
     [Serializable]

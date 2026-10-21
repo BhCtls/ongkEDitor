@@ -108,7 +108,7 @@ namespace Ched.Plugins
             AppendEntry(sb, PluginStrings.SlideMerger, "简单slide合并，把选区内终点和起点相同的蓝条拼接成一条。");
             AppendEntry(sb, PluginStrings.SlideSplitter, "在当前光标所在 tick 处分割穿过该位置且已有节点的蓝条，。");
             AppendEntry(sb, PluginStrings.SlideReverser, "上下翻转slide。");
-            AppendEntry(sb, PluginStrings.SlideToFlickConverter, "蓝条按中继点而非固定时间转换为一组Flick。");
+            AppendEntry(sb, PluginStrings.SlideToDamageConverter, "蓝条按中继点而非固定时间转换为一组Damage。");
             AppendEntry(sb, PluginStrings.SlideHolePuncher, "以当前框选的时间和轨道范围为孔洞，在穿过该区域的蓝条上插入隐藏节点并避开选区。");
             AppendEntry(sb, PluginStrings.SlideTrimmer, "让蓝条避让指定轨道范围。");
 

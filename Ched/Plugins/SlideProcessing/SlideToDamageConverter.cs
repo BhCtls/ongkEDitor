@@ -9,9 +9,9 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
-    public class SlideToFlickConverter : IScorePlugin
+    public class SlideToDamageConverter : IScorePlugin
     {
-        public string DisplayName => PluginStrings.SlideToFlickConverter;
+        public string DisplayName => PluginStrings.SlideToDamageConverter;
 
         public void Run(IScorePluginArgs args)
         {
@@ -39,18 +39,18 @@ namespace Ched.Plugins
             bool modified = false;
             foreach (var slide in targets)
             {
-                // 将起始点转换为Flick
-                score.Notes.Flicks.Add(new Flick()
+                // 将起始点转换为Damage
+                score.Notes.Damages.Add(new Damage()
                 {
                     Tick = slide.StartTick,
                     LaneIndex = slide.StartLaneIndex,
                     Width = slide.StartWidth
                 });
 
-                // 将所有中继点/结束点转换为Flick
+                // 将所有中继点/结束点转换为Damage
                 foreach (var step in slide.StepNotes)
                 {
-                    score.Notes.Flicks.Add(new Flick()
+                    score.Notes.Damages.Add(new Damage()
                     {
                         Tick = slide.StartTick + step.TickOffset,
                         LaneIndex = slide.StartLaneIndex + step.LaneIndexOffset,

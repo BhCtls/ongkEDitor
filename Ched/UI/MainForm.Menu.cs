@@ -75,6 +75,7 @@ namespace Ched.UI
             var selectoToBeginningItem = shortcutItemBuilder.BuildItem(Commands.SelectToBegin, MainFormStrings.SelectToBeginning);
 
             var flipSelectedNotesItem = shortcutItemBuilder.BuildItem(Commands.FlipSelectedNotes, MainFormStrings.FlipSelectedNotes);
+            var toggleExSelectionItem = shortcutItemBuilder.BuildItem(Commands.ToggleExSelection, "EX化选区");
             var removeSelectedNotesItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedNotes, MainFormStrings.RemoveSelectedNotes);
             var removeEventsItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedEvents, MainFormStrings.RemoveEvents);
 
@@ -139,7 +140,7 @@ namespace Ched.UI
                 undoItem, redoItem, new ToolStripSeparator(),
                 cutItem, copyItem, pasteItem, pasteFlippedItem, new ToolStripSeparator(),
                 selectAllItem, selectToEndItem, selectoToBeginningItem, new ToolStripSeparator(),
-                flipSelectedNotesItem, removeSelectedNotesItem, removeEventsItem, new ToolStripSeparator(),
+                flipSelectedNotesItem, toggleExSelectionItem, removeSelectedNotesItem, removeEventsItem, new ToolStripSeparator(),
                 allowOutOfBoundsItem, handFilterItem, new ToolStripSeparator(),
                 pluginItem
             };

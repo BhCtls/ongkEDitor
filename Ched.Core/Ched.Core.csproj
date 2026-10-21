@@ -80,6 +80,7 @@
     <Compile Include="Ongeki\OngekiStatistics.cs" />
     <Compile Include="Notes\Bullet.cs" />
     <Compile Include="Notes\Damage.cs" />
+    <Compile Include="Notes\ExSide.cs" />
     <Compile Include="Notes\ExTap.cs" />
     <Compile Include="Notes\Flick.cs" />
     <Compile Include="Notes\Hold.cs" />

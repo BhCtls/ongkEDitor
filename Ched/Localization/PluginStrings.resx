@@ -135,8 +135,8 @@
   <data name="SlideSplitter" xml:space="preserve">
     <value>蓝条拆解</value>
   </data>
-  <data name="SlideToFlickConverter" xml:space="preserve">
-    <value>蓝条→划変换</value>
+  <data name="SlideToDamageConverter" xml:space="preserve">
+    <value>蓝条→Damage変換</value>
   </data>
   <data name="SlideToAirSlideConverter" xml:space="preserve">
     <value>蓝条→AIR-SLIDE変换</value>

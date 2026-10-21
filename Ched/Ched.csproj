@@ -203,7 +203,7 @@
     <Compile Include="Plugins\SlideProcessing\SlideReverser.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideSplitter.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideHolePuncher.cs" />
-    <Compile Include="Plugins\SlideProcessing\SlideToFlickConverter.cs" />
+    <Compile Include="Plugins\SlideProcessing\SlideToDamageConverter.cs" />
     <Compile Include="Plugins\SlideProcessing\SlideTrimmer.cs" />
     <Compile Include="Plugins\Editors\EditorDialogUi.cs" />
     <Compile Include="Plugins\Editors\NotePropertyManagerPlugin.cs" />
@@ -300,6 +300,7 @@
     <Compile Include="UI\Operations\ConvertFitSlideOperation.cs" />
     <Compile Include="UI\Operations\EditNoteOperation.cs" />
     <Compile Include="UI\Operations\EventCollectionOperation.cs" />
+    <Compile Include="UI\Operations\ExOperations.cs" />
     <Compile Include="UI\Operations\IOperation.cs" />
     <Compile Include="UI\Operations\LineOperations.cs" />
     <Compile Include="UI\Operations\BulletOperations.cs" />

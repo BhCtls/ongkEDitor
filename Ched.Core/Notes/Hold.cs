@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace Ched.Core.Notes
 {
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
-    public class Hold : MovableLongNoteBase, ILineHost
+    public class Hold : MovableLongNoteBase, IExSideHost
     {
         [Newtonsoft.Json.JsonProperty]
         private int laneIndex;
@@ -23,6 +23,11 @@ namespace Ched.Core.Notes
         private StartTap startNote;
         [Newtonsoft.Json.JsonProperty]
         private EndTap endNote;
+
+        [Newtonsoft.Json.JsonProperty]
+        private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
+        [Newtonsoft.Json.JsonProperty]
+        private List<ExSideRange> exSideRightRanges = new List<ExSideRange>();
 
         /// <summary>
         /// ノートの配置されるレーン番号を設定します。。
@@ -113,6 +118,24 @@ namespace Ched.Core.Notes
         public IEnumerable<int> GetLineBreakTicks()
         {
             return new[] { StartTick, StartTick + Duration };
+        }
+
+        /// <summary>
+        /// 指定墙(LeftSide/RightSide)上标记为 exside 的区间。
+        /// Pattern 只有起点/终点两个节点，因此只可能有一整段（整个 HOLD 长度）。
+        /// </summary>
+        public IReadOnlyList<ExSideRange> GetExSideRanges(LineKind side)
+        {
+            if (side == LineKind.LeftSide) return exSideLeftRanges;
+            if (side == LineKind.RightSide) return exSideRightRanges;
+            return Array.Empty<ExSideRange>();
+        }
+
+        /// <summary>切换 [startTick, endTick] 区间的 exside 状态。</summary>
+        public void ToggleExSide(LineKind side, int startTick, int endTick)
+        {
+            if (side == LineKind.LeftSide) ExSideHelper.Toggle(exSideLeftRanges, startTick, endTick);
+            else if (side == LineKind.RightSide) ExSideHelper.Toggle(exSideRightRanges, startTick, endTick);
         }
 
         [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
