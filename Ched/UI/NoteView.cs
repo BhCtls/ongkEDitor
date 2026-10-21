@@ -127,6 +127,9 @@ namespace Ched.UI
         // 离屏透视导出自行绘制这些音符，避免底图保留一份平面节点和背景。
         internal bool DrawFlatHeightNotes { get; set; } = true;
 
+        // 离屏导出纵条图时跳过 DAMAGE 本体（其上的 BULLET 仍然绘制）。
+        internal bool HideDamageNotes { get; set; }
+
         /// <summary>
         /// 1レーンあたりの表示幅を設定します。
         /// </summary>
@@ -3218,9 +3221,12 @@ namespace Ched.UI
                 pe.Graphics.DrawBullet(GetBulletCenter(note.Tick, note.LaneIndex), BulletDisplayWidth, BulletShape.Circle, NoteGraphics.BellColor, true);
             }
 
-            foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
+            if (!HideDamageNotes)
             {
-                dc.DrawDamage(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                foreach (var note in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
+                {
+                    dc.DrawDamage(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
+                }
             }
 
             DrawBullets(pe.Graphics, tailTick);
@@ -3837,7 +3843,7 @@ namespace Ched.UI
 
         /// <summary>
         /// 选中范围内、与手上种类对应的音符。
-        /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(含段落) / SLIDE / LINE；None（手上不明确）：原版（不含 LINE）。
+        /// 物件：BELL / FLICK / CHIP / LONG；轨道：HOLD(段落) / SLIDE / LINE；None（手上不明确）：原版（不含 LINE）。
         /// 轨道上绑定的 CHIP / LONG 不在这里加入（剪切/删除时只删轨道，由宿主删除一并移走），复制时另行补上。
         /// </summary>
         private Core.NoteCollection GetSelectedNotesForHand(HandKind hand)

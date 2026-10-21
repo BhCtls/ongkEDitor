@@ -47,6 +47,8 @@ namespace Ched.UI
         {
             if (c2s == null) throw new ArgumentNullException(nameof(c2s));
             var chart = C2sChart.Parse(c2s);
+            // Damage (MNE) 不绘制，也不计入图片长度。
+            chart.Rows.RemoveAll(r => r.Tag == "MNE");
             var timeline = new Timeline(chart);
             var scene = new Scene(timeline);
             BuildNotes(chart, scene);

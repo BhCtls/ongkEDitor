@@ -16,7 +16,7 @@ namespace Ched.UI
     /// 把 Ched 内打开的 <see cref="Score"/> 渲染成一张 PNG：
     /// 横向 = 16 游戏 lane，纵向 = 时间推进；每 <see cref="Options.BarsPerColumn"/> 小节
     /// （默认 8 小节，对应“384*8 tick / 1920*8 tick”）换到下一小节的起点，向右追加一列再纵向渲染。
-    ///
+    /// 跳过Damage Note
     /// 平面渲染复用 <see cref="NoteView.OnPaint"/> 的既有绘制（Slide 曲线 / Crush / SLA 等），
     /// 通过一个离屏临时 <see cref="NoteView"/> 按列调用
     /// <see cref="System.Windows.Forms.Control.DrawToBitmap"/> 离屏绘制。
@@ -70,6 +70,7 @@ namespace Ched.UI
                 {
                     nv.Initialize(score);
                     nv.Editable = false;
+                    nv.HideDamageNotes = true;
                     nv.BackColor = NoteView.FieldBackColor;
                     if (options.LaneWidth > 0) nv.UnitLaneWidth = options.LaneWidth;
                     nv.UnitBeatHeight = options.PixelsPerBeat;
@@ -191,6 +192,7 @@ namespace Ched.UI
             foreach (var x in n.Taps) Max(x.Tick);
             foreach (var x in n.ExTaps) Max(x.Tick);
             foreach (var x in n.Flicks) Max(x.Tick);
+            // DAMAGE 本体不绘制，但其上的 BULLET 仍要占用时间（BULLET 的时间继承 DAMAGE）。
             foreach (var x in n.Damages) Max(x.Tick);
             foreach (var x in n.Holds) Max(x.StartTick + x.Duration);
             foreach (var x in n.Slides) Max(x.StartTick + x.GetDuration());

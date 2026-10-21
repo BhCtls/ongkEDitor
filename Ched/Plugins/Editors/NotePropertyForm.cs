@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,13 +13,14 @@ namespace Ched.Plugins
 {
     /// <summary>
     /// Note 属性编辑器表单。
-    /// 按类别分 Tab 页显示 Crush（含 CrushLane）、Slide、SLA。
+    /// 按类别分 Tab 页显示 Bell、Damage、Bullet、SLA
     /// </summary>
     public class NotePropertyForm : Form
     {
         private TabControl tabControl;
-        private DataGridView dgvCrush;
-        private DataGridView dgvSlide;
+        private DataGridView dgvBell;
+        private DataGridView dgvDamage;
+        private DataGridView dgvBullet;
         private DataGridView dgvSla;
         private Button okButton;
         private Button cancelButton;
@@ -26,17 +28,21 @@ namespace Ched.Plugins
         private Score score;
         private int selMinTick, selMaxTick, selLaneStart, selLaneEnd;
 
-        // 颜色列表
-        private static readonly string[] ColorNames = new string[]
-        {
-            "Normal", "Red", "Orange", "Yellow", "Grass", "Green",
-            "Sky", "Sky blue", "Cobalt blue", "Blue",
-            "Violet", "Purple", "Pink", "White", "Black", "Transparent"
-        };
+        // 下拉候选值
+        private static readonly string[] ExTapTypeNames = Enum.GetNames(typeof(ExTapType));
+        private static readonly string[] ShooterNames = Enum.GetNames(typeof(BulletShooter));
+        private static readonly string[] TargetNames = Enum.GetNames(typeof(BulletTarget));
+        private static readonly string[] SizeNames = Enum.GetNames(typeof(BulletSize));
+        private static readonly string[] ChannelNames = Enumerable.Range(0, 15).Select(GetSlaChannelDisplayName).ToArray();
+
+        /// <summary>Bullet 样式下拉的显示名，与 <see cref="BulletVariantNames"/> 一一对应。</summary>
+        private static readonly BulletVariant[] BulletVariantValues = BulletVariants.All.ToArray();
+        private static readonly string[] BulletVariantNames = BulletVariantValues.Select(BulletVariants.DisplayName).ToArray();
 
         // 数据存储
-        private List<NoteRow> crushRows = new List<NoteRow>();
-        private List<NoteRow> slideRows = new List<NoteRow>();
+        private List<NoteRow> bellRows = new List<NoteRow>();
+        private List<NoteRow> damageRows = new List<NoteRow>();
+        private List<NoteRow> bulletRows = new List<NoteRow>();
         private List<NoteRow> slaRows = new List<NoteRow>();
 
         public NotePropertyForm(Score score, int selMinTick, int selMaxTick, int selLaneStart, int selLaneEnd)
@@ -50,45 +56,47 @@ namespace Ched.Plugins
             LoadNotes();
         }
 
-        private const int HeaderHeight = 58;
         private static readonly Color HeaderBackColor = Color.FromArgb(248, 250, 252);
         private static readonly Color EditableBackColor = Color.FromArgb(255, 252, 224);
         private static readonly Color ReadOnlyBackColor = Color.FromArgb(242, 244, 247);
-        private static readonly Color ChildRowBackColor = Color.FromArgb(232, 240, 248);
 
         // Ctrl+Z 单级撤销快照
         private Dictionary<NoteRow, Snapshot> undoSnapshot;
 
         /// <summary>
-        /// 撤销快照：保存单个 NoteRow 的编辑前状态。
+        /// 撤销快照：保存单个 NoteRow 的可编辑字段的编辑前状态。
         /// </summary>
         private struct Snapshot
         {
-            public int Tick, Lane, Width, Height;
-            public int EndTick, EndLane, EndWidth, EndHeight;
-            public string ColorStr;
-            public bool Visible, IsFitCurve, IsExStart;
-            public string SlideVariantStr;
-            public int QuantizeTick;
+            public string ExTapTypeStr;
+            public string ShooterStr;
+            public int PlaceOffset;
+            public string TargetStr;
+            public string SizeStr;
+            public int RandomOffset;
+            public int LaneOffset;
+            public decimal Speed;
+            public int VariantIndex;
+            public int EndTick;
             public int Channel;
         }
 
         private void CaptureSnapshot()
         {
             undoSnapshot = new Dictionary<NoteRow, Snapshot>();
-            foreach (var rows in new[] { crushRows, slideRows, slaRows })
+            foreach (var rows in new[] { bellRows, damageRows, bulletRows, slaRows })
                 foreach (var r in rows)
                     undoSnapshot[r] = Snap(r);
         }
 
         private static Snapshot Snap(NoteRow r) => new Snapshot
         {
-            Tick = r.Tick, Lane = r.Lane, Width = r.Width, Height = r.Height,
-            EndTick = r.EndTick, EndLane = r.EndLane, EndWidth = r.EndWidth, EndHeight = r.EndHeight,
-            ColorStr = r.ColorStr,
-            Visible = r.Visible, IsFitCurve = r.IsFitCurve, IsExStart = r.IsExStart, SlideVariantStr = r.SlideVariantStr,
-            QuantizeTick = r.QuantizeTick, Channel = r.Channel
-        };  
+            ExTapTypeStr = r.ExTapTypeStr,
+            ShooterStr = r.ShooterStr, PlaceOffset = r.PlaceOffset,
+            TargetStr = r.TargetStr, SizeStr = r.SizeStr, RandomOffset = r.RandomOffset,
+            LaneOffset = r.LaneOffset, Speed = r.Speed, VariantIndex = r.VariantIndex,
+            EndTick = r.EndTick, Channel = r.Channel
+        };
 
         private void RestoreFromSnapshot()
         {
@@ -101,17 +109,18 @@ namespace Ched.Plugins
 
         private static void Restore(NoteRow r, Snapshot s)
         {
-            r.Tick = s.Tick; r.Lane = s.Lane; r.Width = s.Width; r.Height = s.Height;
-            r.EndTick = s.EndTick; r.EndLane = s.EndLane; r.EndWidth = s.EndWidth; r.EndHeight = s.EndHeight;
-            r.ColorStr = s.ColorStr;
-            r.Visible = s.Visible; r.IsFitCurve = s.IsFitCurve; r.IsExStart = s.IsExStart; r.SlideVariantStr = s.SlideVariantStr;
-            r.QuantizeTick = s.QuantizeTick; r.Channel = s.Channel;
+            r.ExTapTypeStr = s.ExTapTypeStr;
+            r.ShooterStr = s.ShooterStr; r.PlaceOffset = s.PlaceOffset;
+            r.TargetStr = s.TargetStr; r.SizeStr = s.SizeStr; r.RandomOffset = s.RandomOffset;
+            r.LaneOffset = s.LaneOffset; r.Speed = s.Speed; r.VariantIndex = s.VariantIndex;
+            r.EndTick = s.EndTick; r.Channel = s.Channel;
         }
 
         private void RefillAllGrids()
         {
-            FillCrushGrid();
-            FillSlideGrid();
+            FillBellGrid();
+            FillDamageGrid();
+            FillBulletGrid();
             FillSlaGrid();
         }
 
@@ -143,8 +152,8 @@ namespace Ched.Plugins
             EditorDialogUi.ConfigureFixedDialog(
                 this,
                 "Note Property Manager",
-                new Size(450, 550),
-                new Size(450, 300));
+                new Size(560, 560),
+                new Size(480, 300));
             this.KeyDown += Form_KeyDown;
 
             tabControl = new TabControl
@@ -152,43 +161,44 @@ namespace Ched.Plugins
                 Dock = DockStyle.Fill
             };
 
-            // ===== Tab 4: Crush (+ children) =====
-            dgvCrush = CreateDataGridView();
-            AddColumn(dgvCrush, "Tick", "Tick", 4, true);
-            AddColumn(dgvCrush, "Lane", "Lane", 4, true);
-            AddColumn(dgvCrush, "Width", "Width", 4, true);
-            AddColumn(dgvCrush, "Height", "Height", 7, false);
-            AddColumn(dgvCrush, "EndTick", "EndTick", 8, false);
-            AddColumn(dgvCrush, "EndLane", "EndLane", 6, false);
-            AddColumn(dgvCrush, "EndWidth", "EndWidth", 6, false);
-            AddColumn(dgvCrush, "EndHeight", "EndHeight", 7, false);
-            AddColumn(dgvCrush, "Color", "Color", 10, false);
-            SetupComboBoxForGrid(dgvCrush, "Color", "Color", 10, ColorNames);
-            AddColumn(dgvCrush, "QuantizeTick", "QuantTick", 8, false);
-            ApplyGridStyle(dgvCrush);
-            tabControl.TabPages.Add(CreateTabPage("Crush", dgvCrush));
+            // ===== Tab 1: Bell (ExTap) =====
+            dgvBell = CreateDataGridView();
+            AddPositionColumns(dgvBell);
+            AddColumn(dgvBell, "Type", "Type", 18, false);
+            SetupComboBoxForGrid(dgvBell, "Type", "Type", 18, ExTapTypeNames);
+            ApplyGridStyle(dgvBell);
+            tabControl.TabPages.Add(CreateTabPage("Bell", dgvBell));
 
-            // ===== Tab 5: Slide =====
-            dgvSlide = CreateDataGridView();
-            AddColumn(dgvSlide, "Tick", "Tick", 4, true);
-            AddColumn(dgvSlide, "Lane", "Lane", 4, true);
-            AddColumn(dgvSlide, "Width", "Width", 4, true);
-            AddColumn(dgvSlide, "IsExStart", "ExStart", 12, false);
-            AddColumn(dgvSlide, "CenterlineColor", "Color", 15, false);
-            SetupComboBoxForGrid(dgvSlide, "CenterlineColor", "Color", 15, ColorNames);
-            AddColumn(dgvSlide, "Variant", "Variant", 15, false);
-            SetupComboBoxForGrid(dgvSlide, "Variant", "Variant", 15, Enum.GetNames(typeof(SlideVariant)));
-            ApplyGridStyle(dgvSlide);
-            tabControl.TabPages.Add(CreateTabPage("Slide", dgvSlide));
+            // ===== Tab 2: Damage (弹幕组，含共用发射参数) =====
+            dgvDamage = CreateDataGridView();
+            AddPositionColumns(dgvDamage);
+            AddColumn(dgvDamage, "Shooter", "Shooter", 14, false);
+            SetupComboBoxForGrid(dgvDamage, "Shooter", "Shooter", 14, ShooterNames);
+            AddColumn(dgvDamage, "PlaceOffset", "PlaceOffset", 11, false);
+            AddColumn(dgvDamage, "Target", "Target", 12, false);
+            SetupComboBoxForGrid(dgvDamage, "Target", "Target", 12, TargetNames);
+            AddColumn(dgvDamage, "Size", "Size", 10, false);
+            SetupComboBoxForGrid(dgvDamage, "Size", "Size", 10, SizeNames);
+            AddColumn(dgvDamage, "RandomOffset", "RandomOffset", 12, false);
+            ApplyGridStyle(dgvDamage);
+            tabControl.TabPages.Add(CreateTabPage("Damage", dgvDamage));
 
-            // ===== Tab 6: SLA =====
+            // ===== Tab 3: Bullet =====
+            dgvBullet = CreateDataGridView();
+            AddPositionColumns(dgvBullet);
+            AddColumn(dgvBullet, "Offset", "Offset", 10, false);
+            AddColumn(dgvBullet, "Speed", "Speed", 10, false);
+            AddColumn(dgvBullet, "Variant", "Variant", 22, false);
+            SetupComboBoxForGrid(dgvBullet, "Variant", "Variant", 22, BulletVariantNames);
+            ApplyGridStyle(dgvBullet);
+            tabControl.TabPages.Add(CreateTabPage("Bullet", dgvBullet));
+
+            // ===== Tab 4: SLA =====
             dgvSla = CreateDataGridView();
-            AddColumn(dgvSla, "Tick", "Tick", 4, true);
-            AddColumn(dgvSla, "Lane", "Lane", 4, true);
-            AddColumn(dgvSla, "Width", "Width", 4, true);
+            AddPositionColumns(dgvSla);
             AddColumn(dgvSla, "EndTick", "EndTick", 12, false);
             AddColumn(dgvSla, "Channel", "Channel", 12, false);
-            SetupComboBoxForGrid(dgvSla, "Channel", "Channel", 12, new string[] { "0","1","2","3","4","5","6","7","8","9","10","11","12","13","14" });
+            SetupComboBoxForGrid(dgvSla, "Channel", "Channel", 12, ChannelNames);
             ApplyGridStyle(dgvSla);
             tabControl.TabPages.Add(CreateTabPage("SLA", dgvSla));
 
@@ -212,14 +222,20 @@ namespace Ched.Plugins
             this.Controls.Add(bottomPanel);
         }
 
+        /// <summary>
+        /// Tick / Lane / Width 属于位置信息，只读显示。
+        /// </summary>
+        private void AddPositionColumns(DataGridView dgv)
+        {
+            AddColumn(dgv, "Tick", "Tick", 4, true);
+            AddColumn(dgv, "Lane", "Lane", 4, true);
+            AddColumn(dgv, "Width", "Width", 4, true);
+        }
+
         // ===== 批量编辑 =====
 
         /// <summary>批量写入期间置位，避免 CellValueChanged 递归触发。</summary>
         private bool isBatchApplying;
-
-        /// <summary>以 True/False 文本保存的列名。</summary>
-        private static readonly HashSet<string> BooleanColumnNames =
-            new HashSet<string> { "IsExStart", "Visible" };
 
         /// <summary>
         /// 为表格挂接批量编辑：多选后修改其中一个单元格，其余选中行跟随；
@@ -310,7 +326,7 @@ namespace Ched.Plugins
         }
 
         /// <summary>
-        /// 按列类型（下拉 / 布尔 / 数值）构建右键批量操作菜单。
+        /// 按列类型（下拉 / 数值）构建右键批量操作菜单。
         /// </summary>
         private ContextMenuStrip BuildBatchMenu(DataGridView dgv, int columnIndex, List<int> targets)
         {
@@ -333,15 +349,6 @@ namespace Ched.Plugins
                         (s, e) => ApplyBatchValue(dgv, columnIndex, targets, value)));
                 }
                 menu.Items.Add(setItem);
-            }
-            else if (BooleanColumnNames.Contains(column.Name))
-            {
-                menu.Items.Add(new ToolStripMenuItem("Set all to True", null,
-                    (s, e) => ApplyBatchValue(dgv, columnIndex, targets, true)));
-                menu.Items.Add(new ToolStripMenuItem("Set all to False", null,
-                    (s, e) => ApplyBatchValue(dgv, columnIndex, targets, false)));
-                menu.Items.Add(new ToolStripMenuItem("Toggle", null,
-                    (s, e) => ApplyBatchCore(dgv, columnIndex, targets, v => !ToBool(v))));
             }
             else
             {
@@ -370,7 +377,7 @@ namespace Ched.Plugins
         }
 
         /// <summary>
-        /// 弹出输入框，将整数值统一写入目标行。
+        /// 弹出输入框，将数值统一写入目标行（支持小数，如 Bullet 的 Speed）。
         /// </summary>
         private void PromptSetValue(DataGridView dgv, int columnIndex, List<int> targets)
         {
@@ -378,12 +385,12 @@ namespace Ched.Plugins
             string initial = dgv.Rows[targets[0]].Cells[columnIndex].Value?.ToString() ?? "";
             if (!EditorDialogUi.TryPromptText(this, "Batch Edit",
                 $"Set '{column.HeaderText}' of {targets.Count} row(s) to:", initial, out string input)) return;
-            if (!int.TryParse(input, out int value))
+            if (!TryParseNumber(input, out decimal value))
             {
-                MessageBox.Show("Value must be an integer.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Value must be a number.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            ApplyBatchValue(dgv, columnIndex, targets, value);
+            ApplyBatchValue(dgv, columnIndex, targets, FormatNumber(value));
         }
 
         /// <summary>
@@ -394,14 +401,26 @@ namespace Ched.Plugins
             var column = dgv.Columns[columnIndex];
             if (!EditorDialogUi.TryPromptText(this, "Batch Edit",
                 $"Add offset to '{column.HeaderText}' of {targets.Count} row(s):", "0", out string input)) return;
-            if (!int.TryParse(input, out int delta))
+            if (!TryParseNumber(input, out decimal delta))
             {
-                MessageBox.Show("Offset must be an integer.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Offset must be a number.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (delta == 0) return;
             ApplyBatchCore(dgv, columnIndex, targets,
-                v => int.TryParse(v?.ToString(), out int current) ? (object)(current + delta) : null);
+                v => TryParseNumber(v?.ToString(), out decimal current) ? (object)FormatNumber(current + delta) : null);
+        }
+
+        private static bool TryParseNumber(string text, out decimal value)
+        {
+            return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value)
+                || decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out value);
+        }
+
+        /// <summary>整数值不显示多余的小数位，其余按原值显示。</summary>
+        private static string FormatNumber(decimal value)
+        {
+            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.####", CultureInfo.InvariantCulture);
         }
 
         private void ApplyBatchValue(DataGridView dgv, int columnIndex, IEnumerable<int> rowIndexes, object value)
@@ -445,13 +464,6 @@ namespace Ched.Plugins
         {
             string text = value?.ToString();
             return text != null && EnumerateComboValues(column).Contains(text);
-        }
-
-        private static bool ToBool(object value)
-        {
-            if (value is bool b) return b;
-            bool.TryParse(value?.ToString(), out bool result);
-            return result;
         }
 
         private static void SelectColumn(DataGridView dgv, int columnIndex)
@@ -538,17 +550,6 @@ namespace Ched.Plugins
             }
         }
 
-        private static void ApplyRowBackColor(DataGridViewRow row, Color backColor)
-        {
-            foreach (DataGridViewCell cell in row.Cells)
-            {
-                cell.Style.BackColor = backColor;
-                cell.Style.ForeColor = SystemColors.ControlText;
-                cell.Style.SelectionBackColor = ControlPaint.Dark(backColor);
-                cell.Style.SelectionForeColor = SystemColors.ControlText;
-            }
-        }
-
         /// <summary>
         /// 判断是否在选区内。
         /// </summary>
@@ -572,52 +573,56 @@ namespace Ched.Plugins
         }
 
         /// <summary>
-        /// 加载数据。
+        /// 加载选区内各类型的note，只读取可编辑字段（Tick/Lane/Width 仅作位置参考）。
         /// </summary>
         private void LoadNotes()
         {
-            // Crush + children（Crush 始终只有 1 个 CrushLane，折叠为单行显示）
-            foreach (var crush in score.Notes.Crushes)
+            // Bell (ExTap)
+            foreach (var bell in score.Notes.ExTaps)
             {
-                if (crush.CrushLanes.Count == 0) continue;
-                var lane = crush.CrushLanes[0];
-                if (!InSelection(lane.StartTick, lane.StartLaneIndex, lane.StartWidth)) continue;
-
-                var parentRow = new NoteRow
+                if (!InSelection(bell.Tick, bell.LaneIndex, bell.Width)) continue;
+                bellRows.Add(new NoteRow
                 {
-                    Type = "Crush",
-                    NoteObject = crush,
-                    Tick = lane.StartTick,
-                    Lane = lane.StartLaneIndex,
-                    Width = lane.StartWidth,
-                    Height = (int)lane.StartHeight,
-                    EndTick = lane.EndTick,
-                    EndLane = lane.EndLaneIndex,
-                    EndWidth = lane.EndWidth,
-                    EndHeight = (int)lane.EndHeight,
-                    ColorStr = lane.LaneColorName,
-                    QuantizeTick = crush.QuantizeTick
-                };
-                // 子行不加入 crushRows，仅挂在 ChildRows 供写回
-                parentRow.ChildRows.Add(new NoteRow { NoteObject = lane });
-                crushRows.Add(parentRow);
+                    NoteObject = bell,
+                    Tick = bell.Tick,
+                    Lane = bell.LaneIndex,
+                    Width = bell.Width,
+                    ExTapTypeStr = bell.ExTapType.ToString()
+                });
             }
 
-            // Slide
-            foreach (var slide in score.Notes.Slides)
+            // Damage（弹幕组：子弹共用的发射参数）
+            foreach (var damage in score.Notes.Damages)
             {
-                if (!InSelection(slide.StartTick, slide.StartLaneIndex, slide.StartWidth)) continue;
-                slideRows.Add(new NoteRow
+                if (!InSelection(damage.Tick, damage.LaneIndex, damage.Width)) continue;
+                damageRows.Add(new NoteRow
                 {
-                    Type = "Slide",
-                    NoteObject = slide,
-                    Tick = slide.StartTick,
-                    Lane = slide.StartLaneIndex,
-                    Width = slide.StartWidth,
-                    IsFitCurve = slide.StepNotes.Any(p => p.IsCurve) || slide.IsFitCurve,
-                    IsExStart = slide.IsExStart,
-                    ColorStr = slide.CenterlineColorName,
-                    SlideVariantStr = slide.Variant.ToString()
+                    NoteObject = damage,
+                    Tick = damage.Tick,
+                    Lane = damage.LaneIndex,
+                    Width = damage.Width,
+                    ShooterStr = damage.Shooter.ToString(),
+                    PlaceOffset = damage.PlaceOffset,
+                    TargetStr = damage.Target.ToString(),
+                    SizeStr = damage.Size.ToString(),
+                    RandomOffset = damage.RandomOffset
+                });
+            }
+
+            // Bullet（子弹：时间继承所在的 Damage，位置相对 Damage 保存）
+            foreach (var bullet in score.Notes.Bullets)
+            {
+                if (bullet.Damage == null) continue;
+                if (!InSelection(bullet.Tick, bullet.LaneIndex, bullet.Width)) continue;
+                bulletRows.Add(new NoteRow
+                {
+                    NoteObject = bullet,
+                    Tick = bullet.Tick,
+                    Lane = bullet.LaneIndex,
+                    Width = bullet.Width,
+                    LaneOffset = bullet.LaneOffset,
+                    Speed = bullet.Speed,
+                    VariantIndex = Array.IndexOf(BulletVariantValues, bullet.Variant)
                 });
             }
 
@@ -627,47 +632,50 @@ namespace Ched.Plugins
                 if (!InSelectionRange(sla.StartTick, sla.EndTick, sla.LaneIndex, sla.Width)) continue;
                 slaRows.Add(new NoteRow
                 {
-                    Type = "SLA",
                     NoteObject = sla,
                     Tick = sla.StartTick,
                     Lane = sla.LaneIndex,
                     Width = sla.Width,
                     EndTick = sla.EndTick,
-                    Channel = sla.Channel,
-                    ColorStr = GetSlaChannelDisplayName(sla.Channel)
+                    Channel = sla.Channel
                 });
             }
 
             // 填充各个表格
-            FillCrushGrid();
-            FillSlideGrid();
-            FillSlaGrid();
+            RefillAllGrids();
         }
 
-        private void FillCrushGrid()
+        private void FillBellGrid()
         {
-            dgvCrush.Rows.Clear();
-            foreach (var row in crushRows)
+            dgvBell.Rows.Clear();
+            foreach (var row in bellRows)
             {
-                int idx = dgvCrush.Rows.Add(
-                    row.Tick, row.Lane, row.Width, row.Height,
-                    row.EndTick, row.EndLane, row.EndWidth, row.EndHeight,
-                    row.ColorStr, row.QuantizeTick);
-                dgvCrush.Rows[idx].Tag = row;
-
-                if (row.Type.StartsWith("  →"))
-                    dgvCrush.Rows[idx].DefaultCellStyle.BackColor = ChildRowBackColor;
+                int idx = dgvBell.Rows.Add(row.Tick, row.Lane, row.Width, row.ExTapTypeStr);
+                dgvBell.Rows[idx].Tag = row;
             }
         }
 
-        private void FillSlideGrid()
+        private void FillDamageGrid()
         {
-            dgvSlide.Rows.Clear();
-            foreach (var row in slideRows)
+            dgvDamage.Rows.Clear();
+            foreach (var row in damageRows)
             {
-                int idx = dgvSlide.Rows.Add(
-                    row.Tick, row.Lane, row.Width, row.IsExStart, row.ColorStr, row.SlideVariantStr);
-                dgvSlide.Rows[idx].Tag = row;
+                int idx = dgvDamage.Rows.Add(
+                    row.Tick, row.Lane, row.Width,
+                    row.ShooterStr, row.PlaceOffset, row.TargetStr, row.SizeStr, row.RandomOffset);
+                dgvDamage.Rows[idx].Tag = row;
+            }
+        }
+
+        private void FillBulletGrid()
+        {
+            dgvBullet.Rows.Clear();
+            foreach (var row in bulletRows)
+            {
+                int idx = dgvBullet.Rows.Add(
+                    row.Tick, row.Lane, row.Width,
+                    row.LaneOffset, row.Speed.ToString("0.0", CultureInfo.InvariantCulture), GetVariantName(row.VariantIndex));
+                dgvBullet.Rows[idx].Tag = row;
             }
         }
 
@@ -677,9 +685,17 @@ namespace Ched.Plugins
             foreach (var row in slaRows)
             {
                 int idx = dgvSla.Rows.Add(
-                    row.Tick, row.Lane, row.Width, row.EndTick, row.Channel.ToString());
+                    row.Tick, row.Lane, row.Width, row.EndTick, GetSlaChannelDisplayName(row.Channel));
                 dgvSla.Rows[idx].Tag = row;
             }
+        }
+
+        /// <summary>Bullet 样式在网格中以显示名（如“紫色圆形”）呈现。</summary>
+        private static string GetVariantName(int variantIndex)
+        {
+            return variantIndex >= 0 && variantIndex < BulletVariantNames.Length
+                ? BulletVariantNames[variantIndex]
+                : BulletVariantNames[0];
         }
 
         /// <summary>
@@ -696,105 +712,103 @@ namespace Ched.Plugins
         private void SaveChanges()
         {
             // 结束所有编辑 — 需要先 CommitEdit 确保当前单元格的值已写入
-            CommitGridEdit(dgvCrush);
-            CommitGridEdit(dgvSlide);
+            CommitGridEdit(dgvBell);
+            CommitGridEdit(dgvDamage);
+            CommitGridEdit(dgvBullet);
             CommitGridEdit(dgvSla);
 
             // 1. 从各表格读取
-            ReadCrushGrid();
-            ReadSlideGrid();
+            ReadBellGrid();
+            ReadDamageGrid();
+            ReadBulletGrid();
             ReadSlaGrid();
 
-            // 5. 写回 Slide
-            foreach (var row in slideRows)
+            // 2. 写回 Bell（ExTap）
+            foreach (var row in bellRows)
             {
-                if (row.NoteObject is Slide slide)
-                {
-                    slide.IsExStart = row.IsExStart;
-                    slide.CenterlineColorName = row.ColorStr;
-                    SlideVariant variant;
-                    slide.Variant = Enum.TryParse(row.SlideVariantStr, out variant) ? variant : SlideVariant.Normal;
-                }
+                if (row.NoteObject is ExTap bell)
+                    bell.ExTapType = ParseEnum(row.ExTapTypeStr, bell.ExTapType);
             }
 
-            // 6. 写回 Crush + children（折叠模式：父行数据写入子行）
-            foreach (var row in crushRows.Where(r => r.Type == "Crush"))
+            // 3. 写回 Damage（Tick/Lane/Width 只读，位置保持不变）
+            foreach (var row in damageRows)
             {
-                if (row.NoteObject is Crush crush)
-                {
-                    crush.QuantizeTick = row.QuantizeTick;
-
-                    foreach (var childRow in row.ChildRows)
-                    {
-                        if (childRow.NoteObject is CrushLane lane)
-                        {
-                            lane.StartTick = row.Tick;
-                            lane.StartLaneIndex = row.Lane;
-                            lane.StartWidth = row.Width;
-                            lane.StartHeight = row.Height;
-                            lane.EndTick = row.EndTick;
-                            lane.EndLaneIndex = row.EndLane;
-                            lane.EndWidth = row.EndWidth;
-                            lane.EndHeight = row.EndHeight;
-                            if (!string.IsNullOrEmpty(row.ColorStr))
-                                LaneColorHelper.SetNoteColor(lane, LaneColorHelper.FromDisplayName(row.ColorStr));
-                        }
-                    }
-                    crush.RegenerateNotes();
-                }
+                if (!(row.NoteObject is Damage damage)) continue;
+                damage.Shooter = ParseEnum(row.ShooterStr, damage.Shooter);
+                damage.PlaceOffset = row.PlaceOffset;
+                damage.Target = ParseEnum(row.TargetStr, damage.Target);
+                damage.Size = ParseEnum(row.SizeStr, damage.Size);
+                damage.RandomOffset = row.RandomOffset;
             }
 
-            // 7. 写回 SLA
+            // 4. 写回 Bullet
+            foreach (var row in bulletRows)
+            {
+                if (!(row.NoteObject is Bullet bullet)) continue;
+                bullet.LaneOffset = row.LaneOffset;
+                bullet.Speed = row.Speed;
+                if (row.VariantIndex >= 0 && row.VariantIndex < BulletVariantValues.Length)
+                    bullet.Variant = BulletVariantValues[row.VariantIndex];
+            }
+
+            // 5. 写回 SLA
             foreach (var row in slaRows)
             {
-                if (row.NoteObject is SlaNote sla)
-                {
-                    sla.LaneIndex = row.Lane;
-                    sla.Width = row.Width;
-                    sla.Duration = row.EndTick - sla.StartTick;
-                    if (sla.Duration <= 0) sla.Duration = 1;
-                    sla.Channel = row.Channel;
-                    row.ColorStr = GetSlaChannelDisplayName(row.Channel);
-                }
+                if (!(row.NoteObject is SlaNote sla)) continue;
+                sla.Duration = Math.Max(1, row.EndTick - sla.StartTick);
+                sla.Channel = row.Channel;
             }
 
             this.DialogResult = DialogResult.OK;
         }
 
-        /// <summary>
-        /// 从 Crush DataGridView 读取数据到 crushRows。
-        /// </summary>
-        private void ReadCrushGrid()
+        private static T ParseEnum<T>(string text, T fallback) where T : struct
         {
-            for (int i = 0; i < dgvCrush.Rows.Count; i++)
+            return Enum.TryParse(text, out T result) && Enum.IsDefined(typeof(T), result) ? result : fallback;
+        }
+
+        /// <summary>
+        /// 从 Bell DataGridView 读取数据到 bellRows。
+        /// </summary>
+        private void ReadBellGrid()
+        {
+            for (int i = 0; i < dgvBell.Rows.Count; i++)
             {
-                var dgvRow = dgvCrush.Rows[i];
+                var dgvRow = dgvBell.Rows[i];
                 if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.Tick = GetIntCell(dgvRow, "Tick", i);
-                row.Lane = GetIntCell(dgvRow, "Lane", i);
-                row.Width = GetIntCell(dgvRow, "Width", i);
-                row.Height = GetIntCell(dgvRow, "Height", i, false);
-                row.EndTick = GetIntCell(dgvRow, "EndTick", i, false);
-                row.EndLane = GetIntCell(dgvRow, "EndLane", i, false);
-                row.EndWidth = GetIntCell(dgvRow, "EndWidth", i, false);
-                row.EndHeight = GetIntCell(dgvRow, "EndHeight", i, false);
-                row.ColorStr = GetComboCellValue(dgvRow, "Color");
-                row.QuantizeTick = GetIntCell(dgvRow, "QuantizeTick", i, false);
+                row.ExTapTypeStr = GetComboCellValue(dgvRow, "Type");
             }
         }
 
         /// <summary>
-        /// 从 Slide DataGridView 读取数据到 slideRows。
+        /// 从 Damage DataGridView 读取数据到 damageRows。
         /// </summary>
-        private void ReadSlideGrid()
+        private void ReadDamageGrid()
         {
-            for (int i = 0; i < dgvSlide.Rows.Count; i++)
+            for (int i = 0; i < dgvDamage.Rows.Count; i++)
             {
-                var dgvRow = dgvSlide.Rows[i];
+                var dgvRow = dgvDamage.Rows[i];
                 if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.IsExStart = GetBoolCell(dgvRow, "IsExStart");
-                row.ColorStr = GetComboCellValue(dgvRow, "CenterlineColor");
-                row.SlideVariantStr = GetComboCellValue(dgvRow, "Variant");
+                row.ShooterStr = GetComboCellValue(dgvRow, "Shooter");
+                row.PlaceOffset = GetIntCell(dgvRow, "PlaceOffset", i, false);
+                row.TargetStr = GetComboCellValue(dgvRow, "Target");
+                row.SizeStr = GetComboCellValue(dgvRow, "Size");
+                row.RandomOffset = GetIntCell(dgvRow, "RandomOffset", i, false);
+            }
+        }
+
+        /// <summary>
+        /// 从 Bullet DataGridView 读取数据到 bulletRows。
+        /// </summary>
+        private void ReadBulletGrid()
+        {
+            for (int i = 0; i < dgvBullet.Rows.Count; i++)
+            {
+                var dgvRow = dgvBullet.Rows[i];
+                if (!(dgvRow.Tag is NoteRow row)) continue;
+                row.LaneOffset = GetIntCell(dgvRow, "Offset", i, false);
+                row.Speed = GetDecimalCell(dgvRow, "Speed", i);
+                row.VariantIndex = Array.IndexOf(BulletVariantNames, GetComboCellValue(dgvRow, "Variant"));
             }
         }
 
@@ -807,12 +821,9 @@ namespace Ched.Plugins
             {
                 var dgvRow = dgvSla.Rows[i];
                 if (!(dgvRow.Tag is NoteRow row)) continue;
-                row.Lane = GetIntCell(dgvRow, "Lane", i);
-                row.Width = GetIntCell(dgvRow, "Width", i);
                 row.EndTick = GetIntCell(dgvRow, "EndTick", i);
-                string chStr = GetComboCellValue(dgvRow, "Channel");
-                if (int.TryParse(chStr, out int ch) && ch >= 0 && ch <= 14)
-                    row.Channel = ch;
+                int channel = Array.IndexOf(ChannelNames, GetComboCellValue(dgvRow, "Channel"));
+                if (channel >= 0) row.Channel = channel;
             }
         }
 
@@ -840,6 +851,8 @@ namespace Ched.Plugins
                 return 0;
             }
             if (int.TryParse(val.ToString(), out int result)) return result;
+            // 允许输入形如 "3.0" 的值，避免批量编辑写入小数时被静默清零
+            if (TryParseNumber(val.ToString(), out decimal numeric)) return (int)Math.Round(numeric);
             if (required)
             {
                 MessageBox.Show($"Row {rowIndex + 1}: '{colName}' must be an integer.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -855,14 +868,13 @@ namespace Ched.Plugins
             return val?.ToString() ?? "";
         }
 
-        private bool GetBoolCell(DataGridViewRow row, string colName)
+        private decimal GetDecimalCell(DataGridViewRow row, string colName, int rowIndex)
         {
             var cell = row.Cells[colName];
-            if (cell == null) return false;
-            var val = cell.Value;
-            if (val is bool b) return b;
-            if (val != null && bool.TryParse(val.ToString(), out bool result)) return result;
-            return false;
+            if (cell == null) return 0;
+            if (TryParseNumber(cell.Value?.ToString(), out decimal result)) return result;
+            MessageBox.Show($"Row {rowIndex + 1}: '{colName}' must be a number.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 0;
         }
 
         /// <summary>
@@ -879,33 +891,33 @@ namespace Ched.Plugins
         }
 
         /// <summary>
-        /// 内部行数据。
+        /// 内部行数据：只保存各类型可编辑的字段，Tick/Lane/Width 仅作位置参考。
         /// </summary>
         private class NoteRow
         {
-            public string Type { get; set; }
             public object NoteObject { get; set; }
-            /// <summary>
-            /// 子行列表。Crush 中为 CrushLanes。
-            /// </summary>
-            public List<NoteRow> ChildRows { get; set; } = new List<NoteRow>();
 
             public int Tick { get; set; }
             public int Lane { get; set; }
             public int Width { get; set; }
-            public int Height { get; set; }
 
+            // Bell (ExTap)
+            public string ExTapTypeStr { get; set; }
+
+            // Damage（弹幕组）
+            public string ShooterStr { get; set; }
+            public int PlaceOffset { get; set; }
+            public string TargetStr { get; set; }
+            public string SizeStr { get; set; }
+            public int RandomOffset { get; set; }
+
+            // Bullet（子弹）
+            public int LaneOffset { get; set; }
+            public decimal Speed { get; set; }
+            public int VariantIndex { get; set; }
+
+            // SLA
             public int EndTick { get; set; }
-            public int EndLane { get; set; }
-            public int EndWidth { get; set; }
-            public int EndHeight { get; set; }
-
-            public string ColorStr { get; set; }
-            public bool Visible { get; set; } = true;
-            public bool IsFitCurve { get; set; }
-            public bool IsExStart { get; set; }
-            public string SlideVariantStr { get; set; }
-            public int QuantizeTick { get; set; }
             public int Channel { get; set; }
         }
     }
