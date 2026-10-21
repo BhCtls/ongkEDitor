@@ -88,6 +88,8 @@ namespace Ched.Plugins
             score.Notes.ExTaps.RemoveAll(p => removable.Contains(p));
             score.Notes.Flicks.RemoveAll(p => removable.Contains(p));
             score.Notes.Damages.RemoveAll(p => removable.Contains(p));
+            // 被删除的 Damage 上的子弹一并删除
+            score.Notes.RemoveOrphanBullets();
         }
 
         private void ProcessHolds(Score score, SelectionRange range)

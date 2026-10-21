@@ -243,6 +243,34 @@ namespace Ched.UI
             };
 
             var damageButton = shortcutItemBuilder.BuildItem(Commands.SelectDamage, "DAMAGE", Resources.DamgeIcon);
+
+            // BULLET（绑定在 DAMAGE 上的子弹）。下拉选择九种样式
+            var bulletIcons = BulletVariants.All.ToDictionary(p => p, p => CreateBulletIcon(p));
+            var bulletButton = new CheckableToolStripSplitButton()
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                Text = "BULLET",
+                Image = bulletIcons[noteView.NewBulletVariant]
+            };
+            Action<BulletVariant> selectBullet = variant =>
+            {
+                noteView.NewNoteType = NoteType.Bullet;
+                noteView.NewBulletVariant = variant;
+            };
+            bulletButton.Click += (s, e) => selectBullet(noteView.NewBulletVariant);
+            bulletButton.DropDown.Items.AddRange(BulletVariants.All
+                .Select(p => (ToolStripItem)new ToolStripMenuItem("BULLET-" + BulletVariants.DisplayName(p), bulletIcons[p], (s, e) => selectBullet(p)))
+                .ToArray());
+            ShortcutManager.ShortcutUpdated += (s, e) =>
+            {
+                if (ShortcutManager.ResolveShortcutKey(Commands.SelectBullet, out Keys key))
+                {
+                    bulletButton.Text = $"BULLET ({key.ToShortcutChar()})";
+                    return;
+                }
+                bulletButton.Text = "BULLET";
+            };
+
             var slaButton = shortcutItemBuilder.BuildItem(Commands.SelectSla, "SLA", Resources.SlaIcon);
 
             // CRUSH：下拉选择快速变体
@@ -294,7 +322,7 @@ namespace Ched.UI
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 AutoSize = false,
-                Width = 80
+                Width = 67
             };
             quantizeComboBox.Items.AddRange(quantizeTicks.Select(p => p + MainFormStrings.Division).ToArray());
             quantizeComboBox.Items.Add(MainFormStrings.Custom);
@@ -331,6 +359,8 @@ namespace Ched.UI
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
+                bulletButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Bullet);
+                bulletButton.Image = bulletIcons[noteView.NewBulletVariant];
                 lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
                 lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
@@ -346,7 +376,7 @@ namespace Ched.UI
             // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]
             {
-                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, lineButton,tapButton,holdButton, slaButton,
+                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, bulletButton, lineButton, slaButton,
                 quantizeComboBox
             });
         }
@@ -367,6 +397,19 @@ namespace Ched.UI
                 g.FillPath(brush, path);
                 g.DrawPath(edge, path);
                 g.DrawLine(symbol, shape.Left + shape.Width * 0.25f, shape.Top + shape.Height / 2, shape.Right - shape.Width * 0.25f, shape.Top + shape.Height / 2);
+            }
+            return bmp;
+        }
+
+        /// <summary>BULLET のアイコン（谱面上と同じ形・色）。</summary>
+        private static Bitmap CreateBulletIcon(BulletVariant variant)
+        {
+            var bmp = new Bitmap(16, 16);
+            var size = NoteGraphics.GetBulletSize(variant, 1);
+            float width = Math.Min(13 / size.Width, 13 / size.Height);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.DrawBullet(new PointF(8, 8), width, variant, false);
             }
             return bmp;
         }

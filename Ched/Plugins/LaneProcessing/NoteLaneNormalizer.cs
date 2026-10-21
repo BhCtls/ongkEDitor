@@ -60,6 +60,8 @@ namespace Ched.Plugins
             score.Notes.ExTaps.RemoveAll(p => removableTaps.Contains(p));
             score.Notes.Flicks.RemoveAll(p => removableTaps.Contains(p));
             score.Notes.Damages.RemoveAll(p => removableTaps.Contains(p));
+            // 被删除的 Damage 上的子弹一并删除
+            score.Notes.RemoveOrphanBullets();
 
             // 2. 处理 Hold
             var removableHolds = new List<Hold>();

@@ -27,6 +27,8 @@ namespace Ched.Core
         [Newtonsoft.Json.JsonProperty]
         private List<Damage> damages;
         [Newtonsoft.Json.JsonProperty]
+        private List<Bullet> bullets;
+        [Newtonsoft.Json.JsonProperty]
         private List<Crush> crushes;
         [Newtonsoft.Json.JsonProperty]
         private List<SlaNote> slas;
@@ -73,6 +75,13 @@ namespace Ched.Core
             set { damages = value; }
         }
 
+        /// <summary>绑定在 Damage(弹幕组) 上的子弹。</summary>
+        public List<Bullet> Bullets
+        {
+            get { return bullets; }
+            set { bullets = value ?? new List<Bullet>(); }
+        }
+
         public List<Crush> Crushes
         {
             get { return crushes; }
@@ -111,6 +120,7 @@ namespace Ched.Core
             Slides = new List<Slide>();
             Flicks = new List<Flick>();
             Damages = new List<Damage>();
+            Bullets = new List<Bullet>();
             Crushes = new List<Crush>();
             Slas = new List<SlaNote>();
             Lines = new List<Line>();
@@ -126,6 +136,7 @@ namespace Ched.Core
             Slides = collection.Slides.ToList();
             Flicks = collection.Flicks.ToList();
             Damages = collection.Damages.ToList();
+            Bullets = collection.Bullets.ToList();
             Crushes = collection.Crushes.ToList();
             Slas = collection.Slas.ToList();
             Lines = collection.Lines.ToList();
@@ -152,6 +163,15 @@ namespace Ched.Core
             int lastLineTick = Lines.Count == 0 ? 0 : Lines.Max(p => p.StartTick + p.GetDuration());
             int lastBoundTick = Math.Max(LineChips.Count == 0 ? 0 : LineChips.Max(p => p.Tick), LineLongs.Count == 0 ? 0 : LineLongs.Max(p => p.EndTick));
             return Math.Max(Math.Max(Math.Max(Math.Max(lastShortNoteTick, lastLongNoteTick), Math.Max(lastCrushTick, lastSlaTick)), lastLineTick), lastBoundTick);
+        }
+
+        /// <summary>
+        /// 删除所绑定的 Damage 已不在谱面上的子弹，返回删除的个数。
+        /// </summary>
+        public int RemoveOrphanBullets()
+        {
+            var damageSet = new HashSet<Damage>(Damages);
+            return Bullets.RemoveAll(p => p.Damage == null || !damageSet.Contains(p.Damage));
         }
 
         /// <summary>

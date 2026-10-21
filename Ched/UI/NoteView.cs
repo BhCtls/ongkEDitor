@@ -323,6 +323,38 @@ namespace Ched.UI
             }
         }
 
+        private BulletVariant newBulletVariant = BulletVariant.NormalCircle;
+
+        /// <summary>
+        /// 新たに追加するBULLETの样式を設定します。
+        /// </summary>
+        public BulletVariant NewBulletVariant
+        {
+            get { return newBulletVariant; }
+            set
+            {
+                newBulletVariant = value;
+                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>手持 BULLET 时按住子弹多久进入调速状态。</summary>
+        private static readonly TimeSpan BulletLongPressDelay = TimeSpan.FromMilliseconds(400);
+
+        private Bullet speedEditingBullet;
+        private int bulletWheelDelta;
+
+        /// <summary>长按进入调速状态的子弹（null = 不在调速中）。调速中滚轮改变它的速度，右边显示速度。</summary>
+        private Bullet SpeedEditingBullet
+        {
+            get { return speedEditingBullet; }
+            set
+            {
+                speedEditingBullet = value;
+                bulletWheelDelta = 0;
+            }
+        }
+
         /// <summary>
         /// 手持过滤：开启时，音符的拖动/移动只作用于“手上”的种类（物件 / 轨道），避免误拖另一类音符。
         /// 关闭时（默认）为原版操作逻辑。复制/剪切/粘贴/镜像不受此开关影响，始终按手上的种类执行。
@@ -505,7 +537,7 @@ namespace Ched.UI
 
         /// <summary>
         /// ベジェ曲線の補間点をセグメントごとに計算します。
-        /// 各可視アンカーポイント間で、その間に配置された IsCurve 制御点を用いて
+        /// 各非曲線端点（可視・不可視を問わない）間で、その間に配置された IsCurve 制御点を用いて
         /// De Casteljau アルゴリズムによりベジェ補間を行います。
         /// </summary>
         /// <param name="allStepTaps">スライドの全 StepTap リスト</param>
@@ -680,6 +712,13 @@ namespace Ched.UI
                     var pos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(p.Location);
                     int tailTick = TailTick;
                     bool visibleTick(int t) => t >= HeadTick && t <= tailTick;
+
+                    // BULLET は最上層に描画されるので最初に判定（Damage 上で横方向にのみ動かせる）
+                    if (!IsHandFilterActive && HitTestBullet(pos) != null)
+                    {
+                        Cursor = Cursors.SizeWE;
+                        return;
+                    }
 
                     var shortNotes = Enumerable.Empty<TappableBase>()
                         .Concat(Notes.Damages.Reverse())
@@ -891,12 +930,13 @@ namespace Ched.UI
                         if (resizable && rect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                         {
                             var beforePos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                            return tappableNoteLeftThumbHandler(note)
+                            var bulletsBefore = CaptureBulletsOn(note);
+                            return KeepBulletsOnDamage(note, tappableNoteLeftThumbHandler(note))
                                 .Finally(() =>
                                 {
                                     var afterPos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
                                     if (beforePos == afterPos) return;
-                                    OperationManager.Push(new ChangeShortNoteWidthOperation(note, beforePos, afterPos));
+                                    OperationManager.Push(WithBulletChanges(new ChangeShortNoteWidthOperation(note, beforePos, afterPos), bulletsBefore));
                                 });
                         }
 
@@ -904,12 +944,13 @@ namespace Ched.UI
                         if (resizable && rect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                         {
                             var beforePos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
-                            return tappableNoteRightThumbHandler(note)
+                            var bulletsBefore = CaptureBulletsOn(note);
+                            return KeepBulletsOnDamage(note, tappableNoteRightThumbHandler(note))
                                 .Finally(() =>
                                 {
                                     var afterPos = new ChangeShortNoteWidthOperation.NotePosition(note.LaneIndex, note.Width);
                                     if (beforePos == afterPos) return;
-                                    OperationManager.Push(new ChangeShortNoteWidthOperation(note, beforePos, afterPos));
+                                    OperationManager.Push(WithBulletChanges(new ChangeShortNoteWidthOperation(note, beforePos, afterPos), bulletsBefore));
                                 });
                         }
 
@@ -1712,6 +1753,103 @@ namespace Ched.UI
                         });
                     }
 
+                    // BULLET：时间继承 Damage，只能在所在的 Damage 上横向移动（吸附到 lane 边界，不超出 Damage 两端）
+                    void dragBullet(Bullet bullet, int beforeLaneOffset, PointF currentScorePos)
+                    {
+                        int xdiff = (int)((currentScorePos.X - scorePos.X) / (UnitLaneWidth + BorderThickness));
+                        bullet.LaneOffset = beforeLaneOffset + xdiff;
+                    }
+
+                    IObservable<MouseEventArgs> bulletMoveHandler(Bullet bullet)
+                    {
+                        int beforeLaneOffset = bullet.LaneOffset;
+                        return mouseMove
+                            .TakeUntil(mouseUp)
+                            .Do(q =>
+                            {
+                                dragBullet(bullet, beforeLaneOffset, GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location));
+                                Cursor.Current = Cursors.SizeWE;
+                            })
+                            .Finally(() => Cursor.Current = Cursors.Default);
+                    }
+
+                    // 手持 BULLET 时按在子弹上：单击轮换样式；按住不动一段时间后进入调速（滚轮改变速度）；按住拖动则横向移动
+                    IObservable<MouseEventArgs> bulletPressHandler(Bullet bullet)
+                    {
+                        var before = bullet.CaptureState();
+                        int beforeLaneOffset = bullet.LaneOffset;
+                        bool dragging = false;
+                        var dragSize = SystemInformation.DragSize;
+                        var longPress = Observable.Timer(BulletLongPressDelay, new ControlScheduler(this))
+                            .Subscribe(_ =>
+                            {
+                                SpeedEditingBullet = bullet;
+                                Invalidate();
+                            });
+                        return mouseMove
+                            .TakeUntil(mouseUp)
+                            .Do(q =>
+                            {
+                                if (SpeedEditingBullet == bullet) return; // 调速中不移动
+                                if (!dragging)
+                                {
+                                    if (Math.Abs(q.X - from.X) <= dragSize.Width / 2 && Math.Abs(q.Y - from.Y) <= dragSize.Height / 2) return;
+                                    dragging = true;
+                                    longPress.Dispose();
+                                }
+                                dragBullet(bullet, beforeLaneOffset, GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(q.Location));
+                                Cursor.Current = Cursors.SizeWE;
+                            })
+                            .Finally(() =>
+                            {
+                                longPress.Dispose();
+                                bool speedEdited = SpeedEditingBullet == bullet;
+                                SpeedEditingBullet = null;
+                                Cursor.Current = Cursors.Default;
+                                string description;
+                                if (dragging) description = "移动 BULLET";
+                                else if (speedEdited) description = "改变 BULLET 速度";
+                                else
+                                {
+                                    bullet.Variant = BulletVariants.Next(bullet.Variant);
+                                    description = "切换 BULLET 样式";
+                                }
+                                var after = bullet.CaptureState();
+                                if (!after.SameAs(before)) OperationManager.Push(new ChangeBulletOperation(bullet, before, after, description));
+                                Invalidate();
+                            });
+                    }
+
+                    // BULLET は最上層に描画されるので最初に判定（手持过滤开启且手上是物件/轨道时不动子弹）
+                    var hitBullet = IsHandFilterActive ? null : HitTestBullet(scorePos);
+                    if (hitBullet != null)
+                    {
+                        if (NewNoteType == NoteType.Bullet) return bulletPressHandler(hitBullet);
+                        var beforeBullet = hitBullet.CaptureState();
+                        return bulletMoveHandler(hitBullet).Finally(() =>
+                        {
+                            var afterBullet = hitBullet.CaptureState();
+                            if (!afterBullet.SameAs(beforeBullet)) OperationManager.Push(new ChangeBulletOperation(hitBullet, beforeBullet, afterBullet, "移动 BULLET"));
+                        });
+                    }
+
+                    if (NewNoteType == NoteType.Bullet)
+                    {
+                        // 子弹只能放在 Damage 上：放到点击处的 Damage 上，时间继承 Damage；附近没有 Damage 就不放置
+                        var damageToPlace = FindDamageAt(scorePos);
+                        if (damageToPlace == null) return Observable.Empty<MouseEventArgs>();
+                        var newBullet = new Bullet(damageToPlace, GetBulletLaneIndex(scorePos.X) - damageToPlace.LaneIndex)
+                        {
+                            Variant = NewBulletVariant
+                        };
+                        // 同一位置已有子弹时不重复放置
+                        if (Notes.Bullets.Any(q => q.Damage == damageToPlace && q.LaneOffset == newBullet.LaneOffset)) return Observable.Empty<MouseEventArgs>();
+                        Notes.Add(newBullet);
+                        Invalidate();
+                        return bulletMoveHandler(newBullet)
+                            .Finally(() => OperationManager.Push(new InsertBulletOperation(Notes, newBullet)));
+                    }
+
                     if (CanMoveByHand(HandKind.Object))
                     {
                         foreach (var lineLong in Notes.LineLongs.Reverse())
@@ -2088,6 +2226,15 @@ namespace Ched.UI
                     matrix.Invert();
                     PointF scorePos = matrix.TransformPoint(p.Pos);
 
+                    // BULLET（最上層）
+                    var bullet = HitTestBullet(scorePos);
+                    if (bullet != null)
+                    {
+                        Notes.Remove(bullet);
+                        OperationManager.Push(new RemoveBulletOperation(Notes, bullet));
+                        return;
+                    }
+
                     // CHIP / LONG
                     foreach (var chip in Notes.LineChips.Reverse())
                     {
@@ -2272,6 +2419,7 @@ namespace Ched.UI
                                 q.TryGetPosition(tick, out pos);
                                 return new { State = q.CaptureState(), Tick = tick, Position = pos };
                             });
+                        // 子弹的位置相对 Damage 保存，随 Damage 移动，不单独处理
 
                         // 選択範囲移動
                         return mouseMove.TakeUntil(mouseUp).Do(q =>
@@ -2394,6 +2542,25 @@ namespace Ched.UI
                 var scorePos = matrix.TransformPoint(e.Location);
                 Cursor = GetSelectionRect().Contains(scorePos) ? Cursors.SizeAll : Cursors.Default;
             }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // 长按子弹调速中：滚轮每格 ±0.1，不滚动谱面
+            if (SpeedEditingBullet != null)
+            {
+                bulletWheelDelta += e.Delta;
+                int notches = bulletWheelDelta / SystemInformation.MouseWheelScrollDelta;
+                bulletWheelDelta -= notches * SystemInformation.MouseWheelScrollDelta;
+                if (notches != 0)
+                {
+                    SpeedEditingBullet.Speed += 0.1m * notches;
+                    Invalidate();
+                }
+                if (e is HandledMouseEventArgs handled) handled.Handled = true;
+                return;
+            }
+            base.OnMouseWheel(e);
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -2956,6 +3123,8 @@ namespace Ched.UI
                 dc.DrawDamage(GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width));
             }
 
+            DrawBullets(pe.Graphics, tailTick);
+
             // CRUSH（ライン＋自動生成ノート）
             // 中间块不足2个时（例如 quantizeTick=0），从 CrushLane 起始→结束画直线
             foreach (var crush in Notes.Crushes.Where(p => DrawFlatHeightNotes && p.StartTick <= tailTick && p.EndTick >= HeadTick))
@@ -3079,6 +3248,20 @@ namespace Ched.UI
                             pe.Graphics.DrawString(text, font, hsBrush, point);
                         }
                     }
+                }
+
+                // 长按调速中的子弹：右边显示速度
+                if (SpeedEditingBullet != null)
+                {
+                    var bullet = SpeedEditingBullet;
+                    var center = GetBulletCenter(bullet.Tick, bullet.LaneIndex);
+                    float halfWidth = NoteGraphics.GetBulletSize(bullet.Variant, BulletDisplayWidth).Width / 2;
+                    string text = bullet.Speed.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                    var textSize = pe.Graphics.MeasureString(text, font);
+                    var point = new PointF(center.X + halfWidth + 2, -center.Y - textSize.Height / 2);
+                    using (var back = new SolidBrush(Color.FromArgb(160, 0, 0, 0)))
+                        pe.Graphics.FillRectangle(back, new RectangleF(point, textSize));
+                    pe.Graphics.DrawString(text, font, Brushes.White, point);
                 }
             }
 
@@ -3270,6 +3453,107 @@ namespace Ched.UI
             lineLong.EndTick = lineLong.StartTick + duration;
         }
 
+        /// <summary>子弹的显示宽度（圆形的直径）= 1 lane。</summary>
+        private float BulletDisplayWidth { get { return UnitLaneWidth + BorderThickness; } }
+
+        /// <summary>子弹的中心。与 BELL 一样落在 lane 边界上。</summary>
+        private PointF GetBulletCenter(int tick, int laneIndex)
+        {
+            return new PointF((UnitLaneWidth + BorderThickness) * laneIndex + BorderThickness / 2f, GetYPositionFromTick(tick));
+        }
+
+        private RectangleF GetBulletRect(Bullet bullet)
+        {
+            var center = GetBulletCenter(bullet.Tick, bullet.LaneIndex);
+            var size = NoteGraphics.GetBulletSize(bullet.Variant, BulletDisplayWidth);
+            return new RectangleF(center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
+        }
+
+        /// <summary>scorePos 处的子弹（后放的画在上层，优先命中）。</summary>
+        private Bullet HitTestBullet(PointF scorePos)
+        {
+            int tailTick = TailTick;
+            return Notes.Bullets.Reverse().FirstOrDefault(p => p.Tick >= HeadTick && p.Tick <= tailTick && GetBulletRect(p).Expand(1, 2).Contains(scorePos));
+        }
+
+        private static int ClampBulletLaneIndex(int laneIndex)
+        {
+            return Math.Min(Constants.LaneMaxExclusive - 1, Math.Max(Constants.LaneMin, laneIndex));
+        }
+
+        /// <summary>离 x 最近的 lane 边界（与 BELL 相同）。</summary>
+        private int GetBulletLaneIndex(float x)
+        {
+            return ClampBulletLaneIndex((int)Math.Floor(x / (UnitLaneWidth + BorderThickness) + 0.5f));
+        }
+
+        /// <summary>
+        /// 放置子弹用：点击处的 Damage。横向在 Damage 两端（各向外半格）以内，
+        /// 纵向离 Damage 最近且不超过 1 lane 宽的那个（子弹以 Damage 为中心上下伸出约这么多）。没有时返回 null。
+        /// </summary>
+        private Damage FindDamageAt(PointF scorePos)
+        {
+            float laneStep = UnitLaneWidth + BorderThickness;
+            int tailTick = TailTick;
+            Damage nearest = null;
+            float best = BulletDisplayWidth;
+            foreach (var damage in Notes.Damages.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
+            {
+                if (scorePos.X < laneStep * (damage.LaneIndex - 0.5f) || scorePos.X > laneStep * (damage.LaneIndex + damage.Width + 0.5f)) continue;
+                float distance = Math.Abs(GetYPositionFromTick(damage.Tick) - scorePos.Y);
+                if (distance > best) continue;
+                best = distance;
+                nearest = damage;
+            }
+            return nearest;
+        }
+
+        /// <summary>note が DAMAGE なら、その上の子弹の状态快照。否则为空。</summary>
+        private Dictionary<Bullet, BulletState> CaptureBulletsOn(TappableBase note)
+        {
+            var damage = note as Damage;
+            return Notes.Bullets.Where(p => damage != null && p.Damage == damage).ToDictionary(p => p, p => p.CaptureState());
+        }
+
+        /// <summary>
+        /// DAMAGE の幅変更中：上面的子弹保持绝对位置（重新计算相对左端的偏移），
+        /// 并且 Damage 不能缩到把子弹留在外面。note 不是 DAMAGE 或上面没有子弹时原样返回 source。
+        /// </summary>
+        private IObservable<MouseEventArgs> KeepBulletsOnDamage(TappableBase note, IObservable<MouseEventArgs> source)
+        {
+            var damage = note as Damage;
+            var lanes = Notes.Bullets.Where(p => damage != null && p.Damage == damage).ToDictionary(p => p, p => p.LaneIndex);
+            if (lanes.Count == 0) return source;
+            int minLane = lanes.Values.Min();
+            int maxLane = lanes.Values.Max();
+            return source.Do(p =>
+            {
+                int left = Math.Min(damage.LaneIndex, minLane);
+                int right = Math.Max(damage.LaneIndex + damage.Width, maxLane);
+                damage.SetPosition(left, right - left);
+                foreach (var item in lanes) item.Key.LaneOffset = item.Value - left;
+            });
+        }
+
+        /// <summary>把 Damage 的幅変更操作与其上子弹的偏移变化合成一个操作。</summary>
+        private static IOperation WithBulletChanges(IOperation op, Dictionary<Bullet, BulletState> bulletsBefore)
+        {
+            var changes = bulletsBefore
+                .Where(p => !p.Key.CaptureState().SameAs(p.Value))
+                .Select(p => (IOperation)new ChangeBulletOperation(p.Key, p.Value, p.Key.CaptureState(), "调整 BULLET 位置"))
+                .ToList();
+            if (changes.Count == 0) return op;
+            return new CompositeOperation(op.Description, new[] { op }.Concat(changes).ToList());
+        }
+
+        private void DrawBullets(Graphics g, int tailTick)
+        {
+            foreach (var bullet in Notes.Bullets.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
+            {
+                g.DrawBullet(GetBulletCenter(bullet.Tick, bullet.LaneIndex), BulletDisplayWidth, bullet.Variant, true);
+            }
+        }
+
         public Core.NoteCollection GetSelectedNotes()
         {
             int minTick = SelectedRange.StartTick + (SelectedRange.Duration < 0 ? SelectedRange.Duration : 0);
@@ -3305,6 +3589,9 @@ namespace Ched.UI
             }
             c.LineChips.AddRange(Notes.LineChips.Where(p => selectedHosts.Contains(p.Host) || boundContained(p, p.Tick)));
             c.LineLongs.AddRange(Notes.LineLongs.Where(p => selectedHosts.Contains(p.Host) || (boundContained(p, p.StartTick) && boundContained(p, p.EndTick))));
+
+            // 子弹：位置是 lane 边界
+            c.Bullets.AddRange(Notes.Bullets.Where(p => p.Tick >= minTick && p.Tick <= maxTick && p.LaneIndex >= startLaneIndex && p.LaneIndex <= endLaneIndex));
             return c;
         }
 
@@ -3369,6 +3656,11 @@ namespace Ched.UI
             // 宿主不在复制范围内的绑定音符无法单独粘贴
             notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
             notes.LineLongs.RemoveAll(p => !hosts.Contains(p.Host));
+            // 复制 Damage 时，绑定在它上面的子弹一并复制；Damage 不在复制范围内的子弹无法单独粘贴
+            var damages = new HashSet<Damage>(notes.Damages);
+            var copiedBullets = new HashSet<Bullet>(notes.Bullets);
+            notes.Bullets.AddRange(Notes.Bullets.Where(p => damages.Contains(p.Damage) && !copiedBullets.Contains(p)));
+            notes.Bullets.RemoveAll(p => !damages.Contains(p.Damage));
             var data = new SelectionData(SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0), UnitBeatTick, notes);
             Clipboard.SetDataObject(data, true);
         }
@@ -3435,6 +3727,7 @@ namespace Ched.UI
             notes.ExTaps.Clear();
             notes.Flicks.Clear();
             notes.Damages.Clear();
+            notes.Bullets.Clear();
             notes.Crushes.Clear();
             notes.Slas.Clear();
             // 绑定音符跟随宿主；宿主不在粘贴数据里时丢弃
@@ -3451,6 +3744,7 @@ namespace Ched.UI
         {
             notes.Taps.Clear();
             notes.Damages.Clear();
+            notes.Bullets.Clear();
             notes.Holds.Clear();
             notes.Slides.Clear();
             notes.Lines.Clear();
@@ -3736,11 +4030,14 @@ namespace Ched.UI
             }
 
             action(data);
+            // 子弹的时间与位置都随 Damage，Damage 平移后自动跟随；Damage 不在粘贴数据里的子弹丢弃
+            data.SelectedNotes.RemoveOrphanBullets();
 
             var op = data.SelectedNotes.Taps.Select(p => new InsertTapOperation(Notes, p)).Cast<IOperation>()
                 .Concat(data.SelectedNotes.ExTaps.Select(p => new InsertExTapOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Flicks.Select(p => new InsertFlickOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Damages.Select(p => new InsertDamageOperation(Notes, p)))
+                .Concat(data.SelectedNotes.Bullets.Select(p => new InsertBulletOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Slides.Select(p => new InsertSlideOperation(Notes, p)))
                 .Concat(data.SelectedNotes.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
@@ -3761,7 +4058,10 @@ namespace Ched.UI
             if (replacement == null) throw new ArgumentNullException(nameof(replacement));
 
             var selected = GetSelectedNotes();
-            var operations = selected.Taps.Select(p => new RemoveTapOperation(Notes, p)).Cast<IOperation>()
+            replacement.RemoveOrphanBullets();
+            // 子弹先于 Damage 删除，插入时在 Damage 之后
+            var operations = selected.Bullets.Select(p => new RemoveBulletOperation(Notes, p)).Cast<IOperation>()
+                .Concat(selected.Taps.Select(p => new RemoveTapOperation(Notes, p)))
                 .Concat(selected.ExTaps.Select(p => new RemoveExTapOperation(Notes, p)))
                 .Concat(selected.Flicks.Select(p => new RemoveFlickOperation(Notes, p)))
                 .Concat(selected.Damages.Select(p => new RemoveDamageOperation(Notes, p)))
@@ -3773,6 +4073,7 @@ namespace Ched.UI
                 .Concat(replacement.ExTaps.Select(p => new InsertExTapOperation(Notes, p)))
                 .Concat(replacement.Flicks.Select(p => new InsertFlickOperation(Notes, p)))
                 .Concat(replacement.Damages.Select(p => new InsertDamageOperation(Notes, p)))
+                .Concat(replacement.Bullets.Select(p => new InsertBulletOperation(Notes, p)))
                 .Concat(replacement.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(replacement.Slides.Select(p => new InsertSlideOperation(Notes, p)))
                 .Concat(replacement.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
@@ -3822,11 +4123,14 @@ namespace Ched.UI
             }
 
             ClampFragment(fragment);
+            // 子弹随 Damage 平移
+            fragment.RemoveOrphanBullets();
 
             var ops = fragment.Taps.Select(p => new InsertTapOperation(Notes, p)).Cast<IOperation>()
                 .Concat(fragment.ExTaps.Select(p => new InsertExTapOperation(Notes, p)))
                 .Concat(fragment.Flicks.Select(p => new InsertFlickOperation(Notes, p)))
                 .Concat(fragment.Damages.Select(p => new InsertDamageOperation(Notes, p)))
+                .Concat(fragment.Bullets.Select(p => new InsertBulletOperation(Notes, p)))
                 .Concat(fragment.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(fragment.Slides.Select(p => new InsertSlideOperation(Notes, p)))
                 .Concat(fragment.Slas.Select(p => new InsertSlaNoteOperation(Notes, p)))
@@ -3859,6 +4163,7 @@ namespace Ched.UI
                 if (tick > last) last = tick;
             }
             foreach (var n in fragment.GetShortNotes()) Max(n.Tick);
+            foreach (var b in fragment.Bullets) Max(b.Tick);
             foreach (var h in fragment.Holds) Max(h.StartTick + h.Duration);
             foreach (var s in fragment.Slides) Max(s.StartTick + s.GetDuration());
             foreach (var sla in fragment.Slas) Max(sla.EndTick);
@@ -3964,7 +4269,14 @@ namespace Ched.UI
                 return new RemoveLineOperation(Notes, p);
             });
 
-            var opList = lineChips.Cast<IOperation>().Concat(lineLongs)
+            // 子弹先于 Damage 删除（Damage 删除时剩下的子弹由 NoteCollection 一并移走）
+            var bullets = selected.Bullets.Select(p =>
+            {
+                Notes.Remove(p);
+                return new RemoveBulletOperation(Notes, p);
+            });
+
+            var opList = lineChips.Cast<IOperation>().Concat(lineLongs).Concat(bullets)
                 .Concat(taps).Concat(extaps).Concat(flicks).Concat(damages)
                 .Concat(holds).Concat(slides).Concat(lines).Concat(crushes).Concat(slas)
                 .ToList();
@@ -4003,7 +4315,26 @@ namespace Ched.UI
         public void FlipSelectedNotes()
         {
             var hand = CurrentHand;
-            var selected = GetSelectedNotesForHand(hand);
+            Core.NoteCollection selected;
+            if (NewNoteType == NoteType.Bullet)
+            {
+                // 手上是 BULLET：子弹在各自的 Damage 范围内镜像（改变相对位置），Damage 不动
+                selected = new Core.NoteCollection();
+                selected.Bullets.AddRange(GetSelectedNotes().Bullets);
+            }
+            else if (NewNoteType == NoteType.Damage)
+            {
+                // 手上是 DAMAGE：只镜像 Damage，上面的子弹保持相对位置
+                selected = new Core.NoteCollection();
+                selected.Damages.AddRange(GetSelectedNotes().Damages);
+            }
+            else
+            {
+                // 手上是轨道时，范围内的 Damage 也一起镜像（子弹保持相对位置）；
+                // 手上不明确时按原版镜像全部：Damage 与其上的子弹都镜像，即弹幕整体几何镜像
+                selected = GetSelectedNotesForHand(hand);
+                if (hand == HandKind.Track) selected.Damages.AddRange(GetSelectedNotes().Damages);
+            }
             // 物件：红↔蓝换线（轨道不动）；轨道/原版：几何镜像
             var op = hand == HandKind.Object ? MirrorObjects(selected) : FlipNotes(selected);
             if (op == null) return;
@@ -4062,12 +4393,22 @@ namespace Ched.UI
                 return new FlipLineOperation(p);
             });
 
+            // 子弹的位置相对 Damage 保存：Damage 镜像时子弹相对位置不变（整体跟随）；
+            // 这里的子弹在所在 Damage 的范围内左右镜像，改变相对位置
+            var opBullets = notes.Bullets.Where(p => p.Damage != null).Select(p =>
+            {
+                var before = p.CaptureState();
+                p.LaneOffset = p.Damage.Width - p.LaneOffset;
+                return new ChangeBulletOperation(p, before, p.CaptureState(), "翻转 BULLET");
+            });
+
             var opList = opShortNotes.Cast<IOperation>()
                 .Concat(opHolds)
                 .Concat(opSlides)
                 .Concat(opCrushes)
                 .Concat(opFlicks)
                 .Concat(opLines)
+                .Concat(opBullets)
                 .ToList();
             return opList.Count == 0 ? null : new CompositeOperation("翻转音符", opList);
         }
@@ -4128,12 +4469,18 @@ namespace Ched.UI
             /// </summary>
             private Dictionary<ILineHost, List<LineBoundNote>> BoundNoteStash { get; } = new Dictionary<ILineHost, List<LineBoundNote>>();
 
+            /// <summary>
+            /// 删除 Damage 时一并移走的子弹。Damage 被加回(撤销)时恢复。
+            /// </summary>
+            private Dictionary<Damage, List<Bullet>> BulletStash { get; } = new Dictionary<Damage, List<Bullet>>();
+
             public IReadOnlyCollection<Tap> Taps { get { return source.Taps; } }
             public IReadOnlyCollection<ExTap> ExTaps { get { return source.ExTaps; } }
             public IReadOnlyCollection<Hold> Holds { get { return source.Holds; } }
             public IReadOnlyCollection<Slide> Slides { get { return source.Slides; } }
             public IReadOnlyCollection<Flick> Flicks { get { return source.Flicks; } }
             public IReadOnlyCollection<Damage> Damages { get { return source.Damages; } }
+            public IReadOnlyCollection<Bullet> Bullets { get { return source.Bullets; } }
             public IReadOnlyCollection<Crush> Crushes { get { return source.Crushes; } }
             public IReadOnlyCollection<SlaNote> Slas { get { return source.Slas; } }
             public IReadOnlyCollection<Line> Lines { get { return source.Lines; } }
@@ -4180,6 +4527,14 @@ namespace Ched.UI
             public void Add(Damage note)
             {
                 source.Damages.Add(note);
+                RestoreBullets(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Add(Bullet note)
+            {
+                if (source.Bullets.Contains(note)) return;
+                source.Bullets.Add(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -4251,6 +4606,13 @@ namespace Ched.UI
             public void Remove(Damage note)
             {
                 source.Damages.Remove(note);
+                StashBullets(note);
+                NoteChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            public void Remove(Bullet note)
+            {
+                source.Bullets.Remove(note);
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
 
@@ -4316,6 +4678,25 @@ namespace Ched.UI
                 }
             }
 
+            private void StashBullets(Damage damage)
+            {
+                var bound = source.Bullets.Where(p => p.Damage == damage).ToList();
+                if (bound.Count == 0) return;
+                foreach (var bullet in bound) source.Bullets.Remove(bullet);
+                BulletStash[damage] = bound;
+            }
+
+            private void RestoreBullets(Damage damage)
+            {
+                List<Bullet> bound;
+                if (!BulletStash.TryGetValue(damage, out bound)) return;
+                BulletStash.Remove(damage);
+                foreach (var bullet in bound)
+                {
+                    if (!source.Bullets.Contains(bullet)) source.Bullets.Add(bullet);
+                }
+            }
+
             public int GetLastTick()
             {
                 return source.GetLastTick();
@@ -4332,6 +4713,7 @@ namespace Ched.UI
                 foreach (var note in collection.Slides) Add(note);
                 foreach (var note in collection.Flicks) Add(note);
                 foreach (var note in collection.Damages) Add(note);
+                foreach (var note in collection.Bullets) Add(note);
                 foreach (var note in collection.Crushes) Add(note);
                 foreach (var note in collection.Slas) Add(note);
                 foreach (var note in collection.Lines) Add(note);
@@ -4344,6 +4726,7 @@ namespace Ched.UI
                 source = new Core.NoteCollection();
 
                 BoundNoteStash.Clear();
+                BulletStash.Clear();
 
                 NoteChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -4387,7 +4770,8 @@ namespace Ched.UI
         SlaNote = 1 << 11,
         Line = 1 << 13,
         LineChip = 1 << 14,
-        LineLong = 1 << 15
+        LineLong = 1 << 15,
+        Bullet = 1 << 16
     }
 
     [Serializable]
@@ -4421,7 +4805,7 @@ namespace Ched.UI
             get
             {
                 CheckRestored();
-                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Crushes.Count == 0 && SelectedNotes.Lines.Count == 0;
+                return SelectedNotes.GetShortNotes().Count() == 0 && SelectedNotes.Holds.Count == 0 && SelectedNotes.Slides.Count == 0 && SelectedNotes.Crushes.Count == 0 && SelectedNotes.Lines.Count == 0 && SelectedNotes.Bullets.Count == 0;
             }
         }
 
@@ -4498,6 +4882,7 @@ namespace Ched.UI
             res.Slides = collection.Slides.ToList();
             res.Flicks = collection.Flicks.ToList();
             res.Damages = collection.Damages.ToList();
+            res.Bullets = collection.Bullets.ToList();
             res.Crushes = collection.Crushes.ToList();
             res.Slas = collection.Slas.ToList();
             res.Lines = collection.Lines.ToList();

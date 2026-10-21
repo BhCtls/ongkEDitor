@@ -302,6 +302,7 @@
     <Compile Include="UI\Operations\EventCollectionOperation.cs" />
     <Compile Include="UI\Operations\IOperation.cs" />
     <Compile Include="UI\Operations\LineOperations.cs" />
+    <Compile Include="UI\Operations\BulletOperations.cs" />
     <Compile Include="UI\Operations\LineBoundOperations.cs" />
     <Compile Include="UI\Operations\NoteCollectionOperation.cs" />
     <Compile Include="UI\Operations\OperationManager.cs" />

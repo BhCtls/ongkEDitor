@@ -18,8 +18,8 @@ namespace Ched.Components.Exporter
     ///
     /// 坐标：TGrid = (tick / 4拍, 1920 分之几)；XGrid = 2 × lane 位置 − 24（游戏区 0〜24 对应 −24〜24）。
     /// 轨道来自 <see cref="LaneFlattener"/> 压平后的折线；CHIP / LONG 引用其所在宿主线被合并进的轨道。
-    /// 目前写出：头部、轨道（红绿蓝/墙/彩色）、BPM / MET / SFL、BELL、FLICK、CHIP(TAP)、LONG(HLD)。
-    /// 尚未写出：Damage(子弹)、SLA(区域变速)、普通 Tap / Hold（没有轨道）。
+    /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、BPM / MET / SFL、子弹(BLT)、BELL、FLICK、CHIP(TAP)、LONG(HLD)。
+    /// 尚未写出：SLA(区域变速)、普通 Tap / Hold（没有轨道）。
     /// </summary>
     public class OgkrExporter
     {
@@ -73,13 +73,11 @@ namespace Ched.Components.Exporter
                 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
                 var sb = new StringBuilder();
                 WriteHeader(sb, copy, OngekiStatistics.Calculate(notes, score.TicksPerBeat));
-                sb.Append("[B_PALETTE]\n\n");
+                var palettes = WriteBulletPalettes(sb, notes);
                 WriteComposition(sb, score);
                 WriteLanes(sb, flat);
                 sb.Append("[LANE_BLOCK]\n\n");
-                if (notes.Damages.Count > 0)
-                    warnings.Add(string.Format("{0} 个 DAMAGE(子弹) 尚未支持导出，已忽略。", notes.Damages.Count));
-                sb.Append("[BULLET]\n\n");
+                WriteBullets(sb, notes, palettes);
                 sb.Append("[BEAM]\n\n");
                 WriteBells(sb, notes);
                 WriteFlicks(sb, notes);
@@ -243,6 +241,95 @@ namespace Ched.Components.Exporter
                 }
                 sb.Append('\n');
             }
+        }
+
+        private static string ShooterCode(BulletShooter shooter)
+        {
+            switch (shooter)
+            {
+                case BulletShooter.Center: return "CEN";
+                case BulletShooter.Snow: return "ENE";
+                default: return "UPS";
+            }
+        }
+
+        private static string BulletTypeCode(BulletShape shape)
+        {
+            switch (shape)
+            {
+                case BulletShape.Trapezoid: return "SQR";
+                case BulletShape.Needle: return "NDL";
+                default: return "CIR";
+            }
+        }
+
+        private static string BulletDamageCode(BulletColor color)
+        {
+            switch (color)
+            {
+                case BulletColor.Purple: return "STR";
+                case BulletColor.Orange: return "DNG";
+                default: return "NML";
+            }
+        }
+
+        /// <summary>BPL 的 strID：A0〜Z9，之后 AA0〜。</summary>
+        private static string PaletteId(int index)
+        {
+            string prefix = "";
+            for (int letters = index / 10; letters >= 0; letters = letters / 26 - 1)
+                prefix = (char)('A' + letters % 26) + prefix;
+            return prefix + (index % 10);
+        }
+
+        /// <summary>
+        /// 子弹模板。BPL 的参数来自 Damage(发射位置/偏移/规则/Size/随机偏移) 与子弹自身(形状/速度)，
+        /// 参数完全相同的子弹共用一个 BPL。返回每颗子弹引用的 strID；没有绑定 Damage 的子弹不在其中。
+        /// </summary>
+        private Dictionary<Bullet, string> WriteBulletPalettes(StringBuilder sb, NoteCollection notes)
+        {
+            var damages = new HashSet<Damage>(notes.Damages);
+            var ids = new Dictionary<string, string>();
+            var res = new Dictionary<Bullet, string>();
+            int orphans = 0;
+
+            sb.Append("[B_PALETTE]\n");
+            foreach (var bullet in notes.Bullets.OrderBy(p => p.Tick).ThenBy(p => p.LaneIndex))
+            {
+                var damage = bullet.Damage;
+                if (damage == null || !damages.Contains(damage))
+                {
+                    orphans++;
+                    continue;
+                }
+                string body = string.Format("{0}\t{1}\t{2}\t{3:0.##}\t{4}\t{5}\t{6}",
+                    ShooterCode(damage.Shooter), damage.PlaceOffset, damage.Target == BulletTarget.Player ? "PLR" : "FIX",
+                    bullet.Speed, damage.Size == BulletSize.Large ? "L" : "N",
+                    BulletTypeCode(BulletVariants.GetShape(bullet.Variant)), damage.RandomOffset);
+                string id;
+                if (!ids.TryGetValue(body, out id))
+                {
+                    id = PaletteId(ids.Count);
+                    ids.Add(body, id);
+                    sb.AppendFormat("BPL\t{0}\t{1}\n", id, body);
+                }
+                res.Add(bullet, id);
+            }
+            sb.Append('\n');
+
+            if (orphans > 0)
+                warnings.Add(string.Format("{0} 个 BULLET 没有所绑定的 DAMAGE，已忽略。", orphans));
+            return res;
+        }
+
+        private void WriteBullets(StringBuilder sb, NoteCollection notes, Dictionary<Bullet, string> palettes)
+        {
+            sb.Append("[BULLET]\n");
+            // 子弹与 BELL 一样，位置是它所在 lane 的左边界
+            foreach (var bullet in notes.Bullets.Where(palettes.ContainsKey).OrderBy(p => p.Tick).ThenBy(p => p.LaneIndex))
+                sb.AppendFormat("BLT\t{0}\t{1}\t{2}\t{3}\n", palettes[bullet], T(bullet.Tick), XUnit(bullet.LaneIndex),
+                    BulletDamageCode(BulletVariants.GetColor(bullet.Variant)));
+            sb.Append('\n');
         }
 
         private void WriteBells(StringBuilder sb, NoteCollection notes)

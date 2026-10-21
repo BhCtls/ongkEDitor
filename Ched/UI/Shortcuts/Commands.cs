@@ -67,6 +67,7 @@ namespace Ched.UI.Shortcuts
         public static string C2SCheck => "editor.c2sCheck";
         public static string SaveAsC2s => "files.saveAsC2s";
         public static string SelectDamage => "editor.selectDamage";
+        public static string SelectBullet => "editor.selectBullet";
         public static string SelectCrush => "editor.selectCrush";
         public static string SelectSla => "editor.selectSla";
     }

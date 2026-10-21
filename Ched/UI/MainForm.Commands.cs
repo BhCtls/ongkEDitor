@@ -185,6 +185,7 @@ namespace Ched.UI
             commandSource.RegisterCommand(Commands.SelectSlideFitCurve, "SLIDE-FitCurve", () => NoteView.SetSlideCurveMode(true));
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
+            commandSource.RegisterCommand(Commands.SelectBullet, "BULLET", () => NoteView.NewNoteType = NoteType.Bullet);
             // CRUSH 的添加功能已停用（工具栏位置由 LINE 取代）
             commandSource.RegisterCommand(Commands.SelectCrush, "CRUSH", () => { });
             commandSource.RegisterCommand(Commands.SelectSla, "SLA", () => NoteView.NewNoteType = NoteType.SlaNote);

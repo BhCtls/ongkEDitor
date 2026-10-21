@@ -896,7 +896,7 @@ namespace Ched.Core.Notes
         /// 烘焙贝塞尔控制点，返回直线段 StepTap 列表。
         /// 
         /// 算法流程：
-        /// - 对每个 IsCurve 控制点，找到其前后最近的可见非曲线锚点作为边界
+        /// - 对每个 IsCurve 控制点，找到其前后最近的非曲线端点（可见与否均可）作为边界
         /// - 以上述 3 点做二次贝塞尔插值（10001 点），固定 2 阶
         /// - 用 RemoveIllegalNotes 简化插值结果
         /// - 将简化后的中继点追加到列表
@@ -912,12 +912,12 @@ namespace Ched.Core.Notes
             {
                 foreach (var curvePos in curvePosList)
                 {
-                    // 找到 curve 前后最近的可见非曲线锚点（分段控制）
+                    // 找到 curve 前后最近的非曲线端点（可见与否均可，分段控制）
                     StepTap prevAnchor = null;
                     foreach (var s in stepNotesOrdered)
                     {
                         if (s == curvePos) break;
-                        if (s.IsVisible && !s.IsCurve)
+                        if (!s.IsCurve)
                             prevAnchor = s;
                     }
 
@@ -926,7 +926,7 @@ namespace Ched.Core.Notes
                     foreach (var s in stepNotesOrdered)
                     {
                         if (s == curvePos) { foundCurve = true; continue; }
-                        if (foundCurve && s.IsVisible && !s.IsCurve)
+                        if (foundCurve && !s.IsCurve)
                         {
                             nextAnchor = s;
                             break;

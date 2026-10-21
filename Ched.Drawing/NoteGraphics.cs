@@ -289,6 +289,111 @@ namespace Ched.Drawing
         {
             dc.Graphics.DrawBorder(rect, dc.ColorProfile.BorderColor);
         }
+
+        /// <summary>
+        /// 子弹的显示尺寸。width 为圆形的直径，其余形状按比例取宽高（竖长）。
+        /// </summary>
+        public static SizeF GetBulletSize(BulletVariant variant, float width)
+        {
+            switch (BulletVariants.GetShape(variant))
+            {
+                case BulletShape.Trapezoid: return new SizeF(width * 0.8f, width * 1.5f);
+                case BulletShape.Needle: return new SizeF(width * 0.8f, width * 1.8f);
+                default: return new SizeF(width, width);
+            }
+        }
+
+        /// <summary>子弹颜色：常规 = 粉、紫色、橙色。</summary>
+        public static Color GetBulletColor(BulletVariant variant)
+        {
+            switch (BulletVariants.GetColor(variant))
+            {
+                case BulletColor.Purple: return Color.FromArgb(150, 70, 255);
+                case BulletColor.Orange: return Color.FromArgb(255, 150, 40);
+                default: return Color.FromArgb(255, 40, 170);
+            }
+        }
+
+        /// <summary>
+        /// 子弹を描画します。圆形为圆环，梯形为上宽下窄的梯形，针型为朝下的三角形，外侧带一圈光晕。
+        /// </summary>
+        /// <param name="center">子弹的中心</param>
+        /// <param name="width">显示宽度（圆形的直径）</param>
+        /// <param name="yAxisUp">坐标系的 Y 轴是否朝上（谱面描画时为 true）。决定“朝下”的方向</param>
+        public static void DrawBullet(this Graphics g, PointF center, float width, BulletVariant variant, bool yAxisUp)
+        {
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            var color = GetBulletColor(variant);
+            var light = BlendColor(color, Color.White, 0.6f);
+            var size = GetBulletSize(variant, width);
+            float down = yAxisUp ? -1 : 1;
+            float top = center.Y - down * size.Height / 2;
+            float bottom = center.Y + down * size.Height / 2;
+
+            if (BulletVariants.GetShape(variant) == BulletShape.Circle)
+            {
+                var rect = new RectangleF(center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
+                float ring = Math.Max(1.5f, size.Width * 0.22f);
+                var ringRect = rect.Expand(-ring / 2);
+                using (var hole = new SolidBrush(Color.FromArgb(150, 30, 0, 30)))
+                using (var glow = new Pen(Color.FromArgb(90, color), ring * 1.8f))
+                using (var pen = new Pen(color, ring))
+                using (var highlight = new Pen(light, Math.Max(1f, ring * 0.3f)))
+                {
+                    g.FillEllipse(hole, ringRect);
+                    g.DrawEllipse(glow, ringRect);
+                    g.DrawEllipse(pen, ringRect);
+                    g.DrawEllipse(highlight, ringRect);
+                }
+                g.SmoothingMode = prevMode;
+                return;
+            }
+
+            PointF[] shape;
+            PointF lightCenter;
+            if (BulletVariants.GetShape(variant) == BulletShape.Trapezoid)
+            {
+                shape = new[]
+                {
+                    new PointF(center.X - size.Width / 2, top),
+                    new PointF(center.X + size.Width / 2, top),
+                    new PointF(center.X + size.Width * 0.3f, bottom),
+                    new PointF(center.X - size.Width * 0.3f, bottom)
+                };
+                lightCenter = center;
+            }
+            else
+            {
+                shape = new[]
+                {
+                    new PointF(center.X - size.Width / 2, top),
+                    new PointF(center.X + size.Width / 2, top),
+                    new PointF(center.X, bottom)
+                };
+                // 针尖一侧更亮
+                lightCenter = new PointF(center.X, center.Y + down * size.Height * 0.15f);
+            }
+
+            using (var glow = new Pen(Color.FromArgb(80, color), Math.Max(2f, width * 0.25f)) { LineJoin = LineJoin.Round })
+            using (var brush = new PathGradientBrush(shape) { CenterColor = light, CenterPoint = lightCenter, SurroundColors = Enumerable.Repeat(color, shape.Length).ToArray() })
+            using (var edge = new Pen(BlendColor(color, Color.White, 0.3f), 1) { LineJoin = LineJoin.Round })
+            {
+                g.DrawPolygon(glow, shape);
+                g.FillPolygon(brush, shape);
+                g.DrawPolygon(edge, shape);
+            }
+            g.SmoothingMode = prevMode;
+        }
+
+        private static Color BlendColor(Color color, Color target, float t)
+        {
+            return Color.FromArgb(color.A,
+                (int)(color.R + (target.R - color.R) * t),
+                (int)(color.G + (target.G - color.G) * t),
+                (int)(color.B + (target.B - color.B) * t));
+        }
     }
 
     public class SlideStepElement
