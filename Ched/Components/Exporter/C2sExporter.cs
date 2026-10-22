@@ -211,12 +211,17 @@ namespace Ched.Components.Exporter
                 INotePosition segmentStartParent = slide.StartNote;
                 bool isCharm = slide.IsExStart;
                 Color centerlineColor = slide.CenterlineColor;
-                string centerlineToken = !centerlineColor.IsEmpty && centerlineColor.A == 0
+                bool lacksGreen = slide.Variant == SlideVariant.Normal && !slide.HasLine(LineKind.Green);
+                string centerlineToken = lacksGreen || (!centerlineColor.IsEmpty && centerlineColor.A == 0)
                     ? "NCL"
                     : imageColors ? ToImageColor(centerlineColor, "SLD") : "SLD";
                 // 变体仅写入图片用 C2S，由 MarisaChartImageExporter 识别
                 if (imageColors && slide.Variant == SlideVariant.PinkPurpleField)
                     centerlineToken = Ched.UI.MarisaChartImageExporter.FieldPinkPurpleToken;
+                // 缺少的红/蓝线无法用 C2S 表达，仅在图片用 C2S 末尾追加一列，由 MarisaChartImageExporter 识别
+                string missingSuffix = imageColors && slide.Variant == SlideVariant.Normal && slide.MissingColor != SlideMissingColor.None
+                    ? "\t" + Ched.UI.MarisaChartImageExporter.ToMissingColorToken(slide.MissingColor)
+                    : "";
 
                 foreach (var step in steps)
                 {
@@ -230,7 +235,7 @@ namespace Ched.Components.Exporter
                     
                     string tag = step.IsVisible ? (isCharm ? "SXD" : "SLD") : (isCharm ? "SXC" : "SLC");
                     // 末列为中线参数：透明色强制写 NCL；默认色写 SLD；图片可写扩展颜色。
-                    string centerlineSuffix = "\t" + centerlineToken;
+                    string centerlineSuffix = "\t" + centerlineToken + missingSuffix;
                     
                     AddNoteLine(noteLines, tempTick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}{7}",
                         tag, this.ConvMath(tempTick, false), tempLaneIndex, tempWidth,

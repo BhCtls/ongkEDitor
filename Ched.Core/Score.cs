@@ -56,7 +56,7 @@ namespace Ched.Core
 
         public Score Clone()
         {
-            var score = Newtonsoft.Json.JsonConvert.DeserializeObject<Score>(Newtonsoft.Json.JsonConvert.SerializeObject(this, ScoreBook.SerializerSettings));
+            var score = Newtonsoft.Json.JsonConvert.DeserializeObject<Score>(Newtonsoft.Json.JsonConvert.SerializeObject(this, ScoreBook.SerializerSettings), ScoreBook.SerializerSettings);
             return score;
         }
     }

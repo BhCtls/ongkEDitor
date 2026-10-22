@@ -25,3 +25,4 @@ chunithm有关的code deletion，含airAction，Crush，AirSlide，Air
 1.视觉优化&视觉超优化（postpone）
 2.plugins：slide合并的修改、Slide分割的修改，部分组件的删除
 3.谱面Line化/Line是只有左边缘的slide/Line合并/为导出做准备/个别Line的贝塞尔（存疑）
+4.ExFlick

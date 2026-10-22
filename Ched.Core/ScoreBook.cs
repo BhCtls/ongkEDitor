@@ -116,7 +116,7 @@ namespace Ched.Core
             }
         }
 
-        public ScoreBook Clone() => JsonConvert.DeserializeObject<ScoreBook>(JsonConvert.SerializeObject(this, SerializerSettings));
+        public ScoreBook Clone() => JsonConvert.DeserializeObject<ScoreBook>(JsonConvert.SerializeObject(this, SerializerSettings), SerializerSettings);
 
         /// <summary>
         /// 指定のファイルから<see cref="ScoreBook"/>のインスタンスを生成します。

@@ -2699,23 +2699,55 @@ namespace Ched.UI
             float halfW = Math.Max(rect.Width, (UnitLaneWidth + BorderThickness) * 2) / 2;
             float halfH = ShortNoteHeight * 0.8f;
             float dir = direction == FlickDirection.Left ? -1 : 1;
-            // 矢じり（先端）と後ろの軸
-            var arrow = new[]
+
+            // 横条压在判定线上（Y 轴朝上），与普通 note 同高的直角矩形 + 标准边框：橙色边、黄色中心
+            float barHeight = rect.Height;
+            var bar = new RectangleF(cx - halfW, cy - barHeight / 2, halfW * 2, barHeight);
+            var barEdge = Color.FromArgb(255, 140, 30);
+            var barMiddle = Color.FromArgb(255, 230, 120);
+            float borderWidth = barHeight * 0.1f;
+            var borderColor = ColorProfile.BorderColor;
+            using (var brush = new LinearGradientBrush(bar, barEdge, barMiddle, LinearGradientMode.Vertical))
+            using (var edgeBrush = new LinearGradientBrush(bar.Expand(borderWidth), borderColor.DarkColor, borderColor.LightColor, LinearGradientMode.Vertical))
+            using (var edge = new Pen(edgeBrush, borderWidth))
             {
-                new PointF(cx + dir * halfW, cy),
-                new PointF(cx + dir * halfW * 0.1f, cy - halfH),
-                new PointF(cx + dir * halfW * 0.1f, cy - halfH * 0.45f),
-                new PointF(cx - dir * halfW, cy - halfH * 0.45f),
-                new PointF(cx - dir * halfW, cy + halfH * 0.45f),
-                new PointF(cx + dir * halfW * 0.1f, cy + halfH * 0.45f),
-                new PointF(cx + dir * halfW * 0.1f, cy + halfH)
-            };
-            var color = direction == FlickDirection.Left ? Color.FromArgb(255, 90, 200) : Color.FromArgb(80, 190, 255);
-            using (var brush = new SolidBrush(Color.FromArgb(230, color)))
-            using (var edge = new Pen(Color.White, 1.5f) { LineJoin = LineJoin.Round })
+                brush.InterpolationColors = new ColorBlend(3)
+                {
+                    Colors = new[] { barEdge, barMiddle, barEdge },
+                    Positions = new[] { 0f, 0.5f, 1f }
+                };
+                g.FillRectangle(brush, bar);
+                g.DrawRectangle(edge, bar.X, bar.Y, bar.Width, bar.Height);
+            }
+
+            // 立在横条上的三道粗斜杠：向右为 "\\\"，向左镜像为 "///"；后方红、前方黄
+            float lane = UnitLaneWidth + BorderThickness;
+            float spacing = Math.Min(lane * 2, halfW * 0.6f);
+            float thickness = lane * 0.6f;
+            float bottom = cy + barHeight / 2;
+            float top = bottom + ShortNoteHeight * 3;
+            float slant = (top - bottom) * 0.4f;
+            // 整组靠横条的滑动方向一端对齐（向左靠左端，向右靠右端）
+            float groupCx = cx + dir * (halfW - spacing - slant / 2 - thickness / 2);
+            var strokeColors = new[] { Color.FromArgb(225, 45, 35), Color.FromArgb(255, 130, 30), Color.FromArgb(255, 220, 50) };
+            for (int k = -1; k <= 1; k++)
             {
-                g.FillPolygon(brush, arrow);
-                g.DrawPolygon(edge, arrow);
+                float x = groupCx + k * dir * spacing;
+                // 斜杠的上端在后方，下端在前方
+                var stroke = new[]
+                {
+                    new PointF(x - dir * slant / 2 - thickness / 2, top),
+                    new PointF(x - dir * slant / 2 + thickness / 2, top),
+                    new PointF(x + dir * slant / 2 + thickness / 2, bottom),
+                    new PointF(x + dir * slant / 2 - thickness / 2, bottom)
+                };
+                var color = strokeColors[k + 1];
+                using (var brush = new SolidBrush(color))
+                using (var edge = new Pen(BlendColor(color, Color.Black, 0.4f), 1) { LineJoin = LineJoin.Round })
+                {
+                    g.FillPolygon(brush, stroke);
+                    g.DrawPolygon(edge, stroke);
+                }
             }
             g.SmoothingMode = prevMode;
         }
@@ -2858,25 +2890,6 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 4key PATTERN の彩色線（红 1u / 绿 2u・4u / 蓝 5u）。4key は内部 Slide を持たないので線を直接描く。
-        /// </summary>
-        private void DrawKey4PatternLines(DrawingContext dc, IEnumerable<Hold> patternHolds)
-        {
-            float lineWidth = ShortNoteHeight * 0.4f;
-            foreach (var hold in patternHolds.Where(p => p.Variant == HoldVariant.Key4))
-            {
-                float y1 = GetYPositionFromTick(hold.StartTick);
-                float y2 = GetYPositionFromTick(hold.StartTick + hold.Duration);
-                foreach (var line in HoldVariants.GetKey4Lines(hold))
-                {
-                    float x = (UnitLaneWidth + BorderThickness) * line.Value;
-                    using (var pen = new Pen(GetLineKindColor(line.Key, Color.White), lineWidth))
-                        dc.Graphics.DrawLine(pen, x, y1, x, y2);
-                }
-            }
-        }
-
-        /// <summary>
         /// Line(場地境界、赤/緑/青の線など)を描画します。
         /// </summary>
         private void DrawLineNotes(DrawingContext dc, int tailTick)
@@ -2944,7 +2957,8 @@ namespace Ched.UI
                             strandVisibleStepPos,
                             ShortNoteHeight,
                             slide.CenterlineColor,
-                            slide.Variant);
+                            slide.Variant,
+                            slide.MissingColor);
                     }
                     continue;
                 }
@@ -3005,13 +3019,12 @@ namespace Ched.UI
                         });
                 }
 
-                dc.DrawSlideBackground(steps, visibleStepPos, ShortNoteHeight, slide.CenterlineColor, slide.Variant);
+                dc.DrawSlideBackground(steps, visibleStepPos, ShortNoteHeight, slide.CenterlineColor, slide.Variant, slide.MissingColor);
             }
         }
 
         /// <summary>
         /// PATTERN(段落变体 HOLD)の Ongeki Check 後の姿を返します。Check が置換できない HOLD(不可用/宽度或位置不合法)は false。
-        /// 4key は Check で置換しないが、その上に音符を書けるようプレビュー(場地)は表示する。
         /// </summary>
         private bool TryGetPatternPreview(Hold hold, out HoldVariants.CompileResult result)
         {
@@ -3160,7 +3173,6 @@ namespace Ched.UI
 
             // SLIDE (場地Slideは最下層で描画済み)
             DrawSlideBackgrounds(dc, slides, tailTick, false);
-            DrawKey4PatternLines(dc, patternHolds);
             DrawLineNotes(dc, tailTick);
             DrawExSideOverlays(dc, tailTick);
             DrawLineBoundNotes(dc, tailTick);

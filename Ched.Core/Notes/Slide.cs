@@ -19,6 +19,54 @@ namespace Ched.Core.Notes
         PinkPurpleField = 1
     }
 
+    /// <summary>
+    /// 普通 Slide 缺少的颜色线。缺少的线不渲染、不导出，也不能放置 CHIP / LONG。
+    /// </summary>
+    public enum SlideMissingColor
+    {
+        None = 0,
+        Red = 1,
+        Green = 2,
+        Blue = 3,
+        RedGreen = 4,
+        RedBlue = 5
+    }
+
+    public static class SlideMissingColors
+    {
+        public static readonly SlideMissingColor[] All =
+        {
+            SlideMissingColor.None, SlideMissingColor.Red, SlideMissingColor.Green,
+            SlideMissingColor.Blue, SlideMissingColor.RedGreen, SlideMissingColor.RedBlue
+        };
+
+        public static string DisplayName(SlideMissingColor missing)
+        {
+            switch (missing)
+            {
+                case SlideMissingColor.RedGreen: return "Red&Green";
+                case SlideMissingColor.RedBlue: return "Red&Blue";
+                default: return missing.ToString();
+            }
+        }
+
+        /// <summary>kind（Red/Green/Blue）是否为缺少的颜色。</summary>
+        public static bool Lacks(SlideMissingColor missing, LineKind kind)
+        {
+            switch (kind)
+            {
+                case LineKind.Red:
+                    return missing == SlideMissingColor.Red || missing == SlideMissingColor.RedGreen || missing == SlideMissingColor.RedBlue;
+                case LineKind.Green:
+                    return missing == SlideMissingColor.Green || missing == SlideMissingColor.RedGreen;
+                case LineKind.Blue:
+                    return missing == SlideMissingColor.Blue || missing == SlideMissingColor.RedBlue;
+                default:
+                    return false;
+            }
+        }
+    }
+
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
     public class Slide : MovableLongNoteBase, IExSideHost
     {
@@ -36,6 +84,8 @@ namespace Ched.Core.Notes
         private string centerlineColorName;
         [Newtonsoft.Json.JsonProperty]
         private SlideVariant variant;
+        [Newtonsoft.Json.JsonProperty]
+        private SlideMissingColor missingColor;
         [Newtonsoft.Json.JsonProperty]
         private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
         [Newtonsoft.Json.JsonProperty]
@@ -88,6 +138,25 @@ namespace Ched.Core.Notes
         {
             get { return variant; }
             set { variant = Enum.IsDefined(typeof(SlideVariant), value) ? value : SlideVariant.Normal; }
+        }
+
+        /// <summary>
+        /// 获取或设置缺少的颜色（仅对普通 Slide 有效）。缺少的线不渲染、不导出，也不能绑定音符。
+        /// </summary>
+        public SlideMissingColor MissingColor
+        {
+            get { return missingColor; }
+            set { missingColor = Enum.IsDefined(typeof(SlideMissingColor), value) ? value : SlideMissingColor.None; }
+        }
+
+        /// <summary>
+        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙，普通 Slide 为红绿蓝中未缺少的线。
+        /// </summary>
+        public bool HasLine(LineKind kind)
+        {
+            if (Variant != SlideVariant.Normal) return kind == LineKind.LeftSide || kind == LineKind.RightSide;
+            if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
+            return !SlideMissingColors.Lacks(MissingColor, kind);
         }
 
         /// <summary>
@@ -172,7 +241,7 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 普通 Slide 的线为 红(左缘)/绿(中心)/蓝(右缘)，场地 Slide 的线为左右边界。曲线台阶按折线近似。
+        /// 普通 Slide 的线为 红(左缘)/绿(中心)/蓝(右缘)（缺少的颜色除外），场地 Slide 的线为左右边界。曲线台阶按折线近似。
         /// </summary>
         public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
         {
@@ -180,9 +249,7 @@ namespace Ched.Core.Notes
             if (ordinal != 0) return false;
             // 贝塞尔曲线 / Fit 的 Slide 不能绑定音符
             if (IsBindingDisabled) return false;
-            bool isField = Variant != SlideVariant.Normal;
-            if (isField ? (kind != LineKind.LeftSide && kind != LineKind.RightSide)
-                        : (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue)) return false;
+            if (!HasLine(kind)) return false;
             float lane, width;
             if (!LineHostHelper.Interpolate(GetLineGeometry(), tick, out lane, out width)) return false;
             position = (kind == LineKind.Red || kind == LineKind.LeftSide) ? lane
@@ -342,6 +409,7 @@ namespace Ched.Core.Notes
                 IsExStart = IsExStart,
                 CenterlineColorName = CenterlineColorName,
                 Variant = Variant,
+                MissingColor = MissingColor,
                 IsFitCurve = false,
                 // exside 的作用时间（tick）原样带到两条新生成的 Slide 上
                 exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),

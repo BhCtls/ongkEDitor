@@ -55,29 +55,59 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 检查 chip / long 是否还落在宿主的线上（宿主被改成曲线、缩短等情况下会失效）。
+        /// 删除不在线上的 chip / long（可撤销）：宿主已不在谱面上（脱绑），
+        /// 或时间落到宿主的线外（宿主被缩短、改线等情况）。
         /// </summary>
-        public List<string> CheckLineBoundNotes()
+        private List<string> RemoveInvalidLineBoundNotes()
         {
-            var warnings = new List<string>();
+            var messages = new List<string>();
             var notes = NoteView.Notes;
-            foreach (var chip in notes.LineChips)
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds).Concat(notes.Lines));
+            var operations = new List<Operations.IOperation>();
+            int removedChip = 0, removedLong = 0;
+
+            bool isOnLine(LineBoundNote note, int tick)
             {
-                if (!chip.TryGetPosition(chip.Tick, out _))
-                    warnings.Add(string.Format("CHIP 不在所绑定的线上（tick {0}）", chip.Tick));
+                if (note.Host == null || !hosts.Contains(note.Host)) return false;
+                if (note.TryGetPosition(tick, out _)) return true;
+                // 曲线 Slide 在烘焙前不提供线的位置（禁止绑定），但烘焙后的折线覆盖同一时间段、同样的线，
+                // 这里按时间范围判断，否则烘焙前就会把它上面的音符全删掉
+                if (note.Host is Slide slide && !slide.IsFitCurve && slide.StepNotes.Any(p => p.IsCurve))
+                    return note.Ordinal == 0
+                        && slide.HasLine(note.Color)
+                        && tick >= slide.StartTick && tick <= slide.StartTick + slide.GetDuration();
+                return false;
             }
-            foreach (var lineLong in notes.LineLongs)
+
+            foreach (var chip in notes.LineChips.ToList())
             {
-                if (!lineLong.TryGetPosition(lineLong.StartTick, out _) || !lineLong.TryGetPosition(lineLong.EndTick, out _))
-                    warnings.Add(string.Format("LONG 时间超出所绑定的线（tick {0}-{1}）", lineLong.StartTick, lineLong.EndTick));
+                if (isOnLine(chip, chip.Tick)) continue;
+                operations.Add(new Operations.RemoveLineChipOperation(notes, chip));
+                messages.Add(string.Format("已删除不在线上的 CHIP（tick {0}）", chip.Tick));
+                removedChip++;
             }
-            return warnings;
+            foreach (var lineLong in notes.LineLongs.ToList())
+            {
+                if (isOnLine(lineLong, lineLong.StartTick) && isOnLine(lineLong, lineLong.EndTick)) continue;
+                operations.Add(new Operations.RemoveLineLongOperation(notes, lineLong));
+                messages.Add(string.Format("已删除时间超出线的 LONG（tick {0}-{1}）", lineLong.StartTick, lineLong.EndTick));
+                removedLong++;
+            }
+
+            if (operations.Count > 0)
+            {
+                OperationManager.InvokeAndPush(new Operations.CompositeOperation("删除不在线上的 CHIP/LONG", operations));
+                CommitChanges();
+                messages.Insert(0, string.Format("Removed {0} CHIP/LONG off their lines (CHIP:{1}, LONG:{2}).",
+                    operations.Count, removedChip, removedLong));
+            }
+            return messages;
         }
 
         /// <summary>
         /// 把变体 HOLD 替换为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线，可撤销）。
         /// 宽度不合法、位置超出游戏区的 HOLD 会保留原样并给出提示。
-        /// 4key 段落刻意不替换（不提示）。
+        /// 4key 段落替换为两条缺色 Slide（缺蓝 + 缺红）。
         /// </summary>
         private List<string> ReplaceHoldVariants()
         {
@@ -88,9 +118,6 @@ namespace Ched.UI
 
             foreach (var hold in notes.Holds.Where(h => h.Variant != HoldVariant.Normal).ToList())
             {
-                // 替换是为了让段落的线变成 Slide、写谱时能与其他 Slide 合并；4key 不需要合并，保留 PATTERN 本身
-                if (hold.Variant == HoldVariant.Key4) continue;
-
                 string name = HoldVariants.DisplayName(hold.Variant);
                 if (!HoldVariants.IsAvailable(hold.Variant))
                 {
@@ -119,10 +146,10 @@ namespace Ched.UI
 
                 // 绑定在 PATTERN 上的 chip / long 改绑到生成的场地(墙)与 Slide(红绿蓝)上。
                 // 必须排在删除 HOLD 之前，否则会被当作 HOLD 的附属音符一起移走。
+                // 按线的位置找目标 Slide：4key 的蓝线序号为 0，却落在第 1 条（缺红）Slide 上。
                 foreach (var bound in notes.GetBoundNotes(hold).ToList())
                 {
-                    ILineHost target = bound.IsSide ? result.Field
-                        : bound.Ordinal < result.Slides.Count ? result.Slides[bound.Ordinal] : null;
+                    ILineHost target = HoldVariants.FindCompiledSlide(hold, result, bound.Color, bound.Ordinal);
                     if (target == null) continue;
                     var before = bound.CaptureState();
                     bound.Bind(target, bound.Color, 0);
@@ -180,6 +207,8 @@ namespace Ched.UI
             var variantMessages = ReplaceHoldVariants();
             // 没有子弹的 DAMAGE 补一颗默认子弹
             var bulletMessages = GenerateDefaultBullets();
+            // 删除不在线上的 chip / long（排在 HOLD 替换之后：替换会先把它们改绑到新 Slide 上）
+            var lineBoundMessages = RemoveInvalidLineBoundNotes();
 
             var score = ScoreBook.Score;
             var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
@@ -211,12 +240,12 @@ namespace Ched.UI
             if (!string.IsNullOrEmpty(errors))
                 messages.Add(errors);
 
+            messages.InsertRange(0, lineBoundMessages);
             messages.InsertRange(0, bulletMessages);
             messages.InsertRange(0, variantMessages);
 
             // 场地重叠仅为 warning，不阻止检查通过
             messages.AddRange(CheckFieldOverlap());
-            messages.AddRange(CheckLineBoundNotes());
 
             if (messages.Count > 0)
             {

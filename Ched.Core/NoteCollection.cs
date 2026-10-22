@@ -175,6 +175,17 @@ namespace Ched.Core
         }
 
         /// <summary>
+        /// 删除宿主（Slide / PATTERN HOLD / Line）已不在谱面上的 CHIP / LONG（脱绑音符），返回删除的个数。
+        /// </summary>
+        public int RemoveOrphanLineNotes()
+        {
+            var hosts = new HashSet<ILineHost>(Slides.Cast<ILineHost>().Concat(Holds).Concat(Lines));
+            int removed = LineChips.RemoveAll(p => p.Host == null || !hosts.Contains(p.Host));
+            removed += LineLongs.RemoveAll(p => p.Host == null || !hosts.Contains(p.Host));
+            return removed;
+        }
+
+        /// <summary>
         /// 全Crushの自動生成ノートを取得します。
         /// </summary>
         public IEnumerable<CrushNote> GetGeneratedCrushNotes()

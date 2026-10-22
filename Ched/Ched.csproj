@@ -188,6 +188,7 @@
     </Compile>
     <Compile Include="Plugins\MiscTools\ComboCalculator.cs" />
     <Compile Include="Plugins\MiscTools\ImageToSlidePlugin.cs" />
+    <Compile Include="Plugins\MiscTools\OrphanLineNoteRemover.cs" />
     <Compile Include="Plugins\MiscTools\pluginhelp.cs" />
     <Compile Include="Plugins\Core\ExportManager.cs" />
     <Compile Include="Plugins\Core\PluginManager.cs" />

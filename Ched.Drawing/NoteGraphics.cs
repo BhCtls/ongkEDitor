@@ -205,7 +205,8 @@ namespace Ched.Drawing
         /// <param name="visibleSteps">可視中継点のY座標からなるリスト</param>
         /// <param name="noteHeight">ノート描画高さ</param>
         /// <param name="centerlineColor">中央線の色。Color.Transparent で非表示、Color.Empty で既定色。</param>
-        public static void DrawSlideBackground(this DrawingContext dc, IEnumerable<SlideStepElement> steps, IEnumerable<float> visibleSteps, float noteHeight, Color centerlineColor = default(Color), SlideVariant variant = SlideVariant.Normal)
+        /// <param name="missingColor">通常Slideで描画しない色の線。</param>
+        public static void DrawSlideBackground(this DrawingContext dc, IEnumerable<SlideStepElement> steps, IEnumerable<float> visibleSteps, float noteHeight, Color centerlineColor = default(Color), SlideVariant variant = SlideVariant.Normal, SlideMissingColor missingColor = SlideMissingColor.None)
         {
             var prevMode = dc.Graphics.SmoothingMode;
             dc.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -244,16 +245,20 @@ namespace Ched.Drawing
                 return;
             }
 
-            // 通常Slide: 左境界=赤 / 中央線=緑 / 右境界=青 の3本線
+            // 通常Slide: 左境界=赤 / 中央線=緑 / 右境界=青 の3本線（欠けている色は描かない）
             float lineWidth = noteHeight * 0.4f;
-            using (var leftPen = new Pen(dc.ColorProfile.SlideLeftEdgeColor, lineWidth))
-            using (var rightPen = new Pen(dc.ColorProfile.SlideRightEdgeColor, lineWidth))
+            if (!SlideMissingColors.Lacks(missingColor, LineKind.Red))
             {
-                dc.Graphics.DrawLines(leftPen, InsetPoints(leftPoints, lineWidth / 2));
-                dc.Graphics.DrawLines(rightPen, InsetPoints(rightPoints, -lineWidth / 2));
+                using (var leftPen = new Pen(dc.ColorProfile.SlideLeftEdgeColor, lineWidth))
+                    dc.Graphics.DrawLines(leftPen, InsetPoints(leftPoints, lineWidth / 2));
+            }
+            if (!SlideMissingColors.Lacks(missingColor, LineKind.Blue))
+            {
+                using (var rightPen = new Pen(dc.ColorProfile.SlideRightEdgeColor, lineWidth))
+                    dc.Graphics.DrawLines(rightPen, InsetPoints(rightPoints, -lineWidth / 2));
             }
 
-            if (centerlineColor != Color.Transparent)
+            if (centerlineColor != Color.Transparent && !SlideMissingColors.Lacks(missingColor, LineKind.Green))
             {
                 Color lineColor = centerlineColor == Color.Empty
                     ? dc.ColorProfile.SlideLineColor

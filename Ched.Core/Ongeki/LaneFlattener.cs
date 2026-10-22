@@ -96,14 +96,12 @@ namespace Ched.Core.Ongeki
                     result.Warnings.Add(string.Format("曲线 / Fit 的 SLIDE 没有被烘焙，已忽略（tick {0}）", slide.StartTick));
                     continue;
                 }
-                var kinds = slide.Variant != SlideVariant.Normal
-                    ? new[] { LineKind.LeftSide, LineKind.RightSide }
-                    : new[] { LineKind.Red, LineKind.Green, LineKind.Blue };
-                foreach (var kind in kinds)
+                // 缺少的颜色（MissingColor）不导出
+                foreach (var kind in new[] { LineKind.LeftSide, LineKind.RightSide, LineKind.Red, LineKind.Green, LineKind.Blue }.Where(slide.HasLine))
                     AddHostLine(pieces, slide, kind, 0);
             }
 
-            // PATTERN HOLD（Ongeki Check 没有替换的，例如 4key）
+            // PATTERN HOLD（Ongeki Check 没有替换的）
             foreach (var hold in notes.Holds.Where(p => p.Variant != HoldVariant.Normal))
             {
                 foreach (var kind in new[] { LineKind.LeftSide, LineKind.RightSide, LineKind.Red, LineKind.Green, LineKind.Blue })

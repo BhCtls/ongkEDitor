@@ -97,6 +97,15 @@ namespace Ched.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 删除脱绑音符.
+        /// </summary>
+        public static string OrphanLineNoteRemover {
+            get {
+                return ResourceManager.GetString("OrphanLineNoteRemover", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to スライド時間軸反転.
         /// </summary>
         public static string SlideReverser {

@@ -21,6 +21,28 @@ namespace Ched.UI
         private const int Padding = 24, LabelWidth = 180, MeasureWidth = 40, LabelGap = 4, ColumnGap = 8;
         /// <summary>图片用 C2S 中标记 PinkPurpleField 变体 Slide 的中线令牌。</summary>
         internal const string FieldPinkPurpleToken = "FLDPP";
+        /// <summary>图片用 C2S 中 Slide 第 9 列：缺少的颜色（NOR / NOG / NOB / NORG / NORB）。</summary>
+        private const string MissingColorTokenPrefix = "NO";
+
+        internal static string ToMissingColorToken(SlideMissingColor missing)
+        {
+            switch (missing)
+            {
+                case SlideMissingColor.Red: return MissingColorTokenPrefix + "R";
+                case SlideMissingColor.Green: return MissingColorTokenPrefix + "G";
+                case SlideMissingColor.Blue: return MissingColorTokenPrefix + "B";
+                case SlideMissingColor.RedGreen: return MissingColorTokenPrefix + "RG";
+                case SlideMissingColor.RedBlue: return MissingColorTokenPrefix + "RB";
+                default: return "";
+            }
+        }
+
+        /// <summary>token 是否表示缺少 color（'R' / 'G' / 'B'）这条线。</summary>
+        private static bool LacksColor(string token, char color)
+        {
+            return token.StartsWith(MissingColorTokenPrefix, StringComparison.Ordinal)
+                && token.IndexOf(color, MissingColorTokenPrefix.Length) >= 0;
+        }
         private static readonly Color Background = Color.FromArgb(96, 96, 96);
         private static readonly Color Stage = Color.FromArgb(96, 96, 96); // 黒くなるのは場地Slideの範囲のみ
         private static readonly Color Beat = Color.FromArgb(75, 85, 99);
@@ -222,10 +244,11 @@ namespace Ched.UI
                         }
                         else
                         {
-                            // 红/绿/蓝三条线: 左边界、中线、右边界
-                            scene.Edge(path, true, SlideLeft, 4);
-                            scene.Edge(path, false, SlideRight, 4);
-                            scene.Ribbon(path, ReadColor(slideToken) ?? SlideCenter, 4, true);
+                            // 红/绿/蓝三条线: 左边界、中线、右边界（缺少的颜色不画）
+                            string missingToken = row.Token(9, "");
+                            if (!LacksColor(missingToken, 'R')) scene.Edge(path, true, SlideLeft, 4);
+                            if (!LacksColor(missingToken, 'B')) scene.Edge(path, false, SlideRight, 4);
+                            if (!LacksColor(missingToken, 'G')) scene.Ribbon(path, ReadColor(slideToken) ?? SlideCenter, 4, true);
                         }
                         // Slide音符腹部透明，仅描边
                         if (!slideEnds.Contains(Tuple.Create(tick, lane, width)))

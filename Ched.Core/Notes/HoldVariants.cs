@@ -22,13 +22,13 @@ namespace Ched.Core.Notes
     /// W 必须是 WidthUnit 的倍数且不超过 LanesCount，单位格宽 u = W / WidthUnit。
     /// 墙在 0 与 WidthUnit·u，彩色线位于 lane 边界 k·u：
     ///   3key (4n): 墙 红 绿 蓝 墙
-    ///   4key (6n): 墙 红 绿 空 绿 蓝 墙（不生成内部 Slide，彩色线由 PATTERN 直接提供，检查时不替换）
+    ///   4key (6n): 墙 红 绿 空 绿 蓝 墙（两条缺色 Slide：1u-3u 缺蓝，3u-5u 缺红）
     ///   5key (6n): 墙 红 绿 紫 绿 蓝 墙（紫 = 左 Slide 的蓝 + 右 Slide 的红，两条 Slide 共用该边界，无需单独合成）
     ///   6key (8n): 墙 红 绿 蓝 空 红 绿 蓝 墙
     /// 例如 6key 的 8/16/24 宽对应 u = 1/2/3。
     ///
     /// 红绿蓝线按普通 Slide 渲染：一条 Slide 正好给出红（左边界）、绿（中心）、蓝（右边界）三条线，
-    /// 因此彩色线按 3 条一组切成 Slide，左右边界则由场地 Slide 自己绘制。
+    /// 因此彩色线按 3 条一组切成 Slide（4key 用缺少一种颜色的 Slide），左右边界则由场地 Slide 自己绘制。
     /// </summary>
     public static class HoldVariants
     {
@@ -91,8 +91,7 @@ namespace Ched.Core.Notes
         /// <summary>
         /// 返回每条内部 Slide 覆盖的彩色线序号（闭区间，从 1 数起，对应位置 1u…Ku）。
         /// 3key: 1-3；5key: 1-3 与 3-5（第 3 条线同时是前一条的蓝终点与后一条的红起点）；
-        /// 6key: 1-3 与 5-7（第 4 格为空）。
-        /// 4key（红 绿 空 绿 蓝）切不出等距的三线组：不生成内部 Slide，线见 TryGetKey4LineAt。
+        /// 6key: 1-3 与 5-7（第 4 格为空）；4key: 1-3（缺蓝）与 3-5（缺红），见 GetSlideMissingColors。
         /// </summary>
         private static int[,] GetSlideRanges(HoldVariant variant)
         {
@@ -100,6 +99,8 @@ namespace Ched.Core.Notes
             {
                 case HoldVariant.Key3:
                     return new[,] { { 1, 3 } };
+                case HoldVariant.Key4:
+                    return new[,] { { 1, 3 }, { 3, 5 } };
                 case HoldVariant.Key5:
                     return new[,] { { 1, 3 }, { 3, 5 } };
                 case HoldVariant.Key6:
@@ -107,6 +108,14 @@ namespace Ched.Core.Notes
                 default:
                     return new int[0, 0];
             }
+        }
+
+        /// <summary>与 GetSlideRanges 一一对应的内部 Slide 缺少的颜色。</summary>
+        private static SlideMissingColor GetSlideMissingColor(HoldVariant variant, int index)
+        {
+            if (variant == HoldVariant.Key4)
+                return index == 0 ? SlideMissingColor.Blue : SlideMissingColor.Red;
+            return SlideMissingColor.None;
         }
 
         /// <summary>
@@ -140,7 +149,7 @@ namespace Ched.Core.Notes
 
         /// <summary>
         /// 4key（墙 红 绿 空 绿 蓝 墙）的彩色线：红 1u、绿 2u(序号0) 与 4u(序号1)、蓝 5u。
-        /// 切不出三线组，所以不生成内部 Slide，线直接由 PATTERN 提供（检查时也不替换）。
+        /// 与编译出的两条缺色 Slide 位置一致（蓝只有一条，所以序号与 Slide 下标不对应，改绑见 FindCompiledSlide）。
         /// </summary>
         private static bool TryGetKey4LineAt(LineKind kind, int ordinal, out float at)
         {
@@ -165,23 +174,24 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 4key 的彩色线（种类与 lane 坐标），供编辑器预览描画。
+        /// PATTERN 上 (kind, ordinal) 这条线在编译结果中落在哪条 Slide 上（按位置匹配）。墙对应场地 Slide，找不到返回 null。
         /// </summary>
-        public static IEnumerable<KeyValuePair<LineKind, float>> GetKey4Lines(Hold hold)
+        public static Slide FindCompiledSlide(Hold hold, CompileResult result, LineKind kind, int ordinal)
         {
-            if (hold.Variant != HoldVariant.Key4) yield break;
-            var lines = new[] { Tuple.Create(LineKind.Red, 0), Tuple.Create(LineKind.Green, 0), Tuple.Create(LineKind.Green, 1), Tuple.Create(LineKind.Blue, 0) };
-            foreach (var line in lines)
+            if (kind == LineKind.LeftSide || kind == LineKind.RightSide) return result.Field;
+            float position;
+            if (!TryGetLinePosition(hold, kind, ordinal, out position)) return null;
+            foreach (var slide in result.Slides)
             {
-                float position;
-                if (TryGetLinePosition(hold, line.Item1, line.Item2, out position))
-                    yield return new KeyValuePair<LineKind, float>(line.Item1, position);
+                float slidePosition;
+                if (slide.TryGetLinePosition(kind, 0, hold.StartTick, out slidePosition) && Math.Abs(slidePosition - position) < 1e-3f)
+                    return slide;
             }
+            return null;
         }
 
         /// <summary>
         /// 把变体 HOLD 编译为一条覆盖它的场地 Slide 和若干普通 Slide（红绿蓝线）。调用前须保证变体可用且宽度合法。
-        /// 4key 没有内部 Slide，只返回场地（编辑器预览用；Ongeki 检查不替换 4key）。
         /// </summary>
         public static CompileResult Compile(Hold hold)
         {
@@ -200,7 +210,7 @@ namespace Ched.Core.Notes
             {
                 int from = ranges[i, 0];
                 int to = ranges[i, 1];
-                var slide = new Slide { StartTick = hold.StartTick };
+                var slide = new Slide { StartTick = hold.StartTick, MissingColor = GetSlideMissingColor(hold.Variant, i) };
                 slide.SetPosition(hold.LaneIndex + from * unit, (to - from) * unit);
                 slide.StepNotes.Add(CreateStep(slide, hold.Duration));
                 slides.Add(slide);
