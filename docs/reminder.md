@@ -19,10 +19,12 @@ Bell视觉位置左偏0.5格
 子弹
 导出（Claude真太通人性了不得不说）
 chunithm有关的code deletion，含airAction，Crush，AirSlide，Air
+单独的红色蓝色绿色
+plugins：slide合并的修改、Slide分割的修改，部分组件的删除
 
 ————————待办————————
 
 1.视觉优化&视觉超优化（postpone）
-2.plugins：slide合并的修改、Slide分割的修改，部分组件的删除
-3.谱面Line化/Line是只有左边缘的slide/Line合并/为导出做准备/个别Line的贝塞尔（存疑）
-4.ExFlick
+2.ExFlick
+3.无需保留：编辑/EX化选区；编辑/插件/删除脱绑音符
+4.bell套用bullet

@@ -21,7 +21,7 @@ namespace Ched.UI
         private const int Padding = 24, LabelWidth = 180, MeasureWidth = 40, LabelGap = 4, ColumnGap = 8;
         /// <summary>图片用 C2S 中标记 PinkPurpleField 变体 Slide 的中线令牌。</summary>
         internal const string FieldPinkPurpleToken = "FLDPP";
-        /// <summary>图片用 C2S 中 Slide 第 9 列：缺少的颜色（NOR / NOG / NOB / NORG / NORB）。</summary>
+        /// <summary>图片用 C2S 中 Slide 第 9 列：缺少的颜色（NOR / NOG / NOB / NORG / NORB / NOGB）。</summary>
         private const string MissingColorTokenPrefix = "NO";
 
         internal static string ToMissingColorToken(SlideMissingColor missing)
@@ -33,6 +33,7 @@ namespace Ched.UI
                 case SlideMissingColor.Blue: return MissingColorTokenPrefix + "B";
                 case SlideMissingColor.RedGreen: return MissingColorTokenPrefix + "RG";
                 case SlideMissingColor.RedBlue: return MissingColorTokenPrefix + "RB";
+                case SlideMissingColor.GreenBlue: return MissingColorTokenPrefix + "GB";
                 default: return "";
             }
         }

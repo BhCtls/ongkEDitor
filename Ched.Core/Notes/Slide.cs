@@ -29,7 +29,8 @@ namespace Ched.Core.Notes
         Green = 2,
         Blue = 3,
         RedGreen = 4,
-        RedBlue = 5
+        RedBlue = 5,
+        GreenBlue = 6
     }
 
     public static class SlideMissingColors
@@ -37,7 +38,7 @@ namespace Ched.Core.Notes
         public static readonly SlideMissingColor[] All =
         {
             SlideMissingColor.None, SlideMissingColor.Red, SlideMissingColor.Green,
-            SlideMissingColor.Blue, SlideMissingColor.RedGreen, SlideMissingColor.RedBlue
+            SlideMissingColor.Blue, SlideMissingColor.RedGreen, SlideMissingColor.RedBlue, SlideMissingColor.GreenBlue
         };
 
         public static string DisplayName(SlideMissingColor missing)
@@ -46,6 +47,7 @@ namespace Ched.Core.Notes
             {
                 case SlideMissingColor.RedGreen: return "Red&Green";
                 case SlideMissingColor.RedBlue: return "Red&Blue";
+                case SlideMissingColor.GreenBlue: return "Green&Blue";
                 default: return missing.ToString();
             }
         }
@@ -58,9 +60,9 @@ namespace Ched.Core.Notes
                 case LineKind.Red:
                     return missing == SlideMissingColor.Red || missing == SlideMissingColor.RedGreen || missing == SlideMissingColor.RedBlue;
                 case LineKind.Green:
-                    return missing == SlideMissingColor.Green || missing == SlideMissingColor.RedGreen;
+                    return missing == SlideMissingColor.Green || missing == SlideMissingColor.RedGreen || missing == SlideMissingColor.GreenBlue;
                 case LineKind.Blue:
-                    return missing == SlideMissingColor.Blue || missing == SlideMissingColor.RedBlue;
+                    return missing == SlideMissingColor.Blue || missing == SlideMissingColor.RedBlue || missing == SlideMissingColor.GreenBlue;
                 default:
                     return false;
             }

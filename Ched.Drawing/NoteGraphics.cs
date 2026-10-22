@@ -412,6 +412,131 @@ namespace Ched.Drawing
             g.SmoothingMode = prevMode;
         }
 
+        /// <summary>
+        /// FLICK を描画します（Y 軸朝上の座標系）。横条 + 立在横条上的三道斜杠，斜杠朝滑动方向。
+        /// </summary>
+        /// <param name="rect">音符的矩形</param>
+        /// <param name="direction">滑动方向</param>
+        /// <param name="laneUnit">1 lane 的宽度</param>
+        /// <param name="noteHeight">短音符的高度</param>
+        /// <param name="borderColor">横条的边框色</param>
+        public static void DrawFlick(this Graphics g, RectangleF rect, FlickDirection direction, float laneUnit, float noteHeight, GradientColor borderColor)
+        {
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = rect.Left + rect.Width / 2;
+            float cy = rect.Top + rect.Height / 2;
+            float halfW = Math.Max(rect.Width, laneUnit * 2) / 2;
+            float dir = direction == FlickDirection.Left ? -1 : 1;
+
+            // 横条压在判定线上，与普通 note 同高的直角矩形 + 标准边框：橙色边、黄色中心
+            float barHeight = rect.Height;
+            var bar = new RectangleF(cx - halfW, cy - barHeight / 2, halfW * 2, barHeight);
+            var barEdge = Color.FromArgb(255, 140, 30);
+            var barMiddle = Color.FromArgb(255, 230, 120);
+            float borderWidth = barHeight * 0.1f;
+            using (var brush = new LinearGradientBrush(bar, barEdge, barMiddle, LinearGradientMode.Vertical))
+            using (var edgeBrush = new LinearGradientBrush(bar.Expand(borderWidth), borderColor.DarkColor, borderColor.LightColor, LinearGradientMode.Vertical))
+            using (var edge = new Pen(edgeBrush, borderWidth))
+            {
+                brush.InterpolationColors = new ColorBlend(3)
+                {
+                    Colors = new[] { barEdge, barMiddle, barEdge },
+                    Positions = new[] { 0f, 0.5f, 1f }
+                };
+                g.FillRectangle(brush, bar);
+                g.DrawRectangle(edge, bar.X, bar.Y, bar.Width, bar.Height);
+            }
+
+            // 立在横条上的三道粗斜杠：向右为 "\\\"，向左镜像为 "///"；后方红、前方黄
+            float spacing = Math.Min(laneUnit * 2, halfW * 0.6f);
+            float thickness = laneUnit * 0.6f;
+            float bottom = cy + barHeight / 2;
+            float top = bottom + noteHeight * 3;
+            float slant = (top - bottom) * 0.4f;
+            // 整组靠横条的滑动方向一端对齐（向左靠左端，向右靠右端）
+            float groupCx = cx + dir * (halfW - spacing - slant / 2 - thickness / 2);
+            var strokeColors = new[] { Color.FromArgb(225, 45, 35), Color.FromArgb(255, 130, 30), Color.FromArgb(255, 220, 50) };
+            for (int k = -1; k <= 1; k++)
+            {
+                float x = groupCx + k * dir * spacing;
+                // 斜杠的上端在后方，下端在前方
+                var stroke = new[]
+                {
+                    new PointF(x - dir * slant / 2 - thickness / 2, top),
+                    new PointF(x - dir * slant / 2 + thickness / 2, top),
+                    new PointF(x + dir * slant / 2 + thickness / 2, bottom),
+                    new PointF(x + dir * slant / 2 - thickness / 2, bottom)
+                };
+                var color = strokeColors[k + 1];
+                using (var brush = new SolidBrush(color))
+                using (var edge = new Pen(BlendColor(color, Color.Black, 0.4f), 1) { LineJoin = LineJoin.Round })
+                {
+                    g.FillPolygon(brush, stroke);
+                    g.DrawPolygon(edge, stroke);
+                }
+            }
+            g.SmoothingMode = prevMode;
+        }
+
+        /// <summary>EX化（CHIP/LONG、exside）用的半透明金色粗线，上面再叠原色线。</summary>
+        public static readonly Color ExEdgeColor = Color.FromArgb(120, 255, 236, 68);
+
+        /// <summary>
+        /// chip（以及 long 的头尾）的形状。红绿蓝线上是以线为中心的小平行四边形（parallelogram 为 false 时为矩形）；
+        /// 墙上是贴着墙、向场内伸出的梯形（墙侧较高）。
+        /// </summary>
+        public static PointF[] GetLineBoundShape(LineKind kind, float x, float y, float width, float height, bool parallelogram = true)
+        {
+            float h = height;
+            float w = width;
+            if (kind == LineKind.LeftSide || kind == LineKind.RightSide)
+            {
+                float inward = kind == LineKind.LeftSide ? 1 : -1;
+                return new[]
+                {
+                    new PointF(x, y - h * 0.5f),
+                    new PointF(x + inward * w, y - h * 0.25f),
+                    new PointF(x + inward * w, y + h * 0.25f),
+                    new PointF(x, y + h * 0.5f)
+                };
+            }
+            float skew = parallelogram ? h * 0.5f : 0;
+            return new[]
+            {
+                new PointF(x - w / 2 + skew, y - h / 2),
+                new PointF(x + w / 2 + skew, y - h / 2),
+                new PointF(x + w / 2 - skew, y + h / 2),
+                new PointF(x - w / 2 - skew, y + h / 2)
+            };
+        }
+
+        /// <summary>
+        /// chip 形状（<see cref="GetLineBoundShape"/>）を塗ります。白い縁 + 中央の明るい横線、EX は金色の縁を重ねる。
+        /// </summary>
+        public static void FillLineBoundShape(this Graphics g, PointF[] shape, Color color, bool isEx = false)
+        {
+            using (var brush = new SolidBrush(color))
+            using (var edge = new Pen(Color.White, 1))
+            {
+                g.FillPolygon(brush, shape);
+                if (isEx)
+                {
+                    using (var exEdge = new Pen(ExEdgeColor, 2.5f) { LineJoin = LineJoin.Round })
+                        g.DrawPolygon(exEdge, shape);
+                }
+                g.DrawPolygon(edge, shape);
+                // 中间的横线：左右两边中点的连线，两端各缩进 20%，不碰到边
+                var left = new PointF((shape[0].X + shape[3].X) / 2, (shape[0].Y + shape[3].Y) / 2);
+                var right = new PointF((shape[1].X + shape[2].X) / 2, (shape[1].Y + shape[2].Y) / 2);
+                const float inset = 0.2f;
+                var from = new PointF(left.X + (right.X - left.X) * inset, left.Y + (right.Y - left.Y) * inset);
+                var to = new PointF(right.X - (right.X - left.X) * inset, right.Y - (right.Y - left.Y) * inset);
+                using (var bar = new Pen(BlendColor(color, Color.White, 0.6f), 2) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawLine(bar, from, to);
+            }
+        }
+
         private static Color BlendColor(Color color, Color target, float t)
         {
             return Color.FromArgb(color.A,
