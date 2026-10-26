@@ -154,6 +154,8 @@ namespace Ched.UI.Shortcuts
 
             RegisterShortcut(Commands.SelectAll, Keys.Control | Keys.A);
 
+            RegisterShortcut(Commands.FlipSelectedNotes, Keys.Control | Keys.M);
+
             RegisterShortcut(Commands.RemoveSelectedNotes, Keys.Delete);
 
             RegisterShortcut(Commands.PlayPreview, Keys.Space);

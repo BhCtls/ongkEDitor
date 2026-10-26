@@ -16,7 +16,65 @@ namespace Ched.Core.Notes
         /// <summary>普通 Slide（左红/右蓝/中绿）。</summary>
         Normal = 0,
         /// <summary>场地 Slide：左边界粉色、右边界紫色、腹部黑色，在最底层渲染。</summary>
-        PinkPurpleField = 1
+        Field = 1,
+        /// <summary>
+        /// 激光 Slide（BMS/BMN/BME）：渲染为半透明紫色光束，没有可绑定的线。
+        /// 各点宽度对应 widthID，见 <see cref="BeamWidths"/>。
+        /// <see cref="Slide.BeamShootOffset"/> 不为 0 的即倾斜激光（OBS/OBN/OBE）。
+        /// </summary>
+        Beam = 2
+    }
+
+    /// <summary>
+    /// 激光的宽度档位（widthID 1〜5）。OGKR 的 widthJudge / widthDraw 以 XUnit 计，为 Ched 宽度的 2 倍：
+    /// <code>
+    /// widthID  widthJudge  widthDraw  Ched 宽度
+    /// 1        4           2          2
+    /// 2        6           3          3
+    /// 3        8           4          4
+    /// 4        16          12         8
+    /// 5        24          20         12
+    /// </code>
+    /// Slide 各点的宽度即 widthJudge / 2；不在表中的宽度导出时取最接近的档位。
+    /// </summary>
+    public static class BeamWidths
+    {
+        private static readonly int[] JudgeWidths = { 4, 6, 8, 16, 24 };
+        private static readonly int[] DrawWidths = { 2, 3, 4, 12, 20 };
+
+        /// <summary>widthID 1〜5 对应的 Ched 宽度（widthJudge / 2）。</summary>
+        public static readonly int[] LaneWidths = { 2, 3, 4, 8, 12 };
+
+        /// <summary>新建激光的默认宽度（widthID 1）。</summary>
+        public const int DefaultWidth = 2;
+
+        public static bool IsValidWidth(int width)
+        {
+            return Array.IndexOf(LaneWidths, width) >= 0;
+        }
+
+        /// <summary>最接近 width（Ched 宽度，可为插值得到的小数）的 widthID（1〜5）。</summary>
+        public static int NearestWidthId(float width)
+        {
+            width = Math.Abs(width);
+            int best = 0;
+            for (int i = 1; i < LaneWidths.Length; i++)
+                if (Math.Abs(LaneWidths[i] - width) < Math.Abs(LaneWidths[best] - width)) best = i;
+            return best + 1;
+        }
+
+        /// <summary>最接近 width 的合法 Ched 宽度。</summary>
+        public static int NearestWidth(int width)
+        {
+            return LaneWidths[NearestWidthId(width) - 1];
+        }
+
+        /// <summary>widthDraw / widthJudge：渲染时光束核心占判定宽度的比例。</summary>
+        public static float DrawRatio(float width)
+        {
+            int index = NearestWidthId(width) - 1;
+            return DrawWidths[index] / (float)JudgeWidths[index];
+        }
     }
 
     /// <summary>
@@ -67,6 +125,19 @@ namespace Ched.Core.Notes
                     return false;
             }
         }
+
+        /// <summary>左右镜像后的缺色：红(左缘)↔蓝(右缘)互换，绿不变。</summary>
+        public static SlideMissingColor Mirror(SlideMissingColor missing)
+        {
+            switch (missing)
+            {
+                case SlideMissingColor.Red: return SlideMissingColor.Blue;
+                case SlideMissingColor.Blue: return SlideMissingColor.Red;
+                case SlideMissingColor.RedGreen: return SlideMissingColor.GreenBlue;
+                case SlideMissingColor.GreenBlue: return SlideMissingColor.RedGreen;
+                default: return missing;
+            }
+        }
     }
 
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
@@ -88,6 +159,9 @@ namespace Ched.Core.Notes
         private SlideVariant variant;
         [Newtonsoft.Json.JsonProperty]
         private SlideMissingColor missingColor;
+        // 曾以 int? 保存（null = 普通激光），读到 null 时忽略、保持 0
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        private int beamShootOffset;
         [Newtonsoft.Json.JsonProperty]
         private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
         [Newtonsoft.Json.JsonProperty]
@@ -151,12 +225,36 @@ namespace Ched.Core.Notes
             set { missingColor = Enum.IsDefined(typeof(SlideMissingColor), value) ? value : SlideMissingColor.None; }
         }
 
+        /// <summary>是否为场地 Slide（有左右墙、可标记 exside）。</summary>
+        public bool IsField
+        {
+            get { return Variant == SlideVariant.Field; }
+        }
+
+        /// <summary>是否为激光。激光没有可绑定的线，也不导出为轨道。</summary>
+        public bool IsBeam
+        {
+            get { return Variant == SlideVariant.Beam; }
+        }
+
         /// <summary>
-        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙，普通 Slide 为红绿蓝中未缺少的线。
+        /// 获取或设置激光的发射位置偏移 shootPosXUnitOffset（OGKR XUnit，Ched 宽度的 2 倍）：
+        /// 以起点的水平中心为基准偏移这么多 XUnit 作为固定发射位置。
+        /// 0 为普通激光（BMS），不为 0 即倾斜激光（OBS）。仅对 Beam 有效。
+        /// </summary>
+        public int BeamShootOffset
+        {
+            get { return beamShootOffset; }
+            set { beamShootOffset = value; }
+        }
+
+        /// <summary>
+        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙，激光没有线，普通 Slide 为红绿蓝中未缺少的线。
         /// </summary>
         public bool HasLine(LineKind kind)
         {
-            if (Variant != SlideVariant.Normal) return kind == LineKind.LeftSide || kind == LineKind.RightSide;
+            if (IsBeam) return false;
+            if (IsField) return kind == LineKind.LeftSide || kind == LineKind.RightSide;
             if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
             return !SlideMissingColors.Lacks(MissingColor, kind);
         }
@@ -197,19 +295,6 @@ namespace Ched.Core.Notes
             if (string.IsNullOrWhiteSpace(name)) return null;
             var color = LaneColorHelper.FromDisplayName(name);
             return color.HasValue ? LaneColorHelper.ToDisplayName(color.Value) : null;
-        }
-
-        /// <summary>
-        /// 获取表示音符类型的字符串。
-        /// </summary>
-        public string Notetype
-        {
-            get
-            {
-                if (IsFitCurve) return "SlideCurve";
-                if (StepNotes.Any(p => p.IsCurve)) return "SlideCurve";
-                return "Slide";
-            }
         }
 
         /// <summary>
@@ -295,16 +380,6 @@ namespace Ched.Core.Notes
         #region 位置验证
 
         /// <summary>
-        /// 检查 IsFitCurve 上下文中的互斥约束。
-        /// IsFitCurve 当前表示 zigzag 编织模板；IsCurve StepTap 仍可存在，
-        /// 但 zigzag 生成只读取 Slide 的起点、宽度与总时长。
-        /// </summary>
-        protected void CheckCurveExclusivity()
-        {
-            // IsFitCurve 与 IsCurve StepTap 可以共存；生成 zigzag 时控制点只参与确定总时长。
-        }
-
-        /// <summary>
         /// 验证起始轨道位置和宽度是否合法。
         /// </summary>
         /// <param name="startLaneIndex">起始轨道编号。</param>
@@ -312,19 +387,21 @@ namespace Ched.Core.Notes
         /// <exception cref="ArgumentOutOfRangeException">位置或宽度超出有效范围时抛出。</exception>
         protected void CheckPosition(int startLaneIndex, int startWidth)
         {
-            CheckCurveExclusivity();
-            var nonCurveSteps = StepNotes.Where(p => !p.IsCurve).ToList();
-            int maxRightOffset = Math.Max(0, nonCurveSteps.Count == 0 ? 0 : nonCurveSteps.Max(p => p.LaneIndexOffset + p.WidthChange));
-            if (startWidth < Math.Abs(Math.Min(0, nonCurveSteps.Count == 0 ? 0 : nonCurveSteps.Min(p => p.WidthChange))) + 1 || startLaneIndex + startWidth + maxRightOffset > Constants.LaneMaxExclusive)
+            if (startWidth < 1)
                 throw new ArgumentOutOfRangeException("startWidth", "Invalid note width.");
-
-            if (nonCurveSteps.Any(p =>
-            {
-                int laneIndex = startLaneIndex + p.LaneIndexOffset;
-                return laneIndex < Constants.LaneMin || laneIndex + (startWidth + p.WidthChange) > Constants.LaneMaxExclusive;
-            })) throw new ArgumentOutOfRangeException("startLaneIndex", "Invalid lane index.");
-            if (startLaneIndex < Constants.LaneMin || startLaneIndex + startWidth > Constants.LaneMaxExclusive)
+            if (!IsValidPosition(startLaneIndex, startWidth))
                 throw new ArgumentOutOfRangeException("startLaneIndex", "Invalid lane index.");
+        }
+
+        /// <summary>
+        /// 起点放在 (startLaneIndex, startWidth) 时，起点与各非曲线 StepTap 是否都在轨道范围内。
+        /// 起点宽度须 >= 1；StepTap 宽度可为 0 或负数（右端在左端左侧），只要求两端都在范围内。
+        /// </summary>
+        public bool IsValidPosition(int startLaneIndex, int startWidth)
+        {
+            if (startWidth < 1) return false;
+            if (startLaneIndex < Constants.LaneMin || startLaneIndex + startWidth > Constants.LaneMaxExclusive) return false;
+            return StepNotes.Where(p => !p.IsCurve).All(p => StepTap.IsWithinLanes(startLaneIndex + p.LaneIndexOffset, startWidth + p.WidthChange));
         }
 
         #endregion
@@ -344,8 +421,8 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 翻转此 Slide。exSide 区间以 tick（而非 lane 位置）保存，翻转不改变 LeftSide/RightSide 的含义
-        /// （始终是起点边/终点边），因此不需要在这里处理。
+        /// 左右镜像此 Slide。红线始终在左缘、蓝线始终在右缘，所以几何翻转后原来的蓝线落在红线的位置：
+        /// 缺色红↔蓝互换，左右墙上的 exside 区间也互换，使结果是完整的镜像（绑在线上的音符由调用方换线）。
         /// </summary>
         public void Flip()
         {
@@ -354,6 +431,11 @@ namespace Ched.Core.Notes
             {
                 step.LaneIndexOffset = -step.LaneIndexOffset - step.WidthChange;
             }
+            beamShootOffset = -beamShootOffset;
+            missingColor = SlideMissingColors.Mirror(missingColor);
+            var left = exSideLeftRanges;
+            exSideLeftRanges = exSideRightRanges;
+            exSideRightRanges = left;
         }
 
         /// <summary>
@@ -412,6 +494,7 @@ namespace Ched.Core.Notes
                 CenterlineColorName = CenterlineColorName,
                 Variant = Variant,
                 MissingColor = MissingColor,
+                BeamShootOffset = BeamShootOffset,
                 IsFitCurve = false,
                 // exside 的作用时间（tick）原样带到两条新生成的 Slide 上
                 exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
@@ -510,473 +593,6 @@ namespace Ched.Core.Notes
             step.SetPosition(laneOffset, width - strand.StartWidth);
             strand.StepNotes.Add(step);
         }
-
-        #endregion
-
-        #region Disabled legacy IsFitCurve Hermite interpolation
-
-#if false
-
-        /// <summary>
-        /// 将 IsFitCurve 模式下的路径点通过形状保持三次 Hermite 样条进行插值，
-        /// 生成经过起点、终点和所有中间锚点的 C1 连续曲线路径。
-        /// 中间锚点数量不做限制；起点和终点只作为样条端点参与计算。
-        /// lane 与 width 都以 tick 为参数进行 PCHIP/Fritsch-Carlson 插值。
-        /// width 在路径点单调时保持单调，等宽路径点会得到零宽度切线，避免边界毛刺。
-        /// </summary>
-        public List<StepTap> BakeFitCurve()
-        {
-            var nonCurveSteps = StepNotes.Where(p => !p.IsCurve).OrderBy(p => p.TickOffset).ToList();
-            if (nonCurveSteps.Count < 1) return new List<StepTap>();
-
-            var fitPoints = new List<FitPoint>
-            {
-                new FitPoint(StartLaneIndex, StartTick, StartWidth)
-            };
-            foreach (var step in nonCurveSteps)
-            {
-                var point = new FitPoint(step.LaneIndex, step.Tick, step.Width);
-                if (point.Tick <= fitPoints[fitPoints.Count - 1].Tick)
-                {
-                    fitPoints[fitPoints.Count - 1] = point;
-                    continue;
-                }
-                fitPoints.Add(point);
-            }
-
-            if (fitPoints.Count < 2) return new List<StepTap>();
-
-            double[] ticks = fitPoints.Select(p => p.Tick).ToArray();
-            double[] lanes = fitPoints.Select(p => p.Lane).ToArray();
-            double[] widths = fitPoints.Select(p => p.Width).ToArray();
-            double[] laneSlopes = CalculateShapePreservingSlopes(ticks, lanes);
-            double[] widthSlopes = CalculateShapePreservingSlopes(ticks, widths);
-
-            var fitPositions = new List<NotePosition>
-            {
-                new NotePosition
-                {
-                    Tick = StartTick,
-                    LaneIndex = StartLaneIndex,
-                    Width = StartWidth,
-                    IsVisible = true,
-                    IsProtected = true
-                }
-            };
-
-            for (int i = 0; i < fitPoints.Count - 1; i++)
-            {
-                double h = ticks[i + 1] - ticks[i];
-                var samplePoints = new List<FitSample>();
-                for (int s = 0; s <= FitCurveSampleCount; s++)
-                {
-                    double t = s / (double)FitCurveSampleCount;
-                    double lane = EvaluateCubicHermite(lanes[i], lanes[i + 1], laneSlopes[i], laneSlopes[i + 1], h, t);
-                    double width = EvaluateCubicHermite(widths[i], widths[i + 1], widthSlopes[i], widthSlopes[i + 1], h, t);
-                    double tick = ticks[i] + h * t;
-                    samplePoints.Add(new FitSample(lane, tick, width));
-                }
-
-                var simplified = RemoveIllegalFitSamples(samplePoints);
-
-                foreach (var rp in simplified)
-                {
-                    if (rp.Tick != StartTick)
-                    {
-                        fitPositions.Add(rp);
-                    }
-                }
-            }
-
-            // Preserve original non-curve points so the baked result still passes
-            // through every edited width/lane point, including intermediate anchors.
-            foreach (var point in nonCurveSteps)
-            {
-                fitPositions.Add(new NotePosition
-                {
-                    Tick = point.Tick,
-                    LaneIndex = point.LaneIndex,
-                    Width = point.Width,
-                    IsVisible = point.IsVisible,
-                    IsProtected = true
-                });
-            }
-
-            return ApplyVisualConvexityFilter(fitPositions)
-                .Where(p => p.Tick != StartTick)
-                .Select(p => CreateBakedFitStep(p.LaneIndex, p.Tick, p.Width, p.IsVisible))
-                .ToList();
-        }
-
-        /// <summary>
-        /// 简化 IsFitCurve 插值点。lane 与 width 已经由同一 Hermite 参数采样得到。
-        /// </summary>
-        private List<NotePosition> RemoveIllegalFitSamples(List<FitSample> resultList)
-        {
-            const int TickThreshold = 40;
-            const double LaneEpsilon = 1e-9;
-
-            int LastTick = (int)resultList[resultList.Count - 1].Tick;
-            int FirstTick = (int)resultList[0].Tick;
-            int tickUnit = Math.Max(1, BaseTick);
-            var tickSet = new HashSet<int>();
-            var resList = new List<NotePosition>();
-
-            int? prevLaneIndex = (int)Math.Round(resultList[0].Lane);
-            int? prevWidth = Math.Max(1, (int)Math.Round(resultList[0].Width));
-            int prevTick = FirstTick;
-
-            for (int sampleIndex = 1; sampleIndex < resultList.Count - 1; sampleIndex++)
-            {
-                var tuple = resultList[sampleIndex];
-                double roundedLaneIndex = Math.Round(tuple.Lane, 2);
-                double nearestLaneIndex = Math.Round(roundedLaneIndex);
-                bool isLaneGridAligned = Math.Abs(roundedLaneIndex - nearestLaneIndex) <= LaneEpsilon;
-
-                int laneIndex = (int)Math.Round(tuple.Lane);
-                int tick = (int)Math.Round(tuple.Tick / tickUnit) * tickUnit;
-                int width = (int)Math.Round(tuple.Width);
-                if (width < 1) width = 1;
-
-                bool isSlopeTriggered = !isLaneGridAligned
-                    && IsSlopeTriggeredGridStep(resultList, sampleIndex, laneIndex, width, prevLaneIndex, prevWidth);
-                if (!isLaneGridAligned && !isSlopeTriggered) continue;
-
-                // 边界钳制：laneIndex < LaneMin 则左移 + 收缩宽度
-                if (laneIndex < Constants.LaneMin)
-                {
-                    int newWidth = laneIndex + width - Constants.LaneMin;
-                    if (newWidth < 1) continue;
-                    width = newWidth;
-                    laneIndex = Constants.LaneMin;
-                }
-                // 右边界钳制
-                if (laneIndex + width > Constants.LaneMaxExclusive)
-                {
-                    int newWidth = Constants.LaneMaxExclusive - (int)laneIndex;
-                    if (newWidth < 1) continue;
-                    width = newWidth;
-                }
-
-                // 核心简化条件
-                bool keep = laneIndex >= Constants.LaneMin
-                    && laneIndex + width <= Constants.LaneMaxExclusive
-                    && !tickSet.Contains(tick)
-                    && tick != 0
-                    && LastTick - tick > TickThreshold
-                    && tick > FirstTick
-                    && (!prevLaneIndex.HasValue
-                        || laneIndex != prevLaneIndex.Value
-                        || width != prevWidth.Value
-                        || tick >= prevTick + TickThreshold);
-
-                if (keep)
-                {
-                    tickSet.Add(tick);
-                    prevLaneIndex = laneIndex;
-                    prevWidth = width;
-                    prevTick = tick;
-                    resList.Add(new NotePosition
-                    {
-                        Tick = tick,
-                        LaneIndex = laneIndex,
-                        Width = width,
-                        IsVisible = false,
-                        IsProtected = false,
-                        IsSlopeTriggered = isSlopeTriggered
-                    });
-                }
-            }
-
-            return resList;
-        }
-
-        private bool IsSlopeTriggeredGridStep(
-            List<FitSample> samples,
-            int index,
-            int laneIndex,
-            int width,
-            int? prevLaneIndex,
-            int? prevWidth)
-        {
-            if (!prevLaneIndex.HasValue || !prevWidth.HasValue) return false;
-
-            int rightIndex = laneIndex + width;
-            int prevRightIndex = prevLaneIndex.Value + prevWidth.Value;
-            int leftDelta = laneIndex - prevLaneIndex.Value;
-            int rightDelta = rightIndex - prevRightIndex;
-            int widthDelta = width - prevWidth.Value;
-            if (leftDelta == 0 && rightDelta == 0 && widthDelta == 0) return false;
-            if (Math.Abs(leftDelta) > 1
-                || Math.Abs(rightDelta) > 1
-                || Math.Abs(widthDelta) > 1)
-            {
-                return false;
-            }
-
-            var sample = samples[index];
-            double leftDistance = Math.Abs(sample.Lane - laneIndex);
-            double rightDistance = Math.Abs(sample.Lane + sample.Width - rightIndex);
-            if (Math.Min(leftDistance, rightDistance) > SlopeTriggeredGridTolerance
-                && leftDistance + rightDistance > SlopeTriggeredGridTolerance * 2.0)
-            {
-                return false;
-            }
-
-            double leftSlope = GetLocalBoundarySlope(samples, index, false);
-            double rightSlope = GetLocalBoundarySlope(samples, index, true);
-            double widthSlope = GetLocalWidthSlope(samples, index);
-
-            return IsSlopeTriggeredAdvance(leftDelta, leftSlope)
-                || IsSlopeTriggeredAdvance(rightDelta, rightSlope)
-                || IsSlopeTriggeredAdvance(widthDelta, widthSlope);
-        }
-
-        private bool IsSlopeTriggeredAdvance(int gridDelta, double localSlope)
-        {
-            return gridDelta != 0
-                && Math.Sign(gridDelta) == Math.Sign(localSlope)
-                && Math.Abs(localSlope) >= SlopeTriggeredSlopeThreshold;
-        }
-
-        private List<NotePosition> ApplyVisualConvexityFilter(List<NotePosition> positions)
-        {
-            var points = NormalizeFitPositions(positions);
-            var protectedPoints = points.Where(p => p.IsProtected).ToList();
-            if (points.Count < 3 || protectedPoints.Count < 3) return points;
-
-            bool removed;
-            do
-            {
-                removed = false;
-                for (int i = 1; i < points.Count - 1; i++)
-                {
-                    if (!IsVisualConcavity(points, protectedPoints, i)) continue;
-
-                    int removeIndex = GetRemovableConcavityPointIndex(points, i);
-                    if (removeIndex < 0) continue;
-                    if (points[removeIndex].IsSlopeTriggered
-                        && IsSlopeTriggeredVariationAllowed(points, removeIndex))
-                    {
-                        continue;
-                    }
-                    points.RemoveAt(removeIndex);
-                    removed = true;
-                    break;
-                }
-            } while (removed);
-
-            return points;
-        }
-
-        private List<NotePosition> NormalizeFitPositions(List<NotePosition> positions)
-        {
-            var byTick = new Dictionary<int, NotePosition>();
-            foreach (var position in positions)
-            {
-                NotePosition existing;
-                if (!byTick.TryGetValue(position.Tick, out existing)
-                    || (!existing.IsProtected && position.IsProtected)
-                    || (existing.IsProtected == position.IsProtected))
-                {
-                    byTick[position.Tick] = position;
-                }
-            }
-
-            return byTick.Values.OrderBy(p => p.Tick).ToList();
-        }
-
-        private bool IsVisualConcavity(List<NotePosition> points, List<NotePosition> protectedPoints, int index)
-        {
-            return IsBoundaryConcavity(points, protectedPoints, index, false)
-                || IsBoundaryConcavity(points, protectedPoints, index, true);
-        }
-
-        private int GetRemovableConcavityPointIndex(List<NotePosition> points, int middleIndex)
-        {
-            if (!points[middleIndex].IsProtected) return middleIndex;
-
-            bool canRemovePrevious = !points[middleIndex - 1].IsProtected;
-            bool canRemoveNext = !points[middleIndex + 1].IsProtected;
-            if (!canRemovePrevious && !canRemoveNext) return -1;
-            if (canRemovePrevious && !canRemoveNext) return middleIndex - 1;
-            if (!canRemovePrevious) return middleIndex + 1;
-
-            int previousGap = points[middleIndex].Tick - points[middleIndex - 1].Tick;
-            int nextGap = points[middleIndex + 1].Tick - points[middleIndex].Tick;
-            return previousGap <= nextGap ? middleIndex - 1 : middleIndex + 1;
-        }
-
-        private bool IsSlopeTriggeredVariationAllowed(List<NotePosition> points, int index)
-        {
-            if (index <= 0 || index >= points.Count - 1) return false;
-
-            return IsBetween(points[index - 1].LaneIndex, points[index].LaneIndex, points[index + 1].LaneIndex)
-                && IsBetween(points[index - 1].LaneIndex + points[index - 1].Width,
-                    points[index].LaneIndex + points[index].Width,
-                    points[index + 1].LaneIndex + points[index + 1].Width)
-                && IsBetween(points[index - 1].Width, points[index].Width, points[index + 1].Width);
-        }
-
-        private bool IsBetween(int a, int b, int c)
-        {
-            return Math.Min(a, c) <= b && b <= Math.Max(a, c);
-        }
-
-        private bool IsBoundaryConcavity(List<NotePosition> points, List<NotePosition> protectedPoints, int index, bool rightBoundary)
-        {
-            int desiredTurn = GetDesiredBoundaryTurnSign(protectedPoints, points[index].Tick, rightBoundary);
-            if (desiredTurn == 0) return false;
-
-            int actualTurn = GetBoundaryTurnSign(points[index - 1], points[index], points[index + 1], rightBoundary);
-            return actualTurn != 0 && actualTurn != desiredTurn;
-        }
-
-        private int GetDesiredBoundaryTurnSign(List<NotePosition> protectedPoints, int tick, bool rightBoundary)
-        {
-            int segmentIndex = 0;
-            while (segmentIndex < protectedPoints.Count - 2 && protectedPoints[segmentIndex + 1].Tick < tick)
-            {
-                segmentIndex++;
-            }
-
-            var signs = new List<int>();
-            if (segmentIndex > 0)
-            {
-                signs.Add(GetBoundaryTurnSign(
-                    protectedPoints[segmentIndex - 1],
-                    protectedPoints[segmentIndex],
-                    protectedPoints[segmentIndex + 1],
-                    rightBoundary));
-            }
-            if (segmentIndex + 2 < protectedPoints.Count)
-            {
-                signs.Add(GetBoundaryTurnSign(
-                    protectedPoints[segmentIndex],
-                    protectedPoints[segmentIndex + 1],
-                    protectedPoints[segmentIndex + 2],
-                    rightBoundary));
-            }
-
-            var nonZeroSigns = signs.Where(p => p != 0).Distinct().ToList();
-            return nonZeroSigns.Count == 1 ? nonZeroSigns[0] : 0;
-        }
-
-        private int GetBoundaryTurnSign(NotePosition a, NotePosition b, NotePosition c, bool rightBoundary)
-        {
-            double dt1 = b.Tick - a.Tick;
-            double dt2 = c.Tick - b.Tick;
-            if (dt1 <= 0.0 || dt2 <= 0.0) return 0;
-
-            double slope1 = (GetBoundaryX(b, rightBoundary) - GetBoundaryX(a, rightBoundary)) / dt1;
-            double slope2 = (GetBoundaryX(c, rightBoundary) - GetBoundaryX(b, rightBoundary)) / dt2;
-            double diff = slope2 - slope1;
-            const double Epsilon = 1e-9;
-            if (Math.Abs(diff) < Epsilon) return 0;
-            return diff > 0.0 ? 1 : -1;
-        }
-
-        private double GetBoundaryX(NotePosition position, bool rightBoundary)
-        {
-            return rightBoundary ? position.LaneIndex + position.Width : position.LaneIndex;
-        }
-
-        private double GetLocalBoundarySlope(List<FitSample> samples, int index, bool rightBoundary)
-        {
-            int prevIndex = Math.Max(0, index - 1);
-            int nextIndex = Math.Min(samples.Count - 1, index + 1);
-            double dt = samples[nextIndex].Tick - samples[prevIndex].Tick;
-            if (dt <= 0.0) return 0.0;
-
-            return (GetBoundaryX(samples[nextIndex], rightBoundary) - GetBoundaryX(samples[prevIndex], rightBoundary)) / dt;
-        }
-
-        private double GetLocalWidthSlope(List<FitSample> samples, int index)
-        {
-            int prevIndex = Math.Max(0, index - 1);
-            int nextIndex = Math.Min(samples.Count - 1, index + 1);
-            double dt = samples[nextIndex].Tick - samples[prevIndex].Tick;
-            if (dt <= 0.0) return 0.0;
-
-            return (samples[nextIndex].Width - samples[prevIndex].Width) / dt;
-        }
-
-        private double GetBoundaryX(FitSample sample, bool rightBoundary)
-        {
-            return rightBoundary ? sample.Lane + sample.Width : sample.Lane;
-        }
-
-        private StepTap CreateBakedFitStep(int laneIndex, int tick, int width, bool isVisible)
-        {
-            var step = new StepTap(this)
-            {
-                TickOffset = tick - StartTick,
-                IsVisible = isVisible,
-                IsCurve = false
-            };
-            step.SetPosition(laneIndex - StartLaneIndex, width - StartWidth);
-            return step;
-        }
-
-        private static double[] CalculateShapePreservingSlopes(double[] x, double[] y)
-        {
-            int n = x.Length;
-            var slopes = new double[n];
-            if (n == 1) return slopes;
-
-            var h = new double[n - 1];
-            var delta = new double[n - 1];
-            for (int i = 0; i < n - 1; i++)
-            {
-                h[i] = x[i + 1] - x[i];
-                delta[i] = h[i] == 0.0 ? 0.0 : (y[i + 1] - y[i]) / h[i];
-            }
-
-            if (n == 2)
-            {
-                slopes[0] = delta[0];
-                slopes[1] = delta[0];
-                return slopes;
-            }
-
-            slopes[0] = CalculatePchipEndpointSlope(h[0], h[1], delta[0], delta[1]);
-            slopes[n - 1] = CalculatePchipEndpointSlope(h[n - 2], h[n - 3], delta[n - 2], delta[n - 3]);
-
-            for (int i = 1; i < n - 1; i++)
-            {
-                if (delta[i - 1] == 0.0 || delta[i] == 0.0 || Math.Sign(delta[i - 1]) != Math.Sign(delta[i]))
-                {
-                    slopes[i] = 0.0;
-                    continue;
-                }
-
-                double w1 = 2.0 * h[i] + h[i - 1];
-                double w2 = h[i] + 2.0 * h[i - 1];
-                slopes[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
-            }
-
-            return slopes;
-        }
-
-        private static double CalculatePchipEndpointSlope(double h0, double h1, double delta0, double delta1)
-        {
-            double slope = ((2.0 * h0 + h1) * delta0 - h0 * delta1) / (h0 + h1);
-            if (Math.Sign(slope) != Math.Sign(delta0)) return 0.0;
-            if (Math.Sign(delta0) != Math.Sign(delta1) && Math.Abs(slope) > Math.Abs(3.0 * delta0))
-                return 3.0 * delta0;
-            return slope;
-        }
-
-        private static double EvaluateCubicHermite(double y0, double y1, double slope0, double slope1, double h, double t)
-        {
-            double t2 = t * t;
-            double t3 = t2 * t;
-            return (2.0 * t3 - 3.0 * t2 + 1.0) * y0
-                + (t3 - 2.0 * t2 + t) * h * slope0
-                + (-2.0 * t3 + 3.0 * t2) * y1
-                + (t3 - t2) * h * slope1;
-        }
-#endif
 
         #endregion
 
@@ -1210,38 +826,6 @@ namespace Ched.Core.Notes
 
         #region 内部类型
 
-        private const int FitCurveSampleCount = 10000;
-        private const double SlopeTriggeredGridTolerance = 0.35;
-        private const double SlopeTriggeredSlopeThreshold = 1.0 / 180.0;
-
-        private class FitPoint
-        {
-            public double Lane { get; }
-            public double Tick { get; }
-            public double Width { get; }
-
-            public FitPoint(double lane, double tick, double width)
-            {
-                Lane = lane;
-                Tick = tick;
-                Width = width;
-            }
-        }
-
-        private class FitSample
-        {
-            public double Lane { get; }
-            public double Tick { get; }
-            public double Width { get; }
-
-            public FitSample(double lane, double tick, double width)
-            {
-                Lane = lane;
-                Tick = tick;
-                Width = width;
-            }
-        }
-
         /// <summary>
         /// 简化后的中继点位置信息。
         /// </summary>
@@ -1251,8 +835,6 @@ namespace Ched.Core.Notes
             public int LaneIndex { get; set; }
             public int Width { get; set; }
             public bool IsVisible { get; set; }
-            public bool IsProtected { get; set; }
-            public bool IsSlopeTriggered { get; set; }
         }
 
         [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
@@ -1346,14 +928,6 @@ namespace Ched.Core.Notes
                 set { isCurve = value; }
             }
 
-            /// <summary>
-            /// 获取表示此点类型的字符串。
-            /// </summary>
-            public string Notetype
-            {
-                get { return IsCurve ? "SlideCurve" : "Slide"; }
-            }
-
             public override bool IsTap { get { return false; } }
 
             public override int Tick { get { return ParentNote.StartTick + TickOffset; } }
@@ -1414,34 +988,27 @@ namespace Ched.Core.Notes
 
             /// <summary>
             /// 验证位置参数是否合法。
-            /// IsCurve 控制点允许超出轨道范围（贝塞尔曲线的"拉伸"效果需要），
-            /// 但宽度仍须 >= 1。
+            /// 按 Ongeki 的逻辑宽度可为 0 或负数（右端在左端左侧），只要求两端都在轨道范围内。
+            /// IsCurve 控制点允许超出轨道范围（贝塞尔曲线的"拉伸"效果需要）。
             /// 反序列化期间如果 ParentNote 为 null，跳过验证。
             /// </summary>
             protected void CheckPosition(int laneIndexOffset, int widthChange)
             {
                 // 反序列化时 ParentNote 尚未设置，跳过验证
                 if (ParentNote == null) return;
+                if (IsCurve) return;
 
-                int laneIndex = ParentNote.StartNote.LaneIndex + laneIndexOffset;
+                if (!IsWithinLanes(ParentNote.StartLaneIndex + laneIndexOffset, ParentNote.StartWidth + widthChange))
+                    throw new ArgumentOutOfRangeException("laneIndexOffset", "Invalid lane index offset.");
+            }
 
-                // IsCurve 控制点允许超出轨道范围（贝塞尔曲线的"拉伸"效果需要）
-                if (!IsCurve)
-                {
-                    if (laneIndex < Constants.LaneMin || laneIndex + (ParentNote.StartWidth + widthChange) > Constants.LaneMaxExclusive)
-                        throw new ArgumentOutOfRangeException("laneIndexOffset", "Invalid lane index offset.");
-
-                    int actualWidth = widthChange + ParentNote.StartWidth;
-                    if (actualWidth < 1 || laneIndex + actualWidth > Constants.LaneMaxExclusive)
-                        throw new ArgumentOutOfRangeException("widthChange", "Invalid width change value.");
-                }
-                else
-                {
-                    // 仅保证宽度至少为 1
-                    int actualWidth = widthChange + ParentNote.StartWidth;
-                    if (actualWidth < 1)
-                        throw new ArgumentOutOfRangeException("widthChange", "Invalid width change value.");
-                }
+            /// <summary>
+            /// 左端 laneIndex、宽度 width（可为 0 或负数）的两端是否都在轨道范围内。
+            /// </summary>
+            public static bool IsWithinLanes(int laneIndex, int width)
+            {
+                return Math.Min(laneIndex, laneIndex + width) >= Constants.LaneMin
+                    && Math.Max(laneIndex, laneIndex + width) <= Constants.LaneMaxExclusive;
             }
         }
 

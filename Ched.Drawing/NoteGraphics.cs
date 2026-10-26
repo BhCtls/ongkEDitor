@@ -206,7 +206,8 @@ namespace Ched.Drawing
         /// <param name="noteHeight">ノート描画高さ</param>
         /// <param name="centerlineColor">中央線の色。Color.Transparent で非表示、Color.Empty で既定色。</param>
         /// <param name="missingColor">通常Slideで描画しない色の線。</param>
-        public static void DrawSlideBackground(this DrawingContext dc, IEnumerable<SlideStepElement> steps, IEnumerable<float> visibleSteps, float noteHeight, Color centerlineColor = default(Color), SlideVariant variant = SlideVariant.Normal, SlideMissingColor missingColor = SlideMissingColor.None)
+        /// <param name="laneUnit">1 レーン分の幅(px)。激光の芯の幅(widthDraw)をレーン幅から求めるのに使う。0 なら判定幅の半分。</param>
+        public static void DrawSlideBackground(this DrawingContext dc, IEnumerable<SlideStepElement> steps, IEnumerable<float> visibleSteps, float noteHeight, Color centerlineColor = default(Color), SlideVariant variant = SlideVariant.Normal, SlideMissingColor missingColor = SlideMissingColor.None, float laneUnit = 0)
         {
             var prevMode = dc.Graphics.SmoothingMode;
             dc.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -222,7 +223,7 @@ namespace Ched.Drawing
             var leftPoints = orderedSteps.Select(p => p.Point).ToArray();
             var rightPoints = orderedSteps.Select(p => new PointF(p.Point.X + p.Width, p.Point.Y)).ToArray();
 
-            if (variant == SlideVariant.PinkPurpleField)
+            if (variant == SlideVariant.Field)
             {
                 // 場地Slide: 黒い腹部 + ピンク(左)/紫(右)の境界線
                 using (var path = new GraphicsPath())
@@ -240,6 +241,24 @@ namespace Ched.Drawing
                     // 境界線を腹部の内側へ寄せる(レーン分割線に隠れないように)
                     dc.Graphics.DrawLines(leftPen, InsetPoints(leftPoints, edgeWidth / 2));
                     dc.Graphics.DrawLines(rightPen, InsetPoints(rightPoints, -edgeWidth / 2));
+                }
+                dc.Graphics.SmoothingMode = prevMode;
+                return;
+            }
+
+            if (variant == SlideVariant.Beam)
+            {
+                // 激光: 判定幅(widthJudge)は半透明の実心腹部、描画幅(widthDraw)はより明るい芯
+                using (var brush = new SolidBrush(dc.ColorProfile.BeamBodyColor))
+                {
+                    dc.Graphics.FillPolygon(brush, leftPoints.Concat(rightPoints.Reverse()).ToArray());
+                }
+                var coreWidths = orderedSteps.Select(p => p.Width * (laneUnit > 0 ? BeamWidths.DrawRatio(p.Width / laneUnit) : 0.5f)).ToList();
+                var coreLeft = orderedSteps.Select((p, i) => new PointF(p.Point.X + (p.Width - coreWidths[i]) / 2, p.Point.Y));
+                var coreRight = orderedSteps.Select((p, i) => new PointF(p.Point.X + (p.Width + coreWidths[i]) / 2, p.Point.Y));
+                using (var brush = new SolidBrush(dc.ColorProfile.BeamCoreColor))
+                {
+                    dc.Graphics.FillPolygon(brush, coreLeft.Concat(coreRight.Reverse()).ToArray());
                 }
                 dc.Graphics.SmoothingMode = prevMode;
                 return;
@@ -269,6 +288,31 @@ namespace Ched.Drawing
                 }
             }
 
+            dc.Graphics.SmoothingMode = prevMode;
+        }
+
+        /// <summary>
+        /// 倾斜激光的发射位置标记：发射位置处朝下的三角形，并以虚线连到激光起点的中心。
+        /// </summary>
+        public static void DrawBeamShootMarker(this DrawingContext dc, PointF shoot, PointF target, float size)
+        {
+            var prevMode = dc.Graphics.SmoothingMode;
+            dc.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var color = Color.FromArgb(255, dc.ColorProfile.BeamCoreColor);
+            using (var pen = new Pen(color, Math.Max(1f, size * 0.2f)) { DashStyle = DashStyle.Dash })
+            {
+                dc.Graphics.DrawLine(pen, shoot, target);
+            }
+            using (var brush = new SolidBrush(color))
+            {
+                // 谱面坐标 Y 轴向上（时间方向），尖端朝向判定线
+                dc.Graphics.FillPolygon(brush, new[]
+                {
+                    new PointF(shoot.X - size / 2, shoot.Y + size / 2),
+                    new PointF(shoot.X + size / 2, shoot.Y + size / 2),
+                    new PointF(shoot.X, shoot.Y - size / 2)
+                });
+            }
             dc.Graphics.SmoothingMode = prevMode;
         }
 

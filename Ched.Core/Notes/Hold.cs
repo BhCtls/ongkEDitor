@@ -85,6 +85,18 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
+        /// 左右镜像（以游戏区 0〜LanesCount 的中心为轴）。段落的线布局左右对称，不需要改；
+        /// 左右墙上的 exside 区间互换（绑在线上的音符由调用方换线）。
+        /// </summary>
+        public void Flip()
+        {
+            laneIndex = Constants.LanesCount - laneIndex - width;
+            var left = exSideLeftRanges;
+            exSideLeftRanges = exSideRightRanges;
+            exSideRightRanges = left;
+        }
+
+        /// <summary>
         /// HOLD 的变体（N-key 段落指示）。Ongeki 检查时会被替换为场地与 Line。
         /// </summary>
         public HoldVariant Variant

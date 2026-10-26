@@ -466,7 +466,7 @@
     <None Include="Resources\flick.png" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Resources\hold.png" />
+    <None Include="Resources\pattern.png" />
     <None Include="Resources\chip.png" />
     <None Include="Resources\long.png" />
   </ItemGroup>

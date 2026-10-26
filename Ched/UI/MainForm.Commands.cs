@@ -191,8 +191,43 @@ namespace Ched.UI
             // CRUSH 的添加功能已停用（工具栏位置由 LINE 取代）
             commandSource.RegisterCommand(Commands.SelectCrush, "CRUSH", () => { });
             commandSource.RegisterCommand(Commands.SelectSla, "SLA", () => NoteView.NewNoteType = NoteType.SlaNote);
+            commandSource.RegisterCommand(Commands.SelectLineChip, "CHIP", () => NoteView.NewNoteType = NoteType.LineChip);
+            commandSource.RegisterCommand(Commands.SelectLineLong, "LONG", () => NoteView.NewNoteType = NoteType.LineLong);
+            // ColorfulLine：沿用上次选择的线种类（NewLineKind 不随 NewNoteType 重置）
+            commandSource.RegisterCommand(Commands.SelectLine, "ColorfulLine", () => NoteView.NewNoteType = NoteType.Line);
+            commandSource.RegisterCommand(Commands.SelectHoldKey3, "3key", () => SelectHoldVariant(HoldVariant.Key3));
+            commandSource.RegisterCommand(Commands.SelectHoldKey4, "4key", () => SelectHoldVariant(HoldVariant.Key4));
+            commandSource.RegisterCommand(Commands.SelectHoldKey5, "5key", () => SelectHoldVariant(HoldVariant.Key5));
+            commandSource.RegisterCommand(Commands.SelectHoldKey6, "6key", () => SelectHoldVariant(HoldVariant.Key6));
+            commandSource.RegisterCommand(Commands.SelectSlideField, "SLIDE-Field", () => SelectSlideVariant(SlideVariant.Field));
+            commandSource.RegisterCommand(Commands.SelectBeam, "BEAM", () => SelectSlideVariant(SlideVariant.Beam));
             commandSource.RegisterCommand(Commands.C2SCheck, "Ongeki Check", () => C2SCheckSilent());
 
+        }
+
+        /// <summary>HOLD 变体（N-key 段落）。工具栏与快捷键共用。</summary>
+        private void SelectHoldVariant(HoldVariant variant)
+        {
+            if (!HoldVariants.IsAvailable(variant))
+            {
+                MessageBox.Show(this, HoldVariants.DisplayName(variant) + " 段落目前不可用。", "Ongeki", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            NoteView.NewNoteType = NoteType.Hold;
+            NoteView.NewHoldVariant = variant;
+        }
+
+        /// <summary>SLIDE 变体（场地 Slide / 激光）。工具栏与快捷键共用。</summary>
+        private void SelectSlideVariant(SlideVariant variant)
+        {
+            bool isCurve = NoteView.IsNewSlideStepCurve;
+            bool isFit = NoteView.IsNewSlideStepFit;
+            NoteView.NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
+            NoteView.IsNewSlideStepVisible = true;
+            // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線制御点の追加状態と変体を復元する
+            NoteView.IsNewSlideStepCurve = isCurve;
+            NoteView.IsNewSlideStepFit = isFit;
+            NoteView.NewSlideVariant = variant;
         }
 
         private UserShortcutKeySource LoadUserShortcutKeySource()

@@ -19,7 +19,7 @@ namespace Ched.Components.Exporter
     /// 坐标：TGrid = (tick / 4拍, 1920 分之几)；XGrid = 2 × lane 位置 − 24（游戏区 0〜24 对应 −24〜24）。
     /// 轨道来自 <see cref="LaneFlattener"/> 压平后的折线；CHIP / LONG 引用其所在宿主线被合并进的轨道。
     /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、exside(LBK)、BPM / MET / SFL、
-    /// 子弹(BLT)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)。
+    /// 子弹(BLT)、激光(BMS/OBS)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)。
     /// 尚未写出：SLA(区域变速)、普通 Tap / Hold（没有轨道）。
     /// </summary>
     public class OgkrExporter
@@ -79,7 +79,7 @@ namespace Ched.Components.Exporter
                 WriteLanes(sb, flat);
                 WriteExSides(sb, notes, flat);
                 WriteBullets(sb, notes, palettes);
-                sb.Append("[BEAM]\n\n");
+                WriteBeams(sb, notes);
                 WriteBells(sb, notes);
                 WriteFlicks(sb, notes);
                 WriteNotes(sb, notes, flat);
@@ -259,21 +259,30 @@ namespace Ched.Components.Exporter
                 {
                     FlatLane lane;
                     if (!flat.TryGetLane(host, side, 0, out lane)) continue;
+                    var wallTicks = host.GetLineBreakTicks().ToList();
+                    if (wallTicks.Count == 0) continue;
+                    int wallStart = wallTicks.Min(), wallEnd = wallTicks.Max();
                     foreach (var range in host.GetExSideRanges(side))
                     {
+                        // 超出墙的部分截到墙的首尾；与墙完全不相交的才忽略
+                        int startTick = Math.Max(range.StartTick, wallStart);
+                        int endTick = Math.Min(range.EndTick, wallEnd);
                         float startPos, endPos;
-                        if (!host.TryGetLinePosition(side, 0, range.StartTick, out startPos) || !host.TryGetLinePosition(side, 0, range.EndTick, out endPos))
+                        if (startTick >= endTick
+                            || !host.TryGetLinePosition(side, 0, startTick, out startPos) || !host.TryGetLinePosition(side, 0, endTick, out endPos))
                         {
-                            warnings.Add(string.Format("EXSIDE 超出所在墙的时间范围，已忽略（tick {0}-{1}）", range.StartTick, range.EndTick));
+                            warnings.Add(string.Format("EXSIDE 不在所在墙的时间范围内，已忽略（tick {0}-{1}）", range.StartTick, range.EndTick));
                             continue;
                         }
-                        lines.Add(new KeyValuePair<int, string>(range.StartTick,
-                            string.Format("LBK\t{0}\t{1}\t{2}\t{3}\t{4}", lane.RecordId, T(range.StartTick), X(startPos), T(range.EndTick), X(endPos))));
+                        if (startTick != range.StartTick || endTick != range.EndTick)
+                            warnings.Add(string.Format("EXSIDE 超出所在墙的时间范围，已截为墙的长度（tick {0}-{1} → {2}-{3}）", range.StartTick, range.EndTick, startTick, endTick));
+                        lines.Add(new KeyValuePair<int, string>(startTick,
+                            string.Format("LBK\t{0}\t{1}\t{2}\t{3}\t{4}", lane.RecordId, T(startTick), X(startPos), T(endTick), X(endPos))));
                     }
                 }
             }
 
-            foreach (var slide in notes.Slides.Where(p => p.Variant != SlideVariant.Normal && !p.IsBindingDisabled))
+            foreach (var slide in notes.Slides.Where(p => p.IsField && !p.IsBindingDisabled))
                 addHost(slide);
             foreach (var hold in notes.Holds.Where(p => p.Variant != HoldVariant.Normal))
                 addHost(hold);
@@ -370,6 +379,42 @@ namespace Ched.Components.Exporter
                 sb.AppendFormat("BLT\t{0}\t{1}\t{2}\t{3}\n", palettes[bullet], T(bullet.Tick), XUnit(bullet.LaneIndex),
                     BulletDamageCode(BulletVariants.GetColor(bullet.Variant)));
             sb.Append('\n');
+        }
+
+        /// <summary>
+        /// 激光：每条 Beam Slide 写成 BMS/BMN/BME；发射偏移不为 0 的写成倾斜激光 OBS/OBN/OBE。recordId 为激光自己的序号。
+        /// 位置为各点的水平中心；widthID 取自各点宽度，不在档位表（<see cref="BeamWidths"/>）中的取最接近的档位。
+        /// 倾斜激光只有起点的发射偏移生效，中间点与终点照写同一值。
+        /// </summary>
+        private void WriteBeams(StringBuilder sb, NoteCollection notes)
+        {
+            sb.Append("[BEAM]\n");
+            int recordId = 0;
+            int invalidWidths = 0;
+            foreach (var slide in notes.Slides.Where(p => p.IsBeam && p.StepNotes.Count > 0).OrderBy(p => p.StartTick).ThenBy(p => p.StartLaneIndex))
+            {
+                bool oblique = slide.BeamShootOffset != 0;
+                var tags = oblique ? new[] { "OBS", "OBN", "OBE" } : new[] { "BMS", "BMN", "BME" };
+                var points = new[] { Tuple.Create(slide.StartTick, slide.StartLaneIndex, slide.StartWidth) }
+                    .Concat(slide.StepNotes.OrderBy(p => p.TickOffset).Select(p => Tuple.Create(p.Tick, p.LaneIndex, p.Width)))
+                    .ToList();
+                for (int i = 0; i < points.Count; i++)
+                {
+                    string tag = i == 0 ? tags[0] : i == points.Count - 1 ? tags[2] : tags[1];
+                    int tick = points[i].Item1, lane = points[i].Item2, width = points[i].Item3;
+                    if (!BeamWidths.IsValidWidth(width)) invalidWidths++;
+                    sb.AppendFormat("{0}\t{1}\t{2}\t{3}\t{4}", tag, recordId, T(tick), XUnit(lane + width / 2f), BeamWidths.NearestWidthId(width));
+                    if (oblique) sb.Append('\t').Append(slide.BeamShootOffset);
+                    sb.Append('\n');
+                }
+                sb.Append('\n');
+                recordId++;
+            }
+            if (recordId == 0) sb.Append('\n');
+
+            if (invalidWidths > 0)
+                warnings.Add(string.Format("{0} 个激光点的宽度不是 {1} 之一，已按最接近的 widthID 导出。",
+                    invalidWidths, string.Join("/", BeamWidths.LaneWidths)));
         }
 
         private void WriteBells(StringBuilder sb, NoteCollection notes)

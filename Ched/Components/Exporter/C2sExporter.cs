@@ -204,6 +204,8 @@ namespace Ched.Components.Exporter
             // SLD / SXD / SLC / SXC (修复：改用debug相邻段格式，保留SXD扩展)
             foreach (var slide in score.Notes.Slides)
             {
+                // 激光不是 C2S 的 Slide：只写入图片用 C2S，由 MarisaChartImageExporter 识别
+                if (slide.IsBeam && !imageColors) continue;
                 var steps = slide.StepNotes.OrderBy(s => s.TickOffset).ToList();
                 int tempTick = slide.StartTick;
                 int tempLaneIndex = slide.StartLaneIndex;
@@ -216,12 +218,17 @@ namespace Ched.Components.Exporter
                     ? "NCL"
                     : imageColors ? ToImageColor(centerlineColor, "SLD") : "SLD";
                 // 变体仅写入图片用 C2S，由 MarisaChartImageExporter 识别
-                if (imageColors && slide.Variant == SlideVariant.PinkPurpleField)
+                if (imageColors && slide.Variant == SlideVariant.Field)
                     centerlineToken = Ched.UI.MarisaChartImageExporter.FieldPinkPurpleToken;
+                else if (imageColors && slide.IsBeam)
+                    centerlineToken = Ched.UI.MarisaChartImageExporter.BeamToken;
                 // 缺少的红/蓝线无法用 C2S 表达，仅在图片用 C2S 末尾追加一列，由 MarisaChartImageExporter 识别
                 string missingSuffix = imageColors && slide.Variant == SlideVariant.Normal && slide.MissingColor != SlideMissingColor.None
                     ? "\t" + Ched.UI.MarisaChartImageExporter.ToMissingColorToken(slide.MissingColor)
                     : "";
+                // 倾斜激光的发射偏移(XUnit)同样写在第 9 列
+                if (imageColors && slide.IsBeam && slide.BeamShootOffset != 0)
+                    missingSuffix = "\t" + slide.BeamShootOffset.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
                 foreach (var step in steps)
                 {

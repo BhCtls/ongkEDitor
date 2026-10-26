@@ -46,6 +46,10 @@ namespace Ched.Drawing
         public Color FieldSlideRightColor { get; set; } = Color.FromArgb(150, 40, 220);
         /// <summary>場地Slide(PinkPurpleField)の腹部の色。</summary>
         public Color FieldSlideBodyColor { get; set; } = Color.Black;
+        /// <summary>激光Slide(Beam)の判定幅の腹部の色(半透明)。</summary>
+        public Color BeamBodyColor { get; set; } = Color.FromArgb(110, 190, 40, 220);
+        /// <summary>激光Slideの描画幅(widthDraw)の芯の色(半透明)。</summary>
+        public Color BeamCoreColor { get; set; } = Color.FromArgb(180, 255, 110, 255);
         public GradientColor SlideCurveColor { get; set; }
         /// <summary>
         /// IsFitCurve が有効な Slide の可視アンカーポイントの色を取得または設定します。

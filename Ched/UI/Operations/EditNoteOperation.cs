@@ -558,6 +558,28 @@ namespace Ched.UI.Operations
         }
     }
 
+    public class FlipHoldOperation : IOperation
+    {
+        public string Description { get { return "翻转 HOLD"; } }
+
+        protected Hold Note;
+
+        public FlipHoldOperation(Hold note)
+        {
+            Note = note;
+        }
+
+        public void Redo()
+        {
+            Note.Flip();
+        }
+
+        public void Undo()
+        {
+            Note.Flip();
+        }
+    }
+
     public abstract class SlideStepNoteCollectionOperation : IOperation
     {
         public abstract string Description { get; }

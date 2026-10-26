@@ -13,7 +13,7 @@ namespace Ched.Plugins
 {
     /// <summary>
     /// Note 属性编辑器表单。
-    /// 按类别分 Tab 页显示 Bell、Damage、Bullet、SLA、Slide
+    /// 按类别分 Tab 页显示 Bell、Damage、Bullet、SLA、Slide、Beam
     /// </summary>
     public class NotePropertyForm : Form
     {
@@ -23,6 +23,7 @@ namespace Ched.Plugins
         private DataGridView dgvBullet;
         private DataGridView dgvSla;
         private DataGridView dgvSlide;
+        private DataGridView dgvBeam;
         private Button okButton;
         private Button cancelButton;
         private Label summaryLabel;
@@ -44,12 +45,14 @@ namespace Ched.Plugins
         private static readonly SlideMissingColor[] SlideMissingColorValues = SlideMissingColors.All;
         private static readonly string[] SlideMissingColorNames = SlideMissingColorValues.Select(SlideMissingColors.DisplayName).ToArray();
 
+
         // 数据存储
         private List<NoteRow> bellRows = new List<NoteRow>();
         private List<NoteRow> damageRows = new List<NoteRow>();
         private List<NoteRow> bulletRows = new List<NoteRow>();
         private List<NoteRow> slaRows = new List<NoteRow>();
         private List<NoteRow> slideRows = new List<NoteRow>();
+        private List<NoteRow> beamRows = new List<NoteRow>();
 
         public NotePropertyForm(Score score, int selMinTick, int selMaxTick, int selLaneStart, int selLaneEnd)
         {
@@ -86,12 +89,13 @@ namespace Ched.Plugins
             public int EndTick;
             public int Channel;
             public int MissingColorIndex;
+            public int ShootOffset;
         }
 
         private void CaptureSnapshot()
         {
             undoSnapshot = new Dictionary<NoteRow, Snapshot>();
-            foreach (var rows in new[] { bellRows, damageRows, bulletRows, slaRows, slideRows })
+            foreach (var rows in new[] { bellRows, damageRows, bulletRows, slaRows, slideRows, beamRows })
                 foreach (var r in rows)
                     undoSnapshot[r] = Snap(r);
         }
@@ -102,7 +106,8 @@ namespace Ched.Plugins
             ShooterStr = r.ShooterStr, PlaceOffset = r.PlaceOffset,
             TargetStr = r.TargetStr, SizeStr = r.SizeStr, RandomOffset = r.RandomOffset,
             LaneOffset = r.LaneOffset, Speed = r.Speed, VariantIndex = r.VariantIndex,
-            EndTick = r.EndTick, Channel = r.Channel, MissingColorIndex = r.MissingColorIndex
+            EndTick = r.EndTick, Channel = r.Channel, MissingColorIndex = r.MissingColorIndex,
+            ShootOffset = r.ShootOffset
         };
 
         private void RestoreFromSnapshot()
@@ -121,6 +126,7 @@ namespace Ched.Plugins
             r.TargetStr = s.TargetStr; r.SizeStr = s.SizeStr; r.RandomOffset = s.RandomOffset;
             r.LaneOffset = s.LaneOffset; r.Speed = s.Speed; r.VariantIndex = s.VariantIndex;
             r.EndTick = s.EndTick; r.Channel = s.Channel; r.MissingColorIndex = s.MissingColorIndex;
+            r.ShootOffset = s.ShootOffset;
         }
 
         private void RefillAllGrids()
@@ -130,6 +136,7 @@ namespace Ched.Plugins
             FillBulletGrid();
             FillSlaGrid();
             FillSlideGrid();
+            FillBeamGrid();
         }
 
         /// <summary>
@@ -218,6 +225,14 @@ namespace Ched.Plugins
             SetupComboBoxForGrid(dgvSlide, "Missing", "Missing", 18, SlideMissingColorNames);
             ApplyGridStyle(dgvSlide);
             tabControl.TabPages.Add(CreateTabPage("Slide", dgvSlide));
+
+            // ===== Tab 6: Beam（发射偏移 XUnit，0 为普通激光、不为 0 即倾斜激光；宽度即 widthID 档位，在谱面上编辑） =====
+            dgvBeam = CreateDataGridView();
+            AddPositionColumns(dgvBeam);
+            AddColumn(dgvBeam, "EndTick", "EndTick", 12, true);
+            AddColumn(dgvBeam, "ShootOffset", "ShootOffset", 12, false);
+            ApplyGridStyle(dgvBeam);
+            tabControl.TabPages.Add(CreateTabPage("Beam", dgvBeam));
 
             // ===== 按钮 =====
             okButton = EditorDialogUi.CreateDialogButton("OK");
@@ -675,6 +690,23 @@ namespace Ched.Plugins
                 });
             }
 
+            // 激光 Slide）
+            foreach (var slide in score.Notes.Slides)
+            {
+                if (!slide.IsBeam || slide.StepNotes.Count == 0) continue;
+                int endTick = slide.StartTick + slide.GetDuration();
+                if (!InSelectionRange(slide.StartTick, endTick, slide.StartLaneIndex, slide.StartWidth)) continue;
+                beamRows.Add(new NoteRow
+                {
+                    NoteObject = slide,
+                    Tick = slide.StartTick,
+                    Lane = slide.StartLaneIndex,
+                    Width = slide.StartWidth,
+                    EndTick = endTick,
+                    ShootOffset = slide.BeamShootOffset
+                });
+            }
+
             // 填充各个表格
             RefillAllGrids();
         }
@@ -737,6 +769,16 @@ namespace Ched.Plugins
             }
         }
 
+        private void FillBeamGrid()
+        {
+            dgvBeam.Rows.Clear();
+            foreach (var row in beamRows)
+            {
+                int idx = dgvBeam.Rows.Add(row.Tick, row.Lane, row.Width, row.EndTick, row.ShootOffset);
+                dgvBeam.Rows[idx].Tag = row;
+            }
+        }
+
         /// <summary>Bullet 样式在网格中以显示名（如“紫色圆形”）呈现。</summary>
         private static string GetVariantName(int variantIndex)
         {
@@ -764,6 +806,7 @@ namespace Ched.Plugins
             CommitGridEdit(dgvBullet);
             CommitGridEdit(dgvSla);
             CommitGridEdit(dgvSlide);
+            CommitGridEdit(dgvBeam);
 
             // 1. 从各表格读取
             ReadBellGrid();
@@ -771,6 +814,7 @@ namespace Ched.Plugins
             ReadBulletGrid();
             ReadSlaGrid();
             ReadSlideGrid();
+            ReadBeamGrid();
 
             // 2. 写回 Bell（ExTap）
             foreach (var row in bellRows)
@@ -814,6 +858,13 @@ namespace Ched.Plugins
                 if (!(row.NoteObject is Slide slide)) continue;
                 if (row.MissingColorIndex >= 0 && row.MissingColorIndex < SlideMissingColorValues.Length)
                     slide.MissingColor = SlideMissingColorValues[row.MissingColorIndex];
+            }
+
+            // 7. 写回激光的发射偏移（0 为普通激光）
+            foreach (var row in beamRows)
+            {
+                if (!(row.NoteObject is Slide slide)) continue;
+                slide.BeamShootOffset = row.ShootOffset;
             }
 
             this.DialogResult = DialogResult.OK;
@@ -894,6 +945,19 @@ namespace Ched.Plugins
                 var dgvRow = dgvSlide.Rows[i];
                 if (!(dgvRow.Tag is NoteRow row)) continue;
                 row.MissingColorIndex = Array.IndexOf(SlideMissingColorNames, GetComboCellValue(dgvRow, "Missing"));
+            }
+        }
+
+        /// <summary>
+        /// 从 Beam DataGridView 读取数据到 beamRows。
+        /// </summary>
+        private void ReadBeamGrid()
+        {
+            for (int i = 0; i < dgvBeam.Rows.Count; i++)
+            {
+                var dgvRow = dgvBeam.Rows[i];
+                if (!(dgvRow.Tag is NoteRow row)) continue;
+                row.ShootOffset = GetIntCell(dgvRow, "ShootOffset", i, false);
             }
         }
 
@@ -992,6 +1056,9 @@ namespace Ched.Plugins
 
             // Slide
             public int MissingColorIndex { get; set; }
+
+            // Beam
+            public int ShootOffset { get; set; }
         }
     }
 }

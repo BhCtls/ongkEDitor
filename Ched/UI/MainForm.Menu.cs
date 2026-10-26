@@ -99,7 +99,7 @@ namespace Ched.UI
             })
             {
                 Checked = ApplicationSettings.Default.FilterOperationsByHand,
-                ToolTipText = "开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。\n复制/剪切/粘贴/镜像始终按手上的种类执行，不受此开关影响。"
+                ToolTipText = "开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。\n剪切/粘贴/镜像始终按手上的种类执行（复制总是复制全部），不受此开关影响。"
             };
 
             ToolStripMenuItem buildScorePluginItem(IScorePlugin p) => new ToolStripMenuItem(p.DisplayName, null, (s, e) =>
@@ -163,12 +163,23 @@ namespace Ched.UI
                 narrowLaneWidthMenuItem.Enabled = CanNarrowLaneWidth;
             };
 
+            var hideJointsItem = new ToolStripMenuItem("不绘制中继点与DAMAGE")
+            {
+                CheckOnClick = true,
+                Checked = noteView.HideSlideJointsAndDamages,
+                ToolTipText = "开启后，Slide 的中继点（终点除外）与 DAMAGE 不再绘制，也不能用鼠标编辑。\nSlide 本体与 BULLET 照常绘制。"
+            };
+            hideJointsItem.CheckedChanged += (s, e) =>
+                noteView.HideSlideJointsAndDamages = hideJointsItem.Checked;
+
             var viewMenuItems = new ToolStripItem[]
             {
                 newChartImageModeItem,
                 exportChartImageItem,
                 new ToolStripSeparator(),
-                widenLaneWidthMenuItem, narrowLaneWidthMenuItem
+                widenLaneWidthMenuItem, narrowLaneWidthMenuItem,
+                new ToolStripSeparator(),
+                hideJointsItem
             };
 
 

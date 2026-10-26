@@ -199,7 +199,7 @@ namespace Ched.Core.Notes
             if (!IsAvailable(hold.Variant)) throw new InvalidOperationException(DisplayName(hold.Variant) + " 段落暂不可用。");
             if (!IsValidWidth(hold.Variant, hold.Width)) throw new InvalidOperationException("HOLD 宽度必须是 " + WidthUnit(hold.Variant) + " 的倍数且不超过 " + Constants.LanesCount + "。");
 
-            var field = new Slide { StartTick = hold.StartTick, Variant = SlideVariant.PinkPurpleField };
+            var field = new Slide { StartTick = hold.StartTick, Variant = SlideVariant.Field };
             field.SetPosition(hold.LaneIndex, hold.Width);
             field.StepNotes.Add(CreateStep(field, hold.Duration));
 

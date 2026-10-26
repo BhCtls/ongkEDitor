@@ -72,5 +72,14 @@ namespace Ched.UI.Shortcuts
         public static string ToggleExSelection => "editor.action.toggleExSelection";
         public static string SelectCrush => "editor.selectCrush";
         public static string SelectSla => "editor.selectSla";
+        public static string SelectLineChip => "editor.selectLineChip";
+        public static string SelectLineLong => "editor.selectLineLong";
+        public static string SelectLine => "editor.selectLine";
+        public static string SelectHoldKey3 => "editor.selectHoldKey3";
+        public static string SelectHoldKey4 => "editor.selectHoldKey4";
+        public static string SelectHoldKey5 => "editor.selectHoldKey5";
+        public static string SelectHoldKey6 => "editor.selectHoldKey6";
+        public static string SelectSlideField => "editor.selectSlideField";
+        public static string SelectBeam => "editor.selectBeam";
     }
 }

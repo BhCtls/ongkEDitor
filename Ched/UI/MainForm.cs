@@ -27,7 +27,8 @@ namespace Ched.UI
 
         private event EventHandler PreviewModeChanged;
 
-        private readonly string UserShortcutKeySourcePath = "keybindings.json";
+        // 相对 exe 所在目录：从其他工作目录启动（例如双击谱面文件）时也能读到同一份快捷键设置
+        private readonly string UserShortcutKeySourcePath = Path.Combine(Application.StartupPath, "keybindings.json");
         private readonly string FileExtension = ".chs";
         private string FileTypeFilter => FileFilterStrings.ChedFilter + string.Format("({0})|{1}", "*" + FileExtension, "*" + FileExtension);
 

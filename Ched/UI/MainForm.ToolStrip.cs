@@ -78,6 +78,8 @@ namespace Ched.UI
         private ToolStrip CreateNewNoteTypeToolStrip(NoteView noteView)
         {
             var shortcutItemBuilder = new ToolStripButtonBuilder(ShortcutManager);
+            // 分裂按钮的下拉项（显示快捷键）
+            var menuItemBuilder = new ToolStripMenuItemBuilder(ShortcutManager);
 
             var tapButton = shortcutItemBuilder.BuildItem(Commands.SelectTap, "TAP", Resources.TapIcon);
             // ExTAP は BELL として扱う（幅 1 固定）
@@ -107,33 +109,33 @@ namespace Ched.UI
                 slideCurveKind.Text = "SLIDE-Curve";
             };
             // LINE(場地境界・赤/緑/青の線など)。CRUSHの位置に置く。ドロップダウンから種類を選んで作成する
-            var lineButton = new CheckableToolStripSplitButton()
+            var ColorfulLineButton = new CheckableToolStripSplitButton()
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
+            Action updateLineButtonText = () =>
+                ColorfulLineButton.Text = "ColorfulLine-" + noteView.NewLineKind
+                    + (ShortcutManager.ResolveShortcutKey(Commands.SelectLine, out Keys key) ? $" ({key.ToShortcutChar()})" : "");
+            ShortcutManager.ShortcutUpdated += (s, e) => updateLineButtonText();
             Action<LineKind, Color?> selectLine = (kind, color) =>
             {
                 noteView.NewNoteType = NoteType.Line;
                 noteView.NewLineKind = kind;
                 if (color.HasValue) noteView.NewLineColor = color.Value;
-                lineButton.Text = "LINE-" + kind;
+                updateLineButtonText();
             };
             var lastLineKind = LineKind.Red;
-            lineButton.Text = "LINE-Red";
-            lineButton.Image = Resources.SlideIcon;
-            lineButton.Click += (s, e) => selectLine(lastLineKind, null);
+            ColorfulLineButton.Text = "ColorfulLine-Red";
+            ColorfulLineButton.Image = Resources.SlideIcon;
+            ColorfulLineButton.Click += (s, e) => selectLine(lastLineKind, null);
             Action<string, LineKind> addLineItem = (title, kind) =>
-                lineButton.DropDown.Items.Add(new ToolStripMenuItem(title, Resources.SlideIcon, (s, e) =>
+                ColorfulLineButton.DropDown.Items.Add(new ToolStripMenuItem(title, Resources.SlideIcon, (s, e) =>
                 {
                     lastLineKind = kind;
                     selectLine(kind, null);
                 }));
-            addLineItem("LINE-Left side (左边界)", LineKind.LeftSide);
-            addLineItem("LINE-Right side (右边界)", LineKind.RightSide);
-            addLineItem("LINE-Red (红)", LineKind.Red);
-            addLineItem("LINE-Green (绿)", LineKind.Green);
-            addLineItem("LINE-Blue (蓝)", LineKind.Blue);
-            lineButton.DropDown.Items.Add(new ToolStripMenuItem("LINE-Other (自定义颜色)...", Resources.SlideIcon, (s, e) =>
+            addLineItem("ColorfulLine-Blue (蓝)", LineKind.Blue);
+            ColorfulLineButton.DropDown.Items.Add(new ToolStripMenuItem("ColorfulLine-Other (自定义颜色)...", Resources.SlideIcon, (s, e) =>
             {
                 using (var dialog = new ColorDialog { Color = noteView.NewLineColor, FullOpen = true })
                 {
@@ -144,46 +146,31 @@ namespace Ched.UI
             }));
 
             // CHIP / LONG（绑定在 Slide / PATTERN / LINE 的线上的音符）
-            var lineChipButton = new ToolStripButton("CHIP", Resources.ChipIcon, (s, e) => noteView.NewNoteType = NoteType.LineChip)
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Image
-            };
-            var lineLongButton = new ToolStripButton("LONG", Resources.LongIcon, (s, e) => noteView.NewNoteType = NoteType.LineLong)
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Image
-            };
+            var lineChipButton = shortcutItemBuilder.BuildItem(Commands.SelectLineChip, "CHIP", Resources.ChipIcon);
+            var lineLongButton = shortcutItemBuilder.BuildItem(Commands.SelectLineLong, "LONG", Resources.LongIcon);
 
             // HOLD変体(N-key段落)。ドロップダウンから 3/4/5/6key を選んで作成する
             var holdVariantKind = new CheckableToolStripSplitButton()
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
-            Action<HoldVariant> selectHoldVariant = variant =>
-            {
-                if (!HoldVariants.IsAvailable(variant))
-                {
-                    MessageBox.Show(this, HoldVariants.DisplayName(variant) + " 段落目前不可用。", "Ongeki", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                noteView.NewNoteType = NoteType.Hold;
-                noteView.NewHoldVariant = variant;
-                holdVariantKind.Text = HoldVariants.DisplayName(variant);
-            };
+            // 按钮沿用上次选择的变体；按钮文字与“上次选择”在 NewNoteTypeChanged 里同步（快捷键选择时也一样）
             var lastHoldVariant = HoldVariant.Key3;
             holdVariantKind.Text = "3key";
             holdVariantKind.Image = Resources.HoldIcon;
-            holdVariantKind.Click += (s, e) => selectHoldVariant(lastHoldVariant);
-            foreach (var variant in new[] { HoldVariant.Key3, HoldVariant.Key4, HoldVariant.Key5, HoldVariant.Key6 })
+            holdVariantKind.Click += (s, e) => SelectHoldVariant(lastHoldVariant);
+            var holdVariantCommands = new[]
             {
-                var captured = variant;
-                holdVariantKind.DropDown.Items.Add(new ToolStripMenuItem(
-                    HoldVariants.DisplayName(captured) + (HoldVariants.IsAvailable(captured) ? "" : " (不可用)"),
-                    Resources.HoldIcon,
-                    (s, e) =>
-                    {
-                        if (HoldVariants.IsAvailable(captured)) lastHoldVariant = captured;
-                        selectHoldVariant(captured);
-                    }));
+                Tuple.Create(HoldVariant.Key3, Commands.SelectHoldKey3),
+                Tuple.Create(HoldVariant.Key4, Commands.SelectHoldKey4),
+                Tuple.Create(HoldVariant.Key5, Commands.SelectHoldKey5),
+                Tuple.Create(HoldVariant.Key6, Commands.SelectHoldKey6)
+            };
+            foreach (var item in holdVariantCommands)
+            {
+                var menuItem = menuItemBuilder.BuildItem(item.Item2, HoldVariants.DisplayName(item.Item1) + (HoldVariants.IsAvailable(item.Item1) ? "" : " (不可用)"));
+                menuItem.Image = Resources.HoldIcon;
+                holdVariantKind.DropDown.Items.Add(menuItem);
             }
 
             // SLIDE変体(場地Slide等)。ドロップダウンから変体を選んで作成する
@@ -191,27 +178,17 @@ namespace Ched.UI
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Image
             };
-            Action<SlideVariant> selectSlideVariant = variant =>
-            {
-                bool isCurve = noteView.IsNewSlideStepCurve;
-                bool isFit = noteView.IsNewSlideStepFit;
-                noteView.NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
-                noteView.IsNewSlideStepVisible = true;
-                // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線制御点の追加状態と変体を復元する
-                noteView.IsNewSlideStepCurve = isCurve;
-                noteView.IsNewSlideStepFit = isFit;
-                noteView.NewSlideVariant = variant;
-                slideVariantKind.Text = "SLIDE-" + variant;
-            };
-            var lastSlideVariant = SlideVariant.PinkPurpleField;
+            // 按钮沿用上次选择的变体；按钮文字与“上次选择”在 NewNoteTypeChanged 里同步（快捷键选择时也一样）
+            var lastSlideVariant = SlideVariant.Field;
             slideVariantKind.Text = "SLIDE-Field";
-            slideVariantKind.Image = Resources.SlideIcon;
-            slideVariantKind.Click += (s, e) => selectSlideVariant(lastSlideVariant);
-            slideVariantKind.DropDown.Items.Add(new ToolStripMenuItem("SLIDE-Field (Pink/Purple)", Resources.SlideIcon, (s, e) =>
-            {
-                lastSlideVariant = SlideVariant.PinkPurpleField;
-                selectSlideVariant(lastSlideVariant);
-            }));
+            slideVariantKind.Image = Resources.SlideFieldIcon;
+            slideVariantKind.Click += (s, e) => SelectSlideVariant(lastSlideVariant);
+            var slideFieldItem = menuItemBuilder.BuildItem(Commands.SelectSlideField, "SLIDE-Field");
+            slideFieldItem.Image = Resources.SlideFieldIcon;
+            // 激光（BMS/BMN/BME）。宽度取 widthID 档位；发射偏移默认 0，在 Note Property Manager 中修改（不为 0 即倾斜激光）
+            var beamItem = menuItemBuilder.BuildItem(Commands.SelectBeam, "BEAM");
+            beamItem.Image = Resources.SlideCurveIcon;
+            slideVariantKind.DropDown.Items.AddRange(new ToolStripItem[] { slideFieldItem, beamItem });
             // FLICK（幅固定、左右方向）。ドロップダウンで方向を選ぶ
             var flickLeftIcon = CreateFlickIcon(FlickDirection.Left);
             var flickRightIcon = CreateFlickIcon(FlickDirection.Right);
@@ -229,8 +206,8 @@ namespace Ched.UI
             flickButton.Click += (s, e) => selectFlick(noteView.NewFlickDirection);
             flickButton.DropDown.Items.AddRange(new ToolStripItem[]
             {
-                new ToolStripMenuItem("FLICK ← (左)", flickLeftIcon, (s, e) => selectFlick(FlickDirection.Left)),
-                new ToolStripMenuItem("FLICK → (右)", flickRightIcon, (s, e) => selectFlick(FlickDirection.Right))
+                new ToolStripMenuItem("Left", flickLeftIcon, (s, e) => selectFlick(FlickDirection.Left)),
+                new ToolStripMenuItem("Right", flickRightIcon, (s, e) => selectFlick(FlickDirection.Right))
             });
             ShortcutManager.ShortcutUpdated += (s, e) =>
             {
@@ -244,7 +221,7 @@ namespace Ched.UI
 
             var damageButton = shortcutItemBuilder.BuildItem(Commands.SelectDamage, "DAMAGE", Resources.DamgeIcon);
 
-            // BULLET（绑定在 DAMAGE 上的子弹）。下拉选择九种样式
+            // BULLET
             var bulletIcons = BulletVariants.All.ToDictionary(p => p, p => CreateBulletIcon(p));
             var bulletButton = new CheckableToolStripSplitButton()
             {
@@ -259,7 +236,7 @@ namespace Ched.UI
             };
             bulletButton.Click += (s, e) => selectBullet(noteView.NewBulletVariant);
             bulletButton.DropDown.Items.AddRange(BulletVariants.All
-                .Select(p => (ToolStripItem)new ToolStripMenuItem("BULLET-" + BulletVariants.DisplayName(p), bulletIcons[p], (s, e) => selectBullet(p)))
+                .Select(p => (ToolStripItem)new ToolStripMenuItem(BulletVariants.DisplayName(p), bulletIcons[p], (s, e) => selectBullet(p)))
                 .ToArray());
             ShortcutManager.ShortcutUpdated += (s, e) =>
             {
@@ -365,12 +342,23 @@ namespace Ched.UI
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
                 bulletButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Bullet);
                 bulletButton.Image = bulletIcons[noteView.NewBulletVariant];
-                lineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
+                ColorfulLineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
                 lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
                 exToolButton.Checked = noteView.NewNoteType.HasFlag(NoteType.ExTool);
                 slaButton.Checked = noteView.NewNoteType.HasFlag(NoteType.SlaNote);
                 UpdateCrushVariantMenu();
+
+                if (noteView.NewNoteType.HasFlag(NoteType.Hold) && noteView.NewHoldVariant != HoldVariant.Normal)
+                {
+                    lastHoldVariant = noteView.NewHoldVariant;
+                    holdVariantKind.Text = HoldVariants.DisplayName(lastHoldVariant);
+                }
+                if (noteView.NewSlideVariant != SlideVariant.Normal)
+                {
+                    lastSlideVariant = noteView.NewSlideVariant;
+                    slideVariantKind.Text = lastSlideVariant == SlideVariant.Beam ? "BEAM" : "SLIDE-" + lastSlideVariant;
+                }
             };
 
             noteView.CrushVariantChanged += (s, e) =>
@@ -381,12 +369,11 @@ namespace Ched.UI
             // Chip,Long,lines&stages
             return new ToolStrip(new ToolStripItem[]
             {
-                 lineChipButton, lineLongButton, exTapButton, flickButton, holdVariantKind, slideButton, slideCurveKind, slideVariantKind, damageButton, bulletButton, exToolButton, lineButton, slaButton,
-                quantizeComboBox
+                slideVariantKind,slideButton,slideCurveKind,holdVariantKind,lineChipButton,lineLongButton,exToolButton,exTapButton,flickButton,damageButton,bulletButton,ColorfulLineButton,slaButton,quantizeComboBox
             });
         }
 
-        /// <summary>BELL のアイコン（与 BULLET 相同画法的黄色圆形子弹）。</summary>
+        /// <summary>BELL のアイコン（与 BULLET 相同画法の黄色圆形子弹）。</summary>
         private static Bitmap CreateBellIcon()
         {
             var bmp = new Bitmap(16, 16);

@@ -27,4 +27,4 @@ plugins：slide合并的修改、Slide分割的修改，部分组件的删除
 1.视觉优化&视觉超优化（postpone）
 2.ExFlick
 3.无需保留：编辑/EX化选区；编辑/插件/删除脱绑音符
-4.bell套用bullet
+4.bell套用bullet（Damage增加可选字段Name，bell增加字段Speed和DamageName）

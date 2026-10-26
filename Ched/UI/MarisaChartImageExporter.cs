@@ -21,6 +21,8 @@ namespace Ched.UI
         private const int Padding = 24, LabelWidth = 180, MeasureWidth = 40, LabelGap = 4, ColumnGap = 8;
         /// <summary>图片用 C2S 中标记 PinkPurpleField 变体 Slide 的中线令牌。</summary>
         internal const string FieldPinkPurpleToken = "FLDPP";
+        /// <summary>图片用 C2S 中标记激光 Slide 的中线令牌；倾斜激光在第 9 列写发射偏移(XUnit)。</summary>
+        internal const string BeamToken = "BEAM";
         /// <summary>图片用 C2S 中 Slide 第 9 列：缺少的颜色（NOR / NOG / NOB / NORG / NORB / NOGB）。</summary>
         private const string MissingColorTokenPrefix = "NO";
 
@@ -60,6 +62,8 @@ namespace Ched.UI
         private static readonly Color SlideRight = Color.FromArgb(0, 80, 255);
         private static readonly Color FieldLeft = Color.FromArgb(255, 120, 190);
         private static readonly Color FieldRight = Color.FromArgb(150, 40, 220);
+        private static readonly Color BeamBody = Color.FromArgb(110, 190, 40, 220); // 半透明，判定宽度
+        private static readonly Color BeamCore = Color.FromArgb(180, 255, 110, 255); // 半透明，widthDraw
         private static readonly Color AirGuide = Color.FromArgb(22, 101, 52);
         private static readonly Color CrushGuide = Color.FromArgb(236, 72, 153);
         private static readonly Color AirRelay = Color.FromArgb(192, 132, 252);
@@ -208,7 +212,9 @@ namespace Ched.UI
 
         private static void BuildNotes(C2sChart chart, Scene scene)
         {
-            var slideEnds = new HashSet<Tuple<int, float, float>>(chart.Rows.Where(r => r.GroundSlide)
+            var slideEnds = new HashSet<Tuple<int, float, float>>(chart.Rows.Where(r => r.GroundSlide && r.Token(8) != BeamToken)
+                .Select(r => Tuple.Create(r.EndTick, r.EndLane, r.EndWidth)));
+            var beamEnds = new HashSet<Tuple<int, float, float>>(chart.Rows.Where(r => r.GroundSlide && r.Token(8) == BeamToken)
                 .Select(r => Tuple.Create(r.EndTick, r.EndLane, r.EndWidth)));
             // DEF on a continuing AIR-SLIDE inherits that chain's color. Queues preserve
             // distinct same-position chains in the exporter's stable occurrence order.
@@ -236,6 +242,21 @@ namespace Ched.UI
                     case "SXD":
                     case "SXC":
                         string slideToken = row.Token(8, "SLD");
+                        if (slideToken == BeamToken)
+                        {
+                            // 激光: 半透明判定宽度腹部 + 更亮的 widthDraw 芯，画在 Slide 之上、音符之下；没有音符头
+                            scene.Ribbon(path, BeamBody, 30, false);
+                            scene.Ribbon(path.Select(n =>
+                            {
+                                float core = n.Width * BeamWidths.DrawRatio(n.Width);
+                                return new Node(n.Tick, n.Lane + (n.Width - core) / 2, core);
+                            }).ToArray(), BeamCore, 31, false);
+                            // 倾斜激光：只有起点（不是上一段的终点）画发射位置
+                            if (int.TryParse(row.Token(9), NumberStyles.Integer, CultureInfo.InvariantCulture, out int shootOffset)
+                                && !beamEnds.Contains(Tuple.Create(tick, lane, width)))
+                                scene.ShootMarker(tick, lane + width / 2, lane + width / 2 + shootOffset / 2f, Color.FromArgb(255, BeamCore), 32);
+                            break;
+                        }
                         if (slideToken == FieldPinkPurpleToken)
                         {
                             // 场地Slide: 黑色腹部 + 粉(左)/紫(右)边界，作为场地在最底层渲染
@@ -637,6 +658,15 @@ namespace Ched.UI
                 }
                 right.Reverse();
                 Add(left.Concat(right).ToArray(), color, layer, nodes[0].Tick, nodes[nodes.Length - 1].Tick, true);
+            }
+            /// <summary>倾斜激光的发射位置：shootLane 处尖端朝下的小三角形，并以细线连到起点中心 centerLane。</summary>
+            public void ShootMarker(int tick, float centerLane, float shootLane, Color color, int layer)
+            {
+                float x = shootLane * LaneWidth, center = centerLane * LaneWidth;
+                float y = (float)Time.At(tick) + NoteHeight / 2;
+                Add(new[] { new PointF(Math.Min(x, center), y - 0.75f), new PointF(Math.Max(x, center), y - 0.75f),
+                    new PointF(Math.Max(x, center), y + 0.75f), new PointF(Math.Min(x, center), y + 0.75f) }, color, layer, tick, tick, false);
+                Add(new[] { new PointF(x - 4, y + 4), new PointF(x + 4, y + 4), new PointF(x, y - 4) }, color, layer, tick, tick, false);
             }
             /// <summary>沿 Slide 左/右边界绘制细带。</summary>
             public void Edge(Node[] nodes, bool leftSide, Color color, int layer, float thickness = 3)

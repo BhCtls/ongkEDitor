@@ -25,7 +25,7 @@ namespace Ched.Plugins
                 int offset = range.StartTick - slide.StartTick;
                 if (slide.StepNotes.All(p => p.TickOffset != offset)) continue;
 
-                var first = new Slide() { StartTick = slide.StartTick, MissingColor = slide.MissingColor };
+                var first = new Slide() { StartTick = slide.StartTick, Variant = slide.Variant, MissingColor = slide.MissingColor, BeamShootOffset = slide.BeamShootOffset };
                 first.SetPosition(slide.StartLaneIndex, slide.StartWidth);
                 first.StepNotes.AddRange(slide.StepNotes.OrderBy(p => p.TickOffset).TakeWhile(p => p.TickOffset <= offset).Select(p =>
                 {
@@ -35,7 +35,7 @@ namespace Ched.Plugins
                 }));
                 first.StepNotes[first.StepNotes.Count - 1].IsVisible = true;
 
-                var second = new Slide() { StartTick = range.StartTick, MissingColor = slide.MissingColor };
+                var second = new Slide() { StartTick = range.StartTick, Variant = slide.Variant, MissingColor = slide.MissingColor, BeamShootOffset = slide.BeamShootOffset };
                 var trailing = slide.StepNotes.OrderBy(p => p.TickOffset).SkipWhile(p => p.TickOffset < offset).ToList();
                 second.SetPosition(trailing[0].LaneIndex, trailing[0].Width);
                 second.StepNotes.AddRange(trailing.Skip(1).Select(p =>

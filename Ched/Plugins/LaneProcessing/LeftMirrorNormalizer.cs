@@ -13,11 +13,11 @@ namespace Ched.Plugins
 {
     /// <summary>
     /// 左对称插件。
-    /// 所有 lane ≥ 8 的 note 被丢弃；
-    /// 所有 lane < 8 的 note，宽度改为 2 × (8 − laneIndex)，
-    /// 实现以 lane 8 为轴的左右对称。
-    /// 规律：原宽度覆盖从 lane 到 rightEnd，新宽度覆盖从 lane 到 (7 + (7 - rightEnd + lane))。
-    /// 简便公式：newWidth = 2 × (8 − lane)
+    /// 所有 lane ≥ 12 的 note 被丢弃；
+    /// 所有 lane < 12 的 note，宽度改为 2 × (12 − laneIndex)，
+    /// 实现以 lane 12 为轴的左右对称。
+    /// 规律：原宽度覆盖从 lane 到 rightEnd，新宽度覆盖从 lane 到 (11 + (11 - rightEnd + lane))。
+    /// 简便公式：newWidth = 2 × (12 − lane)
     /// </summary>
     public class LeftMirrorNormalizer : IScorePlugin
     {
@@ -74,13 +74,13 @@ namespace Ched.Plugins
                 if (!IsNoteInRange(note.Tick, range))
                     continue;
 
-                if (note.LaneIndex >= 8)
+                if (note.LaneIndex >= 12)
                 {
                     removable.Add(note);
                 }
                 else
                 {
-                    note.Width = 2 * (8 - note.LaneIndex);
+                    note.Width = 2 * (12 - note.LaneIndex);
                 }
             }
 
@@ -100,22 +100,22 @@ namespace Ched.Plugins
                 if (!IsNoteInRange(hold.StartTick, range))
                     continue;
 
-                if (hold.LaneIndex >= 8)
+                if (hold.LaneIndex >= 12)
                 {
                     removable.Add(hold);
                 }
                 else
                 {
-                    hold.Width = 2 * (8 - hold.LaneIndex);
+                    hold.Width = 2 * (12 - hold.LaneIndex);
                 }
             }
             foreach (var h in removable) score.Notes.Holds.Remove(h);
         }
 
         /// <summary>
-        /// 处理 Slide。起始点 lane ≥ 8 → 整条移除。
-        /// 否则收集所有点（起始 + 中继）的绝对位置，去掉 lane ≥ 8 的中继点，
-        /// 对保留的点按 newWidth = 2 × (8 − absLane) 计算新宽度，
+        /// 处理 Slide。起始点 lane ≥ 12 → 整条移除。
+        /// 否则收集所有点（起始 + 中继）的绝对位置，去掉 lane ≥ 12 的中继点，
+        /// 对保留的点按 newWidth = 2 × (12 − absLane) 计算新宽度，
         /// 然后重建 Slide。
         /// </summary>
         private void ProcessSlides(List<Slide> slides, SelectionRange range)
@@ -130,8 +130,8 @@ namespace Ched.Plugins
                 int startLane = slide.StartLaneIndex;
                 int startWidth = slide.StartWidth;
 
-                // 起始点 lane ≥ 8 → 丢弃整条
-                if (startLane >= 8)
+                // 起始点 lane ≥ 12 → 丢弃整条
+                if (startLane >= 12)
                 {
                     removableSlides.Add(slide);
                     continue;
@@ -145,13 +145,13 @@ namespace Ched.Plugins
                     absPoints.Add((step.LaneIndex, step.Width, false, step));
                 }
 
-                // 2. 对每个点：lane ≥ 8 → 丢弃（起始点已经在前面处理了不会出现）
-                //    对保留的点：newAbsWidth = 2 × (8 − absLane)
+                // 2. 对每个点：lane ≥ 12 → 丢弃（起始点已经在前面处理了不会出现）
+                //    对保留的点：newAbsWidth = 2 × (12 − absLane)
                 var keptPoints = new List<(int absLane, int absWidth, bool isStart, Slide.StepTap step)>();
                 foreach (var p in absPoints)
                 {
-                    if (p.absLane >= 8) continue; // 丢弃此中继点
-                    int newAbsWidth = 2 * (8 - p.absLane);
+                    if (p.absLane >= 12) continue; // 丢弃此中继点
+                    int newAbsWidth = 2 * (12 - p.absLane);
                     keptPoints.Add((p.absLane, newAbsWidth, p.isStart, p.step));
                 }
 

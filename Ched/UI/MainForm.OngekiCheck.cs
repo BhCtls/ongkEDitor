@@ -37,13 +37,32 @@ namespace Ched.UI
         }
 
         /// <summary>
+        /// 检查激光：每条激光所有节点（起点与各中继点）的宽度必须一致，且是 widthID 档位之一。
+        /// 应在曲线烘焙之后调用（曲线控制点不算节点）。不合法时返回 error 文本。
+        /// </summary>
+        public string CheckBeamWidths(Core.NoteCollection notes)
+        {
+            var errors = new List<string>();
+            string validWidths = string.Join("/", BeamWidths.LaneWidths);
+            foreach (var slide in notes.Slides.Where(s => s.IsBeam).OrderBy(s => s.StartTick))
+            {
+                var widths = new[] { slide.StartWidth }.Concat(slide.StepNotes.Where(p => !p.IsCurve).Select(p => p.Width)).Distinct().ToList();
+                if (widths.Count > 1)
+                    errors.Add(string.Format("激光宽度不一致：BEAM at tick {0}（各节点宽度 {1}）", slide.StartTick, string.Join("/", widths)));
+                else if (!BeamWidths.IsValidWidth(widths[0]))
+                    errors.Add(string.Format("激光宽度不合法：BEAM at tick {0}（宽度 {1}，应为 {2}）", slide.StartTick, widths[0], validWidths));
+            }
+            return errors.Count > 0 ? string.Join("\n", errors) : null;
+        }
+
+        /// <summary>
         /// 检查场地（变体 Slide）：同一时间内只能有一个场地。时间区间相交时返回 warning 文本。
         /// </summary>
         public List<string> CheckFieldOverlap()
         {
             var warnings = new List<string>();
             var fields = NoteView.Notes.Slides
-                .Where(s => s.Variant != SlideVariant.Normal && s.StepNotes.Count > 0)
+                .Where(s => s.IsField && s.StepNotes.Count > 0)
                 .Select(s => new { Slide = s, Start = s.StartTick, End = s.StartTick + s.GetDuration() })
                 .OrderBy(p => p.Start)
                 .ToList();
@@ -239,6 +258,13 @@ namespace Ched.UI
             var errors = CheckIllegalPos();
             if (!string.IsNullOrEmpty(errors))
                 messages.Add(errors);
+            // 激光宽度（烘焙后检查）不合法时检查不通过
+            var beamErrors = CheckBeamWidths(score.Notes);
+            if (!string.IsNullOrEmpty(beamErrors))
+            {
+                messages.Add(beamErrors);
+                errors = string.IsNullOrEmpty(errors) ? beamErrors : errors + "\n" + beamErrors;
+            }
 
             messages.InsertRange(0, lineBoundMessages);
             messages.InsertRange(0, bulletMessages);

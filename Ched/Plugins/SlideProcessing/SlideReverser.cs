@@ -28,7 +28,7 @@ namespace Ched.Plugins
             var results = targets.Select(p =>
             {
                 var ordered = p.StepNotes.OrderByDescending(q => q.TickOffset).ToList();
-                var res = new Slide() { StartTick = startTick + (endTick - ordered[0].Tick), MissingColor = p.MissingColor };
+                var res = new Slide() { StartTick = startTick + (endTick - ordered[0].Tick), Variant = p.Variant, MissingColor = p.MissingColor, BeamShootOffset = p.BeamShootOffset };
                 res.SetPosition(ordered[0].LaneIndex, ordered[0].Width);
                 var trailing = new Slide.StepTap(res) { IsVisible = true, TickOffset = startTick + (endTick - p.StartTick) - res.StartTick };
                 trailing.SetPosition(p.StartLaneIndex - res.StartLaneIndex, p.StartWidth - res.StartWidth);
