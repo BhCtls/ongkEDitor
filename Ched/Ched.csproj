@@ -296,6 +296,10 @@
     <Compile Include="UI\NoteView.Designer.cs">
       <DependentUpon>NoteView.cs</DependentUpon>
     </Compile>
+    <Compile Include="UI\NoteView.PropertyMenu.cs">
+      <DependentUpon>NoteView.cs</DependentUpon>
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="UI\Operations\CompositeOperation.cs" />
     <Compile Include="UI\Operations\ConvertBezierSlideOperation.cs" />
     <Compile Include="UI\Operations\ConvertFitSlideOperation.cs" />
@@ -307,6 +311,7 @@
     <Compile Include="UI\Operations\BulletOperations.cs" />
     <Compile Include="UI\Operations\LineBoundOperations.cs" />
     <Compile Include="UI\Operations\NoteCollectionOperation.cs" />
+    <Compile Include="UI\Operations\NotePropertyOperations.cs" />
     <Compile Include="UI\Operations\OperationManager.cs" />
     <Compile Include="UI\Operations\ScoreOperation.cs" />
     <Compile Include="UI\PlaneExtensions.cs" />

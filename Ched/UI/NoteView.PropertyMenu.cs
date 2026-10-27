@@ -1,0 +1,495 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+
+using Ched.Core;
+using Ched.Core.Notes;
+using Ched.Drawing;
+using Ched.Plugins;
+using Ched.UI.Operations;
+
+namespace Ched.UI
+{
+    // 橡皮擦模式下的右键属性菜单：手上持有某种音符时，右键同类音符弹出级联菜单修改属性。
+    partial class NoteView
+    {
+        /// <summary>当前弹出的属性菜单里用到的图标，菜单关闭时释放。</summary>
+        private readonly List<Image> propertyMenuImages = new List<Image>();
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            // Rx 的 mouseUp 依赖基类触发事件
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Right || !Editable || EditMode != EditMode.Erase) return;
+
+            var scorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(e.Location);
+            var menu = BuildPropertyMenu(scorePos);
+            if (menu == null) return;
+            menu.Closed += (s, args) => BeginInvoke(new Action(() =>
+            {
+                menu.Dispose();
+                foreach (var image in propertyMenuImages) image.Dispose();
+                propertyMenuImages.Clear();
+            }));
+            menu.Show(this, e.Location);
+        }
+
+        /// <summary>手上那一类音符在 scorePos 处命中时构建属性菜单；没有命中或没有可编辑属性时返回 null。</summary>
+        private ContextMenuStrip BuildPropertyMenu(PointF scorePos)
+        {
+            var menu = new ContextMenuStrip();
+            bool built;
+            switch (NewNoteType)
+            {
+                case NoteType.ExTap: built = BuildExTapMenu(menu, scorePos); break;
+                case NoteType.Flick: built = BuildFlickMenu(menu, scorePos); break;
+                case NoteType.Damage: built = BuildDamageMenu(menu, scorePos); break;
+                case NoteType.Bullet: built = BuildBulletMenu(menu, scorePos); break;
+                case NoteType.SlaNote: built = BuildSlaMenu(menu, scorePos); break;
+                case NoteType.LineChip:
+                case NoteType.LineLong: built = BuildLineBoundMenu(menu, scorePos); break;
+                case NoteType.Line: built = BuildLineMenu(menu, scorePos); break;
+                case NoteType.Hold: built = BuildHoldMenu(menu, scorePos); break;
+                case NoteType.Slide:
+                case NoteType.SlideCurve: built = BuildSlideMenu(menu, scorePos); break;
+                default: built = false; break;
+            }
+
+            if (!built || menu.Items.Count == 0)
+            {
+                menu.Dispose();
+                foreach (var image in propertyMenuImages) image.Dispose();
+                propertyMenuImages.Clear();
+                return null;
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Cancel"));
+            return menu;
+        }
+
+        #region 各类音符的菜单
+
+        private bool BuildExTapMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.ExTaps.Reverse().FirstOrDefault(p => GetClickableRectFromNotePosition(p).Contains(scorePos));
+            if (note == null) return false;
+            var selected = GetSelectedNotes();
+            var targets = ResolveTargets(note, selected.ExTaps, null);
+
+            AddEnumItem(menu, "(&T) Type", targets, p => p.ExTapType, (p, v) => p.ExTapType = v,
+                Enum.GetValues(typeof(ExTapType)).Cast<ExTapType>(), v => v.ToString(), "修改 BELL Type");
+            return true;
+        }
+
+        private bool BuildFlickMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.Flicks.Reverse().FirstOrDefault(p => GetClickableRectFromNotePosition(p.Tick, p.LaneIndex, p.Width).Contains(scorePos));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Flicks, null);
+
+            AddEnumItem(menu, "(&D) 方向", targets, p => p.Direction, (p, v) => p.Direction = v,
+                Enum.GetValues(typeof(FlickDirection)).Cast<FlickDirection>(), v => v.ToString(), "修改 FLICK 方向");
+            return true;
+        }
+
+        private bool BuildDamageMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = EditableDamages.Reverse().FirstOrDefault(p => GetClickableRectFromNotePosition(p.Tick, p.LaneIndex, p.Width).Contains(scorePos));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Damages, null);
+
+            AddEnumItem(menu, "(&S) Shooter", targets, p => p.Shooter, (p, v) => p.Shooter = v,
+                Enum.GetValues(typeof(BulletShooter)).Cast<BulletShooter>(), v => v.ToString(), "修改 DAMAGE Shooter");
+            AddEnumItem(menu, "(&T) Target", targets, p => p.Target, (p, v) => p.Target = v,
+                Enum.GetValues(typeof(BulletTarget)).Cast<BulletTarget>(), v => v.ToString(), "修改 DAMAGE Target");
+            AddEnumItem(menu, "(&Z) Size", targets, p => p.Size, (p, v) => p.Size = v,
+                Enum.GetValues(typeof(BulletSize)).Cast<BulletSize>(), v => v.ToString(), "修改 DAMAGE Size");
+            AddNumberItem(menu, "(&P) PlaceOffset", targets, p => p.PlaceOffset,
+                v => ApplyProperty("修改 DAMAGE PlaceOffset", targets, p => p.PlaceOffset, (p, x) => p.PlaceOffset = x, (int)Math.Round(v)));
+            AddNumberItem(menu, "(&R) RandomOffset", targets, p => p.RandomOffset,
+                v => ApplyProperty("修改 DAMAGE RandomOffset", targets, p => p.RandomOffset, (p, x) => p.RandomOffset = x, (int)Math.Round(v)));
+            return true;
+        }
+
+        private bool BuildBulletMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = HitTestBullet(scorePos);
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Bullets, null);
+
+            AddEnumItem(menu, "(&S) 样式", targets, p => p.Variant, null,
+                BulletVariants.All, BulletVariants.DisplayName, "修改 BULLET 样式",
+                null, v => CreatePropertyMenuBulletIcon(v),
+                v => ApplyBulletChange("修改 BULLET 样式", targets, p => p.Variant = v));
+            AddNumberItem(menu, "(&P) Speed", targets, p => p.Speed,
+                v => ApplyBulletChange("修改 BULLET Speed", targets, p => p.Speed = v));
+            AddNumberItem(menu, "(&O) Offset", targets, p => p.LaneOffset,
+                v => ApplyBulletChange("修改 BULLET Offset", targets, p => p.LaneOffset = (int)Math.Round(v)));
+            return true;
+        }
+
+        private bool BuildSlaMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.Slas.Reverse().FirstOrDefault(p =>
+                GetClickableRectFromNotePosition(p.StartTick, p.LaneIndex, p.Width).Contains(scorePos)
+                || GetClickableRectFromNotePosition(p.EndTick, p.LaneIndex, p.Width).Contains(scorePos));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Slas, null);
+
+            AddEnumItem(menu, "(&C) Channel", targets, p => p.Channel, (p, v) => p.Channel = v,
+                Enumerable.Range(0, 15), v => GetSlaChannelName(v), "修改 SLA Channel");
+            return true;
+        }
+
+        private bool BuildLineBoundMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            LineBoundNote note = null;
+            if (NewNoteType == NoteType.LineChip)
+            {
+                note = Notes.LineChips.Reverse().FirstOrDefault(p =>
+                {
+                    RectangleF rect;
+                    return TryGetLineBoundRect(p, p.Tick, out rect) && rect.Contains(scorePos);
+                });
+            }
+            else
+            {
+                note = Notes.LineLongs.Reverse().FirstOrDefault(p =>
+                {
+                    RectangleF startRect, endRect;
+                    return (TryGetLineBoundRect(p, p.StartTick, out startRect) && startRect.Contains(scorePos))
+                        || (TryGetLineBoundRect(p, p.EndTick, out endRect) && endRect.Contains(scorePos));
+                });
+            }
+            if (note == null) return false;
+
+            var selected = GetSelectedNotes();
+            IEnumerable<LineBoundNote> selectedSameKind = NewNoteType == NoteType.LineChip
+                ? selected.LineChips.Cast<LineBoundNote>()
+                : selected.LineLongs.Cast<LineBoundNote>();
+            var targets = ResolveTargets(note, selectedSameKind, null);
+
+            AddEnumItem(menu, "(&X) EX化", targets, p => p.IsEx, (p, v) => p.IsEx = v,
+                new[] { true, false }, v => v ? "开" : "关", "修改 EX化");
+            return true;
+        }
+
+        private bool BuildLineMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            int tick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), 0);
+            LineRef found;
+            if (!LineHostHelper.TryFindNearestLine(Notes.Lines.Cast<ILineHost>(), tick, scorePos.X / (UnitLaneWidth + BorderThickness), 1.5f, out found)) return false;
+            var line = found.Host as Line;
+            if (line == null) return false;
+
+            var targets = ResolveTargets(line, GetSelectedLines(), null);
+            var parent = new ToolStripMenuItem("(&K) 种类");
+            int index = 0;
+            foreach (LineKind kind in Enum.GetValues(typeof(LineKind)))
+            {
+                var value = kind;
+                string name = kind == LineKind.Other ? "Other (自定义颜色…)" : kind.ToString();
+                var item = new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") " + name.Replace("&", "&&"),
+                    CreatePropertyMenuSwatch(GetLineKindColor(kind, targets[0].OtherColor)),
+                    (s, e) => OnLineKindSelected(targets, value));
+                item.Checked = targets.All(p => p.Kind == kind);
+                parent.DropDownItems.Add(item);
+            }
+            menu.Items.Add(parent);
+            return true;
+        }
+
+        private void OnLineKindSelected(IList<Line> targets, LineKind kind)
+        {
+            Color? color = null;
+            if (kind == LineKind.Other)
+            {
+                using (var dialog = new ColorDialog { Color = targets[0].OtherColor, FullOpen = true })
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    color = dialog.Color;
+                }
+            }
+
+            const string description = "修改 LINE 种类";
+            var ops = new List<IOperation>();
+            foreach (var line in targets)
+            {
+                var target = line;
+                bool kindChanges = target.Kind != kind;
+                bool colorChanges = color.HasValue && target.OtherColor.ToArgb() != color.Value.ToArgb();
+                if (!kindChanges && !colorChanges) continue;
+
+                if (colorChanges)
+                    ops.Add(new ChangeNotePropertyOperation<Color>(description, target.OtherColor, color.Value, v => target.OtherColor = v));
+                if (!kindChanges) continue;
+
+                ops.Add(new ChangeNotePropertyOperation<LineKind>(description, target.Kind, kind, v => target.Kind = v));
+                // 绑在这条线上的 CHIP / LONG 一并改绑（线的种类变了，绑定的颜色要跟着变，否则位置取不到）
+                foreach (var note in Notes.GetBoundNotes(target).ToList())
+                {
+                    var before = note.CaptureState();
+                    note.Bind(target, kind, note.Ordinal);
+                    var after = note.CaptureState();
+                    note.RestoreState(before);
+                    ops.Add(new ChangeLineBoundNoteOperation(note, before, after, description));
+                }
+            }
+            CommitPropertyOperations(description, ops);
+        }
+
+        private bool BuildHoldMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.Holds.Reverse().FirstOrDefault(p => p.Variant == NewHoldVariant
+                && (GetClickableRectFromNotePosition(p.StartTick, p.LaneIndex, p.Width).Contains(scorePos)
+                    || GetClickableRectFromNotePosition(p.EndNote.Tick, p.LaneIndex, p.Width).Contains(scorePos)));
+            if (note == null) return false;
+            var variant = note.Variant;
+            var targets = ResolveTargets(note, GetSelectedNotes().Holds, p => p.Variant == variant);
+
+            // 宽度不合法的段落、会让绑定音符脱绑（key 数变化）的段落不可选
+            bool isEnabled(HoldVariant v) => HoldVariants.IsAvailable(v) && targets.All(p =>
+                HoldVariants.IsValidWidth(v, p.Width)
+                && (HoldVariants.KeyCount(v) == HoldVariants.KeyCount(p.Variant) || !Notes.GetBoundNotes(p).Any()));
+
+            AddEnumItem(menu, "(&V) 段落", targets, p => p.Variant, (p, v) => p.Variant = v,
+                Enum.GetValues(typeof(HoldVariant)).Cast<HoldVariant>(), HoldVariants.DisplayName, "修改 HOLD 段落", isEnabled);
+            return true;
+        }
+
+        private bool BuildSlideMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var variant = NewSlideVariant;
+            var note = Notes.Slides.Reverse().FirstOrDefault(p => p.Variant == variant && HitTestSlide(p, scorePos));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Slides, p => p.Variant == variant);
+
+            if (variant == SlideVariant.Normal)
+            {
+                // 会让带 CHIP / LONG 的线消失的缺色不可选
+                bool isEnabled(SlideMissingColor v) => targets.All(p => !Notes.GetBoundNotes(p).Any(q => SlideMissingColors.Lacks(v, q.Color)));
+                AddEnumItem(menu, "(&M) 缺少颜色", targets, p => p.MissingColor, (p, v) => p.MissingColor = v,
+                    SlideMissingColors.All, SlideMissingColors.DisplayName, "修改 SLIDE 缺少颜色", isEnabled,
+                    v => CreatePropertyMenuMissingColorIcon(v));
+                return true;
+            }
+            if (variant == SlideVariant.Beam)
+            {
+                AddNumberItem(menu, "(&O) ShootOffset", targets, p => p.BeamShootOffset,
+                    v => ApplyProperty("修改 BEAM ShootOffset", targets, p => p.BeamShootOffset, (p, x) => p.BeamShootOffset = x, (int)Math.Round(v)));
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>起点、可见节点矩形，再测本体（同擦除/加中继点的判定）。</summary>
+        private bool HitTestSlide(Slide slide, PointF scorePos)
+        {
+            if (GetClickableRectFromNotePosition(slide.StartTick, slide.StartLaneIndex, slide.StartWidth).Contains(scorePos)) return true;
+            foreach (var step in slide.StepNotes.Where(q => !IsHiddenJoint(q)))
+            {
+                if (GetClickableRectFromNotePosition(step.Tick, step.LaneIndex, step.Width).Contains(scorePos)) return true;
+            }
+
+            var bg = new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(q => q.Tick)).ToList();
+            for (int i = 0; i < bg.Count - 1; i++)
+            {
+                var path = NoteGraphics.GetSlideBackgroundPath(
+                    (UnitLaneWidth + BorderThickness) * bg[i].Width - BorderThickness,
+                    (UnitLaneWidth + BorderThickness) * bg[i + 1].Width - BorderThickness,
+                    (UnitLaneWidth + BorderThickness) * bg[i].LaneIndex,
+                    GetYPositionFromTick(bg[i].Tick),
+                    (UnitLaneWidth + BorderThickness) * bg[i + 1].LaneIndex,
+                    GetYPositionFromTick(bg[i + 1].Tick));
+                if (path.PathPoints.ContainsPoint(scorePos)) return true;
+            }
+            return false;
+        }
+
+        #endregion
+
+        #region 菜单构建与提交
+
+        /// <summary>
+        /// 被右键的 note 在当前选区内时返回选区内所有满足 match 的同类 note，否则只返回这一个。
+        /// </summary>
+        private List<T> ResolveTargets<T>(T note, IEnumerable<T> selectedNotes, Func<T, bool> match) where T : class
+        {
+            if (SelectedRange.SelectedLanesCount <= 0) return new List<T> { note };
+            var items = selectedNotes.Where(p => match == null || match(p)).ToList();
+            return items.Contains(note) ? items : new List<T> { note };
+        }
+
+        private static string GetMnemonic(int index)
+        {
+            return index < 10 ? index.ToString() : ((char)('A' + index - 10)).ToString();
+        }
+
+        private static string GetSlaChannelName(int channel)
+        {
+            return channel >= 0 && channel <= 9 ? "Ch" + channel
+                : channel >= 10 && channel <= 14 ? "Ch" + (char)('A' + channel - 10)
+                : "Unknown";
+        }
+
+        /// <summary>
+        /// 一级菜单项（属性），二级菜单列出全部候选值。所有目标的值相同时勾选该值。
+        /// apply 为 null 时用 get / set 直接修改并记录撤销。
+        /// </summary>
+        private void AddEnumItem<TNote, TValue>(ContextMenuStrip menu, string text, IList<TNote> targets,
+            Func<TNote, TValue> get, Action<TNote, TValue> set,
+            IEnumerable<TValue> values, Func<TValue, string> name, string description,
+            Func<TValue, bool> isEnabled = null, Func<TValue, Image> icon = null, Action<TValue> apply = null)
+        {
+            var parent = new ToolStripMenuItem(text);
+            int index = 0;
+            foreach (var value in values)
+            {
+                var v = value;
+                var item = new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") " + name(v).Replace("&", "&&"), icon == null ? null : icon(v),
+                    (s, e) =>
+                    {
+                        if (apply != null) apply(v);
+                        else ApplyProperty(description, targets, get, set, v);
+                    });
+                item.Checked = targets.All(p => EqualityComparer<TValue>.Default.Equals(get(p), v));
+                item.Enabled = isEnabled == null || isEnabled(v);
+                parent.DropDownItems.Add(item);
+            }
+            menu.Items.Add(parent);
+        }
+
+        /// <summary>
+        /// 一级菜单项（数值属性），二级菜单第一项是只用于显示的当前值（目标值不同时为“(混合)”），第二项弹框输入。
+        /// </summary>
+        private void AddNumberItem<TNote>(ContextMenuStrip menu, string text, IList<TNote> targets, Func<TNote, decimal> get, Action<decimal> apply)
+        {
+            var parent = new ToolStripMenuItem(text);
+            decimal first = get(targets[0]);
+            bool same = targets.All(p => get(p) == first);
+            parent.DropDownItems.Add(new ToolStripMenuItem(same ? FormatNumber(first) : "(混合)") { Checked = same });
+            parent.DropDownItems.Add(new ToolStripMenuItem("(&I) 输入…", null, (s, e) =>
+            {
+                string input;
+                if (!EditorDialogUi.TryPromptText(this, "修改属性", "设置 " + text.Substring(text.IndexOf(')') + 1).Trim() + "（" + targets.Count + " 个音符）：", FormatNumber(first), out input)) return;
+                decimal value;
+                if (!TryParseNumber(input, out value))
+                {
+                    MessageBox.Show(this, "请输入数字。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                apply(value);
+            }));
+            menu.Items.Add(parent);
+        }
+
+        private static bool TryParseNumber(string text, out decimal value)
+        {
+            return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value)
+                || decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out value);
+        }
+
+        private static string FormatNumber(decimal value)
+        {
+            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.####", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>把 targets 的属性改成 value。只收录值实际变化的目标，没有变化就不入栈。</summary>
+        private void ApplyProperty<TNote, TValue>(string description, IEnumerable<TNote> targets,
+            Func<TNote, TValue> get, Action<TNote, TValue> set, TValue value)
+        {
+            var ops = new List<IOperation>();
+            foreach (var t in targets)
+            {
+                var target = t;
+                var before = get(target);
+                if (EqualityComparer<TValue>.Default.Equals(before, value)) continue;
+                ops.Add(new ChangeNotePropertyOperation<TValue>(description, before, value, v => set(target, v)));
+            }
+            CommitPropertyOperations(description, ops);
+        }
+
+        /// <summary>
+        /// 子弹的属性修改：用状态快照记录（Speed / Offset 的 clamp 在 setter 里，快照里是 clamp 后的值）。
+        /// </summary>
+        private void ApplyBulletChange(string description, IEnumerable<Bullet> targets, Action<Bullet> mutate)
+        {
+            var ops = new List<IOperation>();
+            foreach (var bullet in targets)
+            {
+                var before = bullet.CaptureState();
+                mutate(bullet);
+                var after = bullet.CaptureState();
+                bullet.RestoreState(before);
+                if (before.SameAs(after)) continue;
+                ops.Add(new ChangeBulletOperation(bullet, before, after, description));
+            }
+            CommitPropertyOperations(description, ops);
+        }
+
+        private void CommitPropertyOperations(string description, List<IOperation> ops)
+        {
+            if (ops.Count == 0) return;
+            OperationManager.InvokeAndPush(new CompositeOperation(description, ops));
+            Invalidate();
+        }
+
+        #endregion
+
+        #region 菜单图标
+
+        private Image CreatePropertyMenuSwatch(Color color)
+        {
+            var bmp = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(bmp))
+            using (var brush = new SolidBrush(color))
+            using (var pen = new Pen(Color.FromArgb(120, 120, 120)))
+            {
+                g.FillRectangle(brush, 2, 2, 12, 12);
+                g.DrawRectangle(pen, 2, 2, 12, 12);
+            }
+            propertyMenuImages.Add(bmp);
+            return bmp;
+        }
+
+        /// <summary>缺少颜色的图标：红绿蓝三条线，缺少的画成灰色。</summary>
+        private Image CreatePropertyMenuMissingColorIcon(SlideMissingColor missing)
+        {
+            var bmp = new Bitmap(16, 16);
+            var kinds = new[] { LineKind.Red, LineKind.Green, LineKind.Blue };
+            var colors = new[] { ColorProfile.SlideLeftEdgeColor, ColorProfile.SlideLineColor, ColorProfile.SlideRightEdgeColor };
+            using (var g = Graphics.FromImage(bmp))
+            {
+                for (int i = 0; i < kinds.Length; i++)
+                {
+                    var color = SlideMissingColors.Lacks(missing, kinds[i]) ? Color.FromArgb(150, 150, 150) : colors[i];
+                    using (var brush = new SolidBrush(color))
+                        g.FillRectangle(brush, 2 + i * 4, 2, 3, 12);
+                }
+            }
+            propertyMenuImages.Add(bmp);
+            return bmp;
+        }
+
+        /// <summary>BULLET 样式的图标（谱面上同样的形状与颜色）。</summary>
+        private Image CreatePropertyMenuBulletIcon(BulletVariant variant)
+        {
+            var bmp = new Bitmap(16, 16);
+            var size = NoteGraphics.GetBulletSize(variant, 1);
+            float width = Math.Min(13 / size.Width, 13 / size.Height);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.DrawBullet(new PointF(8, 8), width, variant, false);
+            }
+            propertyMenuImages.Add(bmp);
+            return bmp;
+        }
+
+        #endregion
+    }
+}

@@ -133,7 +133,6 @@ namespace Ched.UI
             var messages = new List<string>();
             var notes = NoteView.Notes;
             var operations = new List<Operations.IOperation>();
-            int replaced = 0;
 
             foreach (var hold in notes.Holds.Where(h => h.Variant != HoldVariant.Normal).ToList())
             {
@@ -145,8 +144,8 @@ namespace Ched.UI
                 }
                 if (!HoldVariants.IsValidWidth(hold.Variant, hold.Width))
                 {
-                    messages.Add(string.Format("{0} 多k段落未渲染",
-                        name, HoldVariants.WidthUnit(hold.Variant), hold.Width, hold.StartTick, Core.Constants.LanesCount));
+                    messages.Add(string.Format("{0} 多k段落未渲染（宽 {1}，应为 {2} 的倍数且不超过 {3}），已保留 HOLD（tick {4}）",
+                        name, hold.Width, HoldVariants.WidthUnit(hold.Variant), Core.Constants.LanesCount, hold.StartTick));
                     continue;
                 }
                 if (hold.LaneIndex < 0 || hold.LaneIndex + hold.Width > Core.Constants.LanesCount)
@@ -179,14 +178,12 @@ namespace Ched.UI
                 operations.Add(new Operations.InsertSlideOperation(notes, result.Field));
                 foreach (var slide in result.Slides)
                     operations.Add(new Operations.InsertSlideOperation(notes, slide));
-                replaced++;
             }
 
             if (operations.Count > 0)
             {
                 OperationManager.InvokeAndPush(new Operations.CompositeOperation("替换段落 HOLD", operations));
                 CommitChanges();
-                messages.Insert(0, string.Format("Replaced {0} section HOLD(s) with field + slides.", replaced));
             }
             return messages;
         }
@@ -195,9 +192,8 @@ namespace Ched.UI
         /// 没有任何子弹的 DAMAGE 在它自己的 LaneIndex 处生成一颗默认子弹（常规·圆形，默认速度），
         /// 避免导出一个没有子弹的空弹幕组。
         /// </summary>
-        private List<string> GenerateDefaultBullets()
+        private void GenerateDefaultBullets()
         {
-            var messages = new List<string>();
             var notes = NoteView.Notes;
             var hasBullet = new HashSet<Damage>(notes.Bullets.Select(p => p.Damage));
             var operations = new List<Operations.IOperation>();
@@ -212,9 +208,7 @@ namespace Ched.UI
             {
                 OperationManager.InvokeAndPush(new Operations.CompositeOperation("为空弹幕组生成默认子弹", operations));
                 CommitChanges();
-                messages.Add(string.Format("Generated {0} default bullet(s) for DAMAGE without BULLET.", operations.Count));
             }
-            return messages;
         }
 
         /// <summary>
@@ -224,17 +218,16 @@ namespace Ched.UI
         {
             // 先替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
             var variantMessages = ReplaceHoldVariants();
-            // 没有子弹的 DAMAGE 补一颗默认子弹
-            var bulletMessages = GenerateDefaultBullets();
+            // 没有子弹的 DAMAGE 补一颗默认子弹（不产生提示消息）
+            GenerateDefaultBullets();
             // 删除不在线上的 chip / long（排在 HOLD 替换之后：替换会先把它们改绑到新 Slide 上）
             var lineBoundMessages = RemoveInvalidLineBoundNotes();
 
             var score = ScoreBook.Score;
             var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
 
-            // 1. 烘焙 Slide 的贝塞尔曲线控制点 / Slide-Fit（均记录为可撤销操作）
-            bool hasCurve = score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve) || s.IsFitCurve);
-            if (hasCurve)
+            // 1. 烘焙 Slide 的贝塞尔曲线控制点 / Slide-Fit（均记录为可撤销操作，不产生提示消息）
+            if (score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve) || s.IsFitCurve))
                 preprocessor.BakeAllSlides(ScoreBook);
 
             // 2. 去除重复的短音符（Tap/BELL/Flick）
@@ -247,10 +240,8 @@ namespace Ched.UI
             int removedFlick = beforeFlick - score.Notes.Flicks.Count;
             int removedTotal = removedTap + removedBell + removedFlick;
 
-            // 构建提示消息
+            // 构建提示消息（曲线烘焙、默认子弹补充、多 key 段落替换均不再提示）
             var messages = new List<string>();
-            if (hasCurve)
-                messages.Add("Slides Curves baked.");
             if (removedTotal > 0)
                 messages.Add(string.Format("Removed {0} duplicate note(s) (Tap:{1}, Bell:{2}, Flick:{3}).",
                     removedTotal, removedTap, removedBell, removedFlick));
@@ -267,7 +258,6 @@ namespace Ched.UI
             }
 
             messages.InsertRange(0, lineBoundMessages);
-            messages.InsertRange(0, bulletMessages);
             messages.InsertRange(0, variantMessages);
 
             // 场地重叠仅为 warning，不阻止检查通过

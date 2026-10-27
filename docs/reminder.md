@@ -22,9 +22,10 @@ chunithm有关的code deletion，含airAction，Crush，AirSlide，Air
 单独的红色蓝色绿色
 plugins：slide合并的修改、Slide分割的修改，部分组件的删除
 
-————————待办————————
+————————待办（喜报，全都可以postpone了）————————
 
 1.视觉优化&视觉超优化（postpone）
 2.ExFlick
 3.无需保留：编辑/EX化选区；编辑/插件/删除脱绑音符
 4.bell套用bullet（Damage增加可选字段Name，bell增加字段Speed和DamageName）
+5.人性化操作，这个需要我多写谱（

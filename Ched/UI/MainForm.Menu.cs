@@ -230,10 +230,12 @@ namespace Ched.UI
 
             void AddTemplate(ToolStripMenuItem owner)
             {
-                var selected = noteView.GetSelectedNotes();
+                var selected = noteView.GetSelectedNotesForApi();
                 if (!selected.GetShortNotes().Any() && selected.Holds.Count == 0
                     && selected.Slides.Count == 0 && selected.Slas.Count == 0
-                    && selected.Crushes.Count == 0)
+                    && selected.Crushes.Count == 0 && selected.Lines.Count == 0
+                    && selected.LineChips.Count == 0 && selected.LineLongs.Count == 0
+                    && selected.Bullets.Count == 0)
                 {
                     MessageBox.Show(this, "选区内没有可保存的音符。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;

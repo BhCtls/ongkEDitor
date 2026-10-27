@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -12,20 +13,39 @@ namespace Ched.UI
 {
     public class SoundManager : IDisposable
     {
-        readonly HashSet<int> playing = new HashSet<int>();
+        /// <summary>
+        /// 再生バッファの更新周期 (ms)。短いほど再生開始・パラメータ変更の反映が速い。BASS の既定値は 100。
+        /// </summary>
+        private const int UpdatePeriodMs = 10;
+        /// <summary>
+        /// 再生バッファの長さ (ms)。BASS の既定値は 500。音が途切れる環境では大きくしてください。
+        /// </summary>
+        private const int PlaybackBufferMs = 100;
+        /// <summary>
+        /// 速度変更(テンポ変更)用のストリームを登録するキーの接尾辞。Windows のパスには使えない文字を使用します。
+        /// </summary>
+        private const string TempoKeySuffix = "|tempo";
+
+        /// <summary>
+        /// 再生中(または再生準備済み)のハンドルと、再生が終わったときに返却する先の空きリスト。
+        /// </summary>
+        readonly Dictionary<int, Queue<int>> playing = new Dictionary<int, Queue<int>>();
         readonly HashSet<SYNCPROC> syncProcs = new HashSet<SYNCPROC>();
+        /// <summary>
+        /// 再生に使い回すハンドルの空きリスト。キーは <see cref="GetKey"/> で作ります。
+        /// </summary>
         readonly Dictionary<string, Queue<int>> handles = new Dictionary<string, Queue<int>>();
         readonly Dictionary<string, double> durations = new Dictionary<string, double>();
         readonly object initLock = new object();
+        /// <summary>
+        /// 再生要求を発行順に処理するキュー。スレッドプールの待ちによる再生タイミングのばらつきを避けます。
+        /// </summary>
+        readonly BlockingCollection<Action> playQueue = new BlockingCollection<Action>();
 
         /// <summary>
         /// BASS が初期化済みかどうか。
         /// </summary>
         private bool initialised;
-        /// <summary>
-        /// BASS が初期化されている出力デバイスの識別子。デバイス切替の検出に使用します。
-        /// </summary>
-        private string initialisedDeviceId;
         /// <summary>
         /// 発行済みの再生要求に振った通し番号。initLock で保護します。
         /// </summary>
@@ -43,6 +63,7 @@ namespace Ched.UI
         public void Dispose()
         {
             if (!IsSupported) return;
+            playQueue.CompleteAdding();
             lock (initLock)
             {
                 if (disposed) return;
@@ -52,19 +73,56 @@ namespace Ched.UI
                 Bass.BASS_PluginFree(0);
                 Bass.BASS_Free();
                 initialised = false;
-                initialisedDeviceId = null;
             }
+        }
+
+        static SoundManager()
+        {
+            // 「Default」デバイスを一覧に加える。BASS_Init(-1) がこのデバイスを選ぶようになり、
+            // Windows 7 以降ではシステム既定の出力デバイスの切替に BASS が自動で追従する。
+            // これを有効にしないと、-1 は初期化時点の既定デバイスに固定されてしまい、
+            // その後にデバイスを切り替えても音が元のデバイスから出続ける。
+            // この設定は BASS_Init / BASS_GetDeviceInfo より前にしか変更できない。
+            Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_DEV_DEFAULT, true);
+
+            // 再生開始時に先読みで作るバッファを小さくし、開始までの遅延を減らす。
+            // バッファ長は、以降に作成するストリームにのみ反映される。
+            Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_UPDATEPERIOD, UpdatePeriodMs);
+            Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_BUFFER, PlaybackBufferMs);
         }
 
         public SoundManager()
         {
             EnsureDevice();
+            new Thread(PlayLoop) { IsBackground = true, Name = "SoundManager.Play", Priority = ThreadPriority.AboveNormal }.Start();
         }
 
         /// <summary>
-        /// 現在のシステム既定の出力デバイスを BASS_Init に渡す device 番号として取得します。
-        /// BASS は device = -1 を渡すと「システム既定デバイス」を使用するため、常に -1 を返します。
-        /// 実際にどのデバイスが選択されたかは <see cref="GetDefaultDeviceId"/> で判定します。
+        /// 再生要求を発行順に処理します。
+        /// </summary>
+        private void PlayLoop()
+        {
+            foreach (var action in playQueue.GetConsumingEnumerable())
+            {
+                try
+                {
+                    action();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 破棄後に残っていた要求は無視する
+                }
+                catch (Exception ex)
+                {
+                    Program.DumpExceptionTo(ex, "sound_exception.json");
+                    ExceptionThrown?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        /// <summary>
+        /// BASS_Init に渡す device 番号を取得します。
+        /// BASS_CONFIG_DEV_DEFAULT を有効にしているため、-1 は「Default」デバイスを指します。
         /// </summary>
         private static int GetDefaultDevice()
         {
@@ -72,21 +130,21 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 既定出力デバイスの識別子を取得します。デバイスの抜き差しや切替の検出に使用します。
-        /// 有効な再生デバイスが無い場合は null を返します。
+        /// 初期化済みの出力デバイスがまだ使用可能かどうかを調べます。
+        /// 「Default」デバイスは既定デバイスの切替には自動で追従するため、
+        /// ここでは取り外しなどでデバイス自体が無効になった場合を検出します。
         /// </summary>
-        private static string GetDefaultDeviceId()
+        private static bool IsInitialisedDeviceUsable()
         {
-            var info = Bass.BASS_GetDeviceInfo(-1);
-            if (info == null) return null;
-            if ((info.flags & BASSDeviceInfo.BASS_DEVICE_ENABLED) == 0) return null;
-            if ((info.flags & BASSDeviceInfo.BASS_DEVICE_INPUT) != 0) return null;
-            return info.id ?? info.name ?? string.Empty;
+            int device = Bass.BASS_GetDevice();
+            if (device < 0) return false;
+            var info = Bass.BASS_GetDeviceInfo(device);
+            return info != null && (info.flags & BASSDeviceInfo.BASS_DEVICE_ENABLED) != 0;
         }
 
         /// <summary>
-        /// BASS が現在のデフォルト出力デバイスで初期化されていることを保証します。
-        /// デバイスが切り替わっている(例: ヘッドホンの抜き差し)場合は、
+        /// BASS が使用可能な出力デバイスで初期化されていることを保証します。
+        /// 未初期化、またはデバイスが無効になっている場合は、
         /// 既存のストリームを破棄して再初期化します。
         /// </summary>
         /// <returns>再初期化が発生し、ストリームの再生成が必要な場合は true。</returns>
@@ -105,12 +163,7 @@ namespace Ched.UI
             releasedPaths = null;
             if (disposed) return false;
 
-            string currentId = GetDefaultDeviceId();
-            // デバイス ID が取得できない場合は初期化状態そのままで再初期化しない
-            // (取得失敗を「切替」と誤検出して毎回再初期化するのを防ぐ)
-            bool needsReinit = !initialised || (currentId != null && currentId != initialisedDeviceId);
-
-            if (!needsReinit) return false;
+            if (initialised && IsInitialisedDeviceUsable()) return false;
 
             // 破棄する前に登録パスを控える (再初期化後に作り直すため)
             lock (handles) releasedPaths = handles.Keys.ToList();
@@ -125,21 +178,11 @@ namespace Ched.UI
                 // 一時的な失敗で以降ずっと再生不能にならないよう、
                 // IsSupported は落とさず初期化済みフラグのみ戻す。
                 initialised = false;
-                initialisedDeviceId = null;
                 return false;
             }
 
             initialised = true;
-            initialisedDeviceId = GetDefaultDeviceId();
             return true;
-        }
-
-        /// <summary>
-        /// 現在 BASS が使用している出力デバイスの識別子を取得します。未初期化なら null。
-        /// </summary>
-        public string GetCurrentDeviceId()
-        {
-            lock (initLock) return initialisedDeviceId;
         }
 
         /// <summary>
@@ -194,12 +237,13 @@ namespace Ched.UI
         {
             if (disposed || !initialised || paths == null) return;
 
-            foreach (string path in paths.Distinct())
+            // 速度変更用のストリームは、必要になった時点で PlayInternal が作り直す
+            foreach (string path in paths.Select(GetPath).Distinct())
             {
                 if (!System.IO.File.Exists(path)) continue;
                 try
                 {
-                    RegisterCore(path);
+                    RegisterCore(path, 1.0, 1);
                 }
                 catch (Exception)
                 {
@@ -209,6 +253,16 @@ namespace Ched.UI
         }
 
         public void Register(string path)
+        {
+            Register(path, 1.0, 1);
+        }
+
+        /// <summary>
+        /// 音源を登録し、再生時にファイルを開かずに済むよう、指定した数のストリームを先に作っておきます。
+        /// </summary>
+        /// <param name="speed">再生速度。1.0 以外のときは速度変更用のストリームを使います。</param>
+        /// <param name="prewarm">先に作っておくストリームの数。同時に鳴らす最大数の目安です。</param>
+        public void Register(string path, double speed, int prewarm)
         {
             CheckSupported();
             lock (initLock)
@@ -223,27 +277,96 @@ namespace Ched.UI
                     throw new InvalidOperationException("cannot initialize the sound device. error code: " + Bass.BASS_ErrorGetCode());
                 }
 
-                RegisterCore(path);
+                RegisterCore(path, speed, prewarm);
             }
+        }
+
+        private static bool NeedsTempo(double speed)
+        {
+            return Math.Abs(speed - 1.0) > 1e-6;
+        }
+
+        private static string GetKey(string path, double speed)
+        {
+            return NeedsTempo(speed) ? path + TempoKeySuffix : path;
+        }
+
+        private static string GetPath(string key)
+        {
+            return key.EndsWith(TempoKeySuffix, StringComparison.Ordinal) ? key.Substring(0, key.Length - TempoKeySuffix.Length) : key;
         }
 
         /// <summary>
         /// ストリームを登録します。必ず initLock を保持した状態で呼び出してください。
         /// </summary>
-        private void RegisterCore(string path)
+        private void RegisterCore(string path, double speed, int prewarm)
         {
-            lock (handles)
+            string key = GetKey(path, speed);
+            bool tempo = NeedsTempo(speed);
+
+            Queue<int> freelist;
+            lock (handles) handles.TryGetValue(key, out freelist);
+            if (freelist == null)
             {
-                if (handles.ContainsKey(path)) return;
-                int handle = GetHandle(path);
-                long len = Bass.BASS_ChannelGetLength(handle);
-                handles.Add(path, new Queue<int>());
-                lock (durations) durations.Add(path, Bass.BASS_ChannelBytes2Seconds(handle, len));
+                freelist = new Queue<int>();
+                int first = CreatePlayHandle(path, tempo, freelist);
+                lock (durations)
+                {
+                    if (!durations.ContainsKey(path))
+                        durations.Add(path, Bass.BASS_ChannelBytes2Seconds(first, Bass.BASS_ChannelGetLength(first)));
+                }
+                freelist.Enqueue(first);
+                lock (handles) handles[key] = freelist;
+            }
+
+            int count;
+            lock (freelist) count = freelist.Count;
+            for (; count < prewarm; count++)
+            {
+                int handle = CreatePlayHandle(path, tempo, freelist);
+                lock (freelist) freelist.Enqueue(handle);
             }
         }
 
-        protected int GetHandle(string filepath)
+        /// <summary>
+        /// 再生用のストリームを作り、再生終了時に <paramref name="freelist"/> へ戻る仕組みを付けます。
+        /// </summary>
+        private int CreatePlayHandle(string path, bool tempo, Queue<int> freelist)
         {
+            int handle = GetHandle(path, tempo);
+
+            var proc = new SYNCPROC((h, channel, data, user) => ReturnToFreelist(handle, freelist));
+            if (Bass.BASS_ChannelSetSync(handle, BASSSync.BASS_SYNC_END, 0, proc, IntPtr.Zero) == 0)
+            {
+                Bass.BASS_StreamFree(handle);
+                throw new InvalidOperationException("cannot set sync");
+            }
+            lock (syncProcs) syncProcs.Add(proc); // avoid GC
+            return handle;
+        }
+
+        /// <summary>
+        /// 再生が終わったハンドルを空きリストへ戻します。
+        /// StopAll が先に返却済みの場合は、二重に登録しません。
+        /// </summary>
+        private void ReturnToFreelist(int handle, Queue<int> freelist)
+        {
+            bool wasPlaying;
+            lock (playing) wasPlaying = playing.Remove(handle);
+            if (wasPlaying) lock (freelist) freelist.Enqueue(handle);
+        }
+
+        protected int GetHandle(string filepath, bool tempo)
+        {
+            if (!tempo)
+            {
+                // 速度を変えないときは、テンポ変更の処理を挟まず直接再生する
+                int handle = Bass.BASS_StreamCreateFile(filepath, 0, 0, BASSFlag.BASS_DEFAULT);
+                if (handle == 0)
+                    throw new ArgumentException("cannot create a stream. error code: " + Bass.BASS_ErrorGetCode() + ", path: " + filepath);
+                return handle;
+            }
+
             int rawHandle = Bass.BASS_StreamCreateFile(filepath, 0, 0, BASSFlag.BASS_STREAM_DECODE);
             if (rawHandle == 0)
                 throw new ArgumentException("cannot create a stream. error code: " + Bass.BASS_ErrorGetCode() + ", path: " + filepath);
@@ -270,15 +393,63 @@ namespace Ched.UI
             // 遅れて実行され「停止したのに鳴り続ける」のを防ぐ。
             int requestId;
             lock (initLock) requestId = ++playRequestId;
-            Task.Run(() => PlayInternal(path, offset, volume, speed, requestId))
-                .ContinueWith(p =>
-                {
-                    if (p.Exception != null)
-                    {
-                        Program.DumpExceptionTo(p.Exception, "sound_exception.json");
-                        ExceptionThrown?.Invoke(this, EventArgs.Empty);
-                    }
-                });
+            try
+            {
+                playQueue.Add(() => PlayInternal(path, offset, volume, speed, requestId));
+            }
+            catch (InvalidOperationException)
+            {
+                // 破棄後の再生要求は無視する
+            }
+        }
+
+        /// <summary>
+        /// 再生の準備だけを済ませた音。<see cref="Start(PreparedSound)"/> で即座に再生を始められます。
+        /// </summary>
+        public sealed class PreparedSound
+        {
+            internal int Handle { get; }
+            internal int RequestId { get; }
+
+            internal PreparedSound(int handle, int requestId)
+            {
+                Handle = handle;
+                RequestId = requestId;
+            }
+        }
+
+        /// <summary>
+        /// 再生位置の移動とバッファの先読みを済ませておきます。
+        /// 実際の再生は <see cref="Start(PreparedSound)"/> で行います。
+        /// 再生開始の直前にこれらを行うと、数十 ms 遅れることがあるため、時間に余裕のあるうちに呼び出してください。
+        /// </summary>
+        public PreparedSound Prepare(string path, double offset, double volume = 1.0, double speed = 1.0)
+        {
+            CheckSupported();
+            lock (initLock)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(SoundManager));
+                int requestId = ++playRequestId;
+                int handle = PrepareHandle(path, offset, volume, speed);
+                // 再生開始時に初期データの生成待ちが起きないよう、バッファを先に満たしておく
+                Bass.BASS_ChannelUpdate(handle, PlaybackBufferMs);
+                return new PreparedSound(handle, requestId);
+            }
+        }
+
+        /// <summary>
+        /// <see cref="Prepare"/> で準備した音の再生を始めます。準備後に StopAll されていた場合は何もしません。
+        /// </summary>
+        public void Start(PreparedSound sound)
+        {
+            CheckSupported();
+            if (sound == null) throw new ArgumentNullException(nameof(sound));
+            lock (initLock)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(SoundManager));
+                if (sound.RequestId <= stoppedRequestId) return;
+                Bass.BASS_ChannelPlay(sound.Handle, false);
+            }
         }
 
         private void PlayInternal(string path, double offset, double volume, double speed, int requestId)
@@ -293,58 +464,53 @@ namespace Ched.UI
                 // この要求より後に StopAll されている場合は再生しない
                 if (requestId <= stoppedRequestId) return;
 
-                // 再生中の音がある場合はデバイス再初期化を行わない。
-                // ここで再初期化すると再生中の音源が破棄され、プレビュー途中で音が止まってしまう。
-                bool anythingPlaying;
-                lock (playing) anythingPlaying = playing.Count > 0;
-                if (!anythingPlaying && EnsureDeviceCore(out var releasedPaths))
-                {
-                    RebuildStreamsCore(releasedPaths);
-                }
-
-                // 再初期化などで登録が失われていたら、この場で作り直す
-                bool registered;
-                lock (handles) registered = handles.ContainsKey(path);
-                if (!registered)
-                {
-                    if (!initialised)
-                        throw new InvalidOperationException("the sound device is not available. error code: " + Bass.BASS_ErrorGetCode());
-                    RegisterCore(path);
-                }
-
-                Queue<int> freelist;
-                lock (handles)
-                {
-                    if (!handles.ContainsKey(path)) throw new InvalidOperationException("sound source was not registered.");
-                    freelist = handles[path];
-                }
-
-                int handle;
-                lock (freelist)
-                {
-                    if (freelist.Count > 0) handle = freelist.Dequeue();
-                    else
-                    {
-                        handle = GetHandle(path);
-
-                        var proc = new SYNCPROC((h, channel, data, user) =>
-                        {
-                            lock (freelist) freelist.Enqueue(handle);
-                        });
-
-                        int syncHandle;
-                        syncHandle = Bass.BASS_ChannelSetSync(handle, BASSSync.BASS_SYNC_END, 0, proc, IntPtr.Zero);
-                        if (syncHandle == 0) throw new InvalidOperationException("cannot set sync");
-                        lock (syncProcs) syncProcs.Add(proc); // avoid GC
-                    }
-                }
-
-                lock (playing) playing.Add(handle);
-                Bass.BASS_ChannelSetPosition(handle, offset);
-                Bass.BASS_ChannelSetAttribute(handle, BASSAttribute.BASS_ATTRIB_VOL, (float)volume);
-                Bass.BASS_ChannelSetAttribute(handle, BASSAttribute.BASS_ATTRIB_TEMPO, (float)((speed - 1.0) * 100));
+                int handle = PrepareHandle(path, offset, volume, speed);
                 Bass.BASS_ChannelPlay(handle, false);
             }
+        }
+
+        /// <summary>
+        /// 空きリストからストリームを取り出し、再生位置と音量を設定して再生中として登録します (再生はしません)。
+        /// 必ず initLock を保持した状態で呼び出してください。
+        /// </summary>
+        private int PrepareHandle(string path, double offset, double volume, double speed)
+        {
+            // 初期化に失敗したままなら、ここで再初期化を試みる。
+            // 出力デバイスの追従は再生開始前の EnsureDevice と監視タイマーが行うので、再生のたびには調べない。
+            if (!initialised && EnsureDeviceCore(out var releasedPaths))
+            {
+                RebuildStreamsCore(releasedPaths);
+            }
+            if (!initialised)
+                throw new InvalidOperationException("the sound device is not available. error code: " + Bass.BASS_ErrorGetCode());
+
+            string key = GetKey(path, speed);
+            bool tempo = NeedsTempo(speed);
+
+            // 再初期化などで登録が失われていたら、この場で作り直す
+            Queue<int> freelist;
+            lock (handles) handles.TryGetValue(key, out freelist);
+            if (freelist == null)
+            {
+                RegisterCore(path, speed, 1);
+                lock (handles) freelist = handles[key];
+            }
+
+            int handle = 0;
+            bool found;
+            lock (freelist)
+            {
+                found = freelist.Count > 0;
+                if (found) handle = freelist.Dequeue();
+            }
+            // 空きが無いのは、同時に鳴らす数が先読みした数を超えたときだけ
+            if (!found) handle = CreatePlayHandle(path, tempo, freelist);
+
+            lock (playing) playing[handle] = freelist;
+            Bass.BASS_ChannelSetPosition(handle, offset);
+            Bass.BASS_ChannelSetAttribute(handle, BASSAttribute.BASS_ATTRIB_VOL, (float)volume);
+            if (tempo) Bass.BASS_ChannelSetAttribute(handle, BASSAttribute.BASS_ATTRIB_TEMPO, (float)((speed - 1.0) * 100));
+            return handle;
         }
 
         public void StopAll()
@@ -357,21 +523,31 @@ namespace Ched.UI
                 // これ以前に発行された再生要求をすべて無効化する
                 stoppedRequestId = playRequestId;
 
+                KeyValuePair<int, Queue<int>>[] stopping;
                 lock (playing)
                 {
-                    foreach (int handle in playing)
-                    {
-                        Bass.BASS_ChannelStop(handle);
-                    }
+                    stopping = playing.ToArray();
                     playing.Clear();
+                }
+
+                foreach (var pair in stopping)
+                {
+                    Bass.BASS_ChannelStop(pair.Key);
+                    // BASS_ChannelStop では終了の同期が呼ばれず、返却されないままになってしまうため、ここで空きリストへ戻す。
+                    // 戻さないと、プレビューのたびにストリームを作り直すことになる。
+                    lock (pair.Value) pair.Value.Enqueue(pair.Key);
                 }
             }
         }
 
         public double GetDuration(string path)
         {
-            Register(path);
             double duration;
+            lock (durations)
+            {
+                if (durations.TryGetValue(path, out duration)) return duration;
+            }
+            Register(path);
             lock (durations)
             {
                 if (durations.TryGetValue(path, out duration)) return duration;

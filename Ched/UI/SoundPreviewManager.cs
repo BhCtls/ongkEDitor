@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -16,6 +17,15 @@ namespace Ched.UI
     /// </remarks>
     public class SoundPreviewManager : IDisposable
     {
+        /// <summary>
+        /// 打音のストリームを先に作っておく数。同時に鳴る打音の数の目安です。
+        /// </summary>
+        private const int ClapPrewarmCount = 8;
+        /// <summary>
+        /// WaitSeconds で、Sleep をやめて待ち続けるまでの残り時間 (ms)。
+        /// </summary>
+        private const int SleepMarginMs = 20;
+
         public event EventHandler<TickUpdatedEventArgs> TickUpdated;
         public event EventHandler Started;
         public event EventHandler Finished;
@@ -99,18 +109,18 @@ namespace Ched.UI
             SoundManager.EnsureDevice();
 
             bool hasMusicSource = !string.IsNullOrEmpty(context.MusicSource?.FilePath);
-            SoundManager.Register(context.ClapSource.FilePath);
-            if (hasMusicSource) SoundManager.Register(context.MusicSource.FilePath);
+            // 打音は先に複数のストリームを作っておき、再生時にファイルを開かずに済ませる
+            SoundManager.Register(context.ClapSource.FilePath, context.Speed, ClapPrewarmCount);
+            if (hasMusicSource) SoundManager.Register(context.MusicSource.FilePath, context.Speed, 1);
 
             var timeCalculator = new TimeCalculator(context.TicksPerBeat, context.BpmDefinitions);
             var ticks = new SortedSet<int>(context.GetGuideTicks()).ToList();
             TickElement = new LinkedList<int?>(ticks.Where(p => p >= startTick).OrderBy(p => p).Select(p => new int?(p))).First;
             BpmElement = new LinkedList<BpmChangeEvent>(context.BpmDefinitions.OrderBy(p => p.Tick)).First;
 
-            // 打音の有無に関係なく、譜面の最後のノートまで再生する
-            int lastNoteTick = Math.Max(context.GetLastNoteTick(), startTick);
+            int lastGuideTick = ticks.Count == 0 ? startTick : ticks[ticks.Count - 1];
             EndTick = IsStopAtLastNote || !hasMusicSource
-                ? lastNoteTick
+                ? lastGuideTick
                 : timeCalculator.GetTickFromTime(SoundManager.GetDuration(context.MusicSource.FilePath));
             if (EndTick < startTick) return false;
 
@@ -128,13 +138,19 @@ namespace Ched.UI
             elapsedTick = 0;
             Task.Run(() =>
             {
+                // 再生位置の移動とバッファの先読みは、時刻の基準を決める前に済ませておく。
+                // 音楽の再生開始の直前に行うと、その分だけ音楽が遅れてしまう。
+                SoundManager.PreparedSound preparedMusic = hasMusicSource
+                    ? SoundManager.Prepare(context.MusicSource.FilePath, startTime + context.MusicSource.Latency, context.MusicSource.Volume, context.Speed)
+                    : null;
+
                 LastSystemTick = Environment.TickCount;
                 SyncControl.Invoke((MethodInvoker)(() => Timer.Start()));
 
                 if (!hasMusicSource) return;
-                System.Threading.Thread.Sleep(TimeSpan.FromSeconds(Math.Max((context.ClapSource.Latency + headGap) / context.Speed, 0)));
+                WaitSeconds(Math.Max((context.ClapSource.Latency + headGap) / context.Speed, 0));
                 if (!Playing) return;
-                SoundManager.Play(context.MusicSource.FilePath, startTime + context.MusicSource.Latency, context.MusicSource.Volume, context.Speed);
+                SoundManager.Start(preparedMusic);
             })
             .ContinueWith(p =>
             {
@@ -190,6 +206,24 @@ namespace Ched.UI
             SoundManager.Play(PreviewContext.ClapSource.FilePath, 0, PreviewContext.ClapSource.Volume, PreviewContext.Speed);
         }
 
+        /// <summary>
+        /// 指定した秒数だけ待ちます。Thread.Sleep は 15ms 前後の単位でしか待てないため、
+        /// 残りが少なくなったら Sleep をやめて待ち続け、終了時刻のずれを抑えます。
+        /// </summary>
+        private static void WaitSeconds(double seconds)
+        {
+            if (seconds <= 0) return;
+            var stopwatch = Stopwatch.StartNew();
+            double targetMs = seconds * 1000;
+            while (true)
+            {
+                double remainMs = targetMs - stopwatch.Elapsed.TotalMilliseconds;
+                if (remainMs <= 0) return;
+                if (remainMs > SleepMarginMs) System.Threading.Thread.Sleep((int)(remainMs - SleepMarginMs));
+                else System.Threading.Thread.Yield();
+            }
+        }
+
         private int GetLatencyTick(double latency, double bpm)
         {
             return (int)(PreviewContext.TicksPerBeat * latency * bpm / 60);
@@ -211,8 +245,6 @@ namespace Ched.UI
         int TicksPerBeat { get; }
         double Speed { get; }
         IEnumerable<int> GetGuideTicks();
-        /// <summary>打音の有無に関係ない、譜面全体の最後のノートの tick。</summary>
-        int GetLastNoteTick();
         IEnumerable<BpmChangeEvent> BpmDefinitions { get; }
         SoundSource MusicSource { get; }
         SoundSource ClapSource { get; }
@@ -238,19 +270,14 @@ namespace Ched.UI
 
         public IEnumerable<int> GetGuideTicks() => GetGuideTicks(score.Notes);
 
-        public int GetLastNoteTick() => score.Notes.GetLastTick();
-
-        /// <summary>
-        /// 打音を鳴らす tick。HOLD 段落(N-key)と Slide / 場地 Slide は打音の対象外。
-        /// </summary>
         private IEnumerable<int> GetGuideTicks(Core.NoteCollection notes)
         {
-            var shortNotesTick = notes.GetShortNotes().Select(p => p.Tick);
-            var holdsTick = notes.Holds.Where(p => p.Variant == HoldVariant.Normal).SelectMany(p => new int[] { p.StartTick, p.StartTick + p.Duration });
-            var lineChipsTick = notes.LineChips.Select(p => p.Tick);
-            var lineLongsTick = notes.LineLongs.SelectMany(p => new int[] { p.StartTick, p.EndTick });
+            var shortNotesTick = notes.Taps.Cast<TappableBase>().Concat(notes.ExTaps).Concat(notes.Flicks).Concat(notes.Damages).Select(p => p.Tick);
+            var holdsTick = notes.Holds.SelectMany(p => new int[] { p.StartTick, p.StartTick + p.Duration });
+            var slidesTick = notes.Slides.SelectMany(p => new int[] { p.StartTick }.Concat(p.StepNotes.Where(q => q.IsVisible).Select(q => q.Tick)));
+            var airActionsTick = notes.AirActions.SelectMany(p => p.ActionNotes.Select(q => p.StartTick + q.Offset));
 
-            return shortNotesTick.Concat(holdsTick).Concat(lineChipsTick).Concat(lineLongsTick);
+            return shortNotesTick.Concat(holdsTick).Concat(slidesTick).Concat(airActionsTick);
         }
     }
 

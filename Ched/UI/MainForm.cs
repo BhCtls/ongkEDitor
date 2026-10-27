@@ -270,7 +270,7 @@ namespace Ched.UI
 
         private SelectionApiModel GetSelectionApiModel()
         {
-            var notes = NoteView.GetSelectedNotes();
+            var notes = NoteView.GetSelectedNotesForApi();
             var range = NoteView.SelectedRange;
             return new SelectionApiModel()
             {

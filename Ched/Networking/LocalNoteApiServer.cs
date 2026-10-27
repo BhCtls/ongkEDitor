@@ -188,7 +188,9 @@ namespace Ched.Networking
             {
                 string expectedToken;
                 lock (syncRoot) expectedToken = token;
-                if (!request.Headers.TryGetValue("X-Ched-Token", out string requestToken)
+                // 兼容旧的 X-Ched-Token
+                if (!(request.Headers.TryGetValue("X-onEDitor-Token", out string requestToken)
+                        || request.Headers.TryGetValue("X-Ched-Token", out requestToken))
                     || string.IsNullOrEmpty(expectedToken)
                     || !FixedTimeEquals(expectedToken, requestToken))
                     throw new RequestException(403, "写入令牌无效。");
@@ -310,15 +312,25 @@ namespace Ched.Networking
         {
             string pageToken;
             lock (syncRoot) pageToken = token;
+            string title = WebUtility.HtmlEncode(Program.ApplicationName) + " 网络接口";
             return @"<!doctype html>
-<html lang=""zh-CN""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width,initial-scale=1""><title>Ched 网络接口</title>
-<style>body{font:14px sans-serif;margin:20px;max-width:1100px}textarea{box-sizing:border-box;width:100%;height:65vh;font:13px Consolas,monospace}button{margin:0 8px 8px 0;padding:6px 14px}#status{white-space:pre-wrap;margin:8px 0}</style></head>
-<body><h1>Ched 网络接口</h1><p>此页面用于为选区内Notes执行自定义脚本、批处理js、交由LLM对谱面处理，debug，或写中转程序与umiguri同步。应用更改后支持在ched撤销。</p>
+<html lang=""zh-CN""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width,initial-scale=1""><title>" + title + @"</title>
+<style>body{font:14px sans-serif;margin:20px;max-width:1100px}textarea{box-sizing:border-box;width:100%;height:55vh;font:13px Consolas,monospace}button{margin:0 8px 8px 0;padding:6px 14px}#status{white-space:pre-wrap;margin:8px 0}details{margin:12px 0}li{margin:3px 0}code{background:#eee;padding:0 3px}</style></head>
+<body><h1>" + title + @"</h1><p>读取 / 替换编辑器中当前选区内的音符，可用于自定义脚本、批处理、交给 LLM 处理谱面或调试。应用更改后可以在编辑器里撤销。</p>
 <button id=""refresh"">刷新</button><button id=""apply"">应用 JSON</button><div id=""status""></div><textarea id=""json"" spellcheck=""false""></textarea>
-<p>脚本写入时向 <code>PUT /api/selection</code> 发送当前 JSON，并设置 <code>X-Ched-Token: <span id=""token""></span></code>。</p>
+<details open><summary>参考</summary>
+<ul>
+<li>接口：<code>GET /api/selection</code> 读取选区，<code>PUT /api/selection</code> 用提交的 notes 替换选区内的全部音符（<code>ApiVersion</code> 为 1 或 2）。</li>
+<li>写入需要令牌：请求头 <code>X-onEDitor-Token: <span id=""token""></span></code>（旧的 <code>X-Ched-Token</code> 同样有效）。</li>
+<li>返回 409 表示选区已变化，需要先刷新（<code>Revision</code> 必须与读取时一致）。</li>
+<li><code>notes</code> 各集合：<code>taps</code>；<code>exTaps</code>（BELL）；<code>flicks</code>；<code>damages</code>；<code>bullets</code>（绑定 damage）；
+<code>holds</code>（variant 0 普通 / 3 / 4 / 5 / 6 为 N-key 段落）；<code>slides</code>（variant 0 普通 / 1 场地 / 2 激光，<code>missingColor</code>，<code>beamShootOffset</code>）；
+<code>lines</code>（kind 0-5：左边界 / 右边界 / 红 / 绿 / 蓝 / 自定义）；<code>lineChips</code> / <code>lineLongs</code>（绑定在 slide / hold / line 宿主上，<code>isEx</code> 为 EX 化）；<code>slas</code>；<code>crushes</code>。</li>
+<li>laneIndex 是 lane 坐标（游戏区为 0 至 24，两侧留白可到 -6 至 30），tick 以 <code>TicksPerBeat</code>（每拍的 tick 数）为单位。绑定音符的 tick 相对宿主起点保存。</li>
+</ul></details>
 <script>const token='" + pageToken + @"';document.querySelector('#token').textContent=token;const area=document.querySelector('#json'),status=document.querySelector('#status');
 async function refresh(){status.textContent='读取中…';try{const r=await fetch('/api/selection',{cache:'no-store'}),t=await r.text();if(!r.ok)throw new Error(t);area.value=t;status.textContent='已读取当前选区。';}catch(e){status.textContent='错误：'+e.message;}}
-async function apply(){status.textContent='应用中…';try{const r=await fetch('/api/selection',{method:'PUT',headers:{'Content-Type':'application/json','X-Ched-Token':token},body:area.value}),t=await r.text();if(!r.ok)throw new Error(t);area.value=t;status.textContent='修改成功。';}catch(e){status.textContent='错误：'+e.message;}}
+async function apply(){status.textContent='应用中…';try{const r=await fetch('/api/selection',{method:'PUT',headers:{'Content-Type':'application/json','X-onEDitor-Token':token},body:area.value}),t=await r.text();if(!r.ok)throw new Error(t);area.value=t;status.textContent='修改成功。';}catch(e){status.textContent='错误：'+e.message;}}
 document.querySelector('#refresh').onclick=refresh;document.querySelector('#apply').onclick=apply;refresh();</script></body></html>";
         }
 

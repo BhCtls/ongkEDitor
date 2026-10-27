@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -16,7 +18,7 @@ namespace Ched.Networking
     public class SelectionApiModel
     {
         [JsonProperty]
-        public int ApiVersion { get; set; } = 1;
+        public int ApiVersion { get; set; } = 2;
 
         [JsonProperty]
         public int TicksPerBeat { get; set; }
@@ -124,34 +126,7 @@ namespace Ched.Networking
         private static void ValidateFragment(NoteCollection notes)
         {
             if (notes == null) throw new ArgumentException("音符集合不能为空。");
-
-            void Check(int tick, int laneIndex, int width, string name)
-            {
-                if (tick < 0) throw new ArgumentException(name + " tick 不能为负数。");
-                if (width < 1 || width > Constants.LaneExtCount) throw new ArgumentException(name + " width 超出范围。");
-                if (laneIndex < Constants.LaneMin || laneIndex + width > Constants.LaneMaxExclusive)
-                    throw new ArgumentException(name + " laneIndex 超出范围。");
-            }
-
-            foreach (var note in notes.GetShortNotes()) Check(note.Tick, note.LaneIndex, note.Width, "短音符");
-            foreach (var hold in notes.Holds) Check(hold.StartTick, hold.LaneIndex, hold.Width, "HOLD");
-            foreach (var slide in notes.Slides)
-            {
-                Check(slide.StartTick, slide.StartLaneIndex, slide.StartWidth, "SLIDE");
-                foreach (var step in slide.StepNotes) Check(slide.StartTick + step.TickOffset, step.LaneIndex, step.Width, "SLIDE 节点");
-            }
-            foreach (var sla in notes.Slas) Check(sla.StartTick, sla.LaneIndex, sla.Width, "SLA");
-            foreach (var crush in notes.Crushes)
-            {
-                if (crush.CrushLanes.Count == 0) throw new ArgumentException("CRUSH 至少需要一段 CrushLane。");
-                foreach (var lane in crush.CrushLanes)
-                {
-                    Check(lane.StartTick, lane.StartLaneIndex, lane.StartWidth, "CRUSH 起点");
-                    Check(lane.EndTick, lane.EndLaneIndex, lane.EndWidth, "CRUSH 终点");
-                    if (lane.EndTick < lane.StartTick) throw new ArgumentException("CRUSH 终点不能早于起点。");
-                }
-                crush.RegenerateNotes();
-            }
+            ValidateNotes(notes);
         }
 
         public static string CalculateRevision(int ticksPerBeat, SelectionRange range, NoteCollection notes)
@@ -173,32 +148,42 @@ namespace Ched.Networking
         public static void Validate(SelectionApiModel model)
         {
             if (model == null) throw new ArgumentException("请求正文不能为空。");
-            if (model.ApiVersion != 1) throw new ArgumentException("不支持的 API 版本。");
+            if (model.ApiVersion != 1 && model.ApiVersion != 2) throw new ArgumentException("不支持的 API 版本。");
             if (model.Notes == null) throw new ArgumentException("notes 不能为空。");
+            ValidateNotes(model.Notes);
+        }
 
-            foreach (var note in model.Notes.GetShortNotes())
+        /// <summary>
+        /// 校验音符集合（整体替换与模板片段共用）。检查位置、HOLD / SLIDE / SLA / CRUSH 的形状，
+        /// 以及 BULLET / LINE / CHIP / LONG 的绑定关系。
+        /// </summary>
+        private static void ValidateNotes(NoteCollection notes)
+        {
+            foreach (var note in notes.GetShortNotes())
                 ValidatePosition(note.Tick, note.LaneIndex, note.Width, "短音符");
 
-            foreach (var hold in model.Notes.Holds)
+            foreach (var hold in notes.Holds)
             {
                 ValidatePosition(hold.StartTick, hold.LaneIndex, hold.Width, "HOLD");
                 if (hold.Duration <= 0) throw new ArgumentException("HOLD duration 必须大于 0。");
+                if (!HoldVariants.IsValidWidth(hold.Variant, hold.Width))
+                    throw new ArgumentException(HoldVariants.DisplayName(hold.Variant) + " 宽度必须是 " + HoldVariants.WidthUnit(hold.Variant) + " 的倍数且不超过 " + Constants.LanesCount + "。");
             }
 
-            foreach (var slide in model.Notes.Slides)
+            foreach (var slide in notes.Slides)
             {
                 ValidatePosition(slide.StartTick, slide.StartLaneIndex, slide.StartWidth, "SLIDE");
                 foreach (var step in slide.StepNotes)
                     ValidatePosition(slide.StartTick + step.TickOffset, step.LaneIndex, step.Width, "SLIDE 节点");
             }
 
-            foreach (var sla in model.Notes.Slas)
+            foreach (var sla in notes.Slas)
             {
                 ValidatePosition(sla.StartTick, sla.LaneIndex, sla.Width, "SLA");
                 if (sla.GetDuration() <= 0) throw new ArgumentException("SLA duration 必须大于 0。");
             }
 
-            foreach (var crush in model.Notes.Crushes)
+            foreach (var crush in notes.Crushes)
             {
                 if (crush.CrushLanes.Count == 0) throw new ArgumentException("CRUSH 至少需要一段 CrushLane。");
                 foreach (var lane in crush.CrushLanes)
@@ -208,6 +193,38 @@ namespace Ched.Networking
                     if (lane.EndTick < lane.StartTick) throw new ArgumentException("CRUSH 终点不能早于起点。");
                 }
                 crush.RegenerateNotes();
+            }
+
+            var damages = new HashSet<Damage>(notes.Damages);
+            foreach (var bullet in notes.Bullets)
+            {
+                if (bullet.Damage == null || !damages.Contains(bullet.Damage))
+                    throw new ArgumentException("BULLET 必须绑定在集合内的 DAMAGE 上。");
+                if (bullet.Speed < Bullet.MinSpeed || bullet.Speed > Bullet.MaxSpeed)
+                    throw new ArgumentException("BULLET speed 超出范围。");
+            }
+
+            foreach (var line in notes.Lines)
+            {
+                if (line.StartTick < 0) throw new ArgumentException("LINE tick 不能为负数。");
+                foreach (var point in line.GetPoints())
+                {
+                    if (point.Position < Constants.LaneMin || point.Position > Constants.LaneMaxExclusive)
+                        throw new ArgumentException("LINE 位置超出范围。");
+                }
+            }
+
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds).Concat(notes.Lines));
+            foreach (var chip in notes.LineChips)
+            {
+                if (chip.Host == null || !hosts.Contains(chip.Host))
+                    throw new ArgumentException("CHIP 必须绑定在集合内的 SLIDE / HOLD / LINE 上。");
+            }
+            foreach (var lineLong in notes.LineLongs)
+            {
+                if (lineLong.Host == null || !hosts.Contains(lineLong.Host))
+                    throw new ArgumentException("LONG 必须绑定在集合内的 SLIDE / HOLD / LINE 上。");
+                if (lineLong.EndTick < lineLong.StartTick) throw new ArgumentException("LONG 终点不能早于起点。");
             }
         }
 

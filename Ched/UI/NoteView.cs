@@ -4171,20 +4171,43 @@ namespace Ched.UI
             return composite;
         }
 
+        /// <summary>
+        /// 网络接口用的选区音符：选区内的全部音符（含 LINE），轨道上的绑定音符与 Damage 上的子弹随宿主一并算入，
+        /// 宿主不在集合内的 CHIP / LONG、Damage 不在集合内的 BULLET 去掉。
+        /// GET 返回的集合与 PUT 替换掉的集合一致，不会出现“删了插不回”。
+        /// </summary>
+        public Core.NoteCollection GetSelectedNotesForApi()
+        {
+            var notes = GetSelectedNotes();
+            notes.Lines.AddRange(GetSelectedLines());
+            AddRiders(notes);
+
+            var hosts = new HashSet<ILineHost>(notes.Slides.Cast<ILineHost>().Concat(notes.Holds).Concat(notes.Lines));
+            var damages = new HashSet<Damage>(notes.Damages);
+            notes.LineChips.RemoveAll(p => !hosts.Contains(p.Host));
+            notes.LineLongs.RemoveAll(p => !hosts.Contains(p.Host));
+            notes.Bullets.RemoveAll(p => !damages.Contains(p.Damage));
+            return notes;
+        }
+
         public void ReplaceSelectedNotes(Core.NoteCollection replacement)
         {
             if (replacement == null) throw new ArgumentNullException(nameof(replacement));
 
-            var selected = GetSelectedNotes();
+            var selected = GetSelectedNotesForApi();
             replacement.RemoveOrphanBullets();
-            // 子弹先于 Damage 删除，插入时在 Damage 之后
+            replacement.RemoveOrphanLineNotes();
+            // 绑定音符与子弹先于宿主删除（宿主删除时 stash 为空，撤销能对称恢复），插入时在宿主之后
             var operations = selected.Bullets.Select(p => new RemoveBulletOperation(Notes, p)).Cast<IOperation>()
+                .Concat(selected.LineChips.Select(p => new RemoveLineChipOperation(Notes, p)))
+                .Concat(selected.LineLongs.Select(p => new RemoveLineLongOperation(Notes, p)))
                 .Concat(selected.Taps.Select(p => new RemoveTapOperation(Notes, p)))
                 .Concat(selected.ExTaps.Select(p => new RemoveExTapOperation(Notes, p)))
                 .Concat(selected.Flicks.Select(p => new RemoveFlickOperation(Notes, p)))
                 .Concat(selected.Damages.Select(p => new RemoveDamageOperation(Notes, p)))
                 .Concat(selected.Holds.Select(p => new RemoveHoldOperation(Notes, p)))
                 .Concat(selected.Slides.Select(p => new RemoveSlideOperation(Notes, p)))
+                .Concat(selected.Lines.Select(p => new RemoveLineOperation(Notes, p)))
                 .Concat(selected.Crushes.Select(p => new RemoveCrushOperation(Notes, p)))
                 .Concat(selected.Slas.Select(p => new RemoveSlaNoteOperation(Notes, p)))
                 .Concat(replacement.Taps.Select(p => new InsertTapOperation(Notes, p)))
@@ -4194,6 +4217,9 @@ namespace Ched.UI
                 .Concat(replacement.Bullets.Select(p => new InsertBulletOperation(Notes, p)))
                 .Concat(replacement.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(replacement.Slides.Select(p => new InsertSlideOperation(Notes, p)))
+                .Concat(replacement.Lines.Select(p => new InsertLineOperation(Notes, p)))
+                .Concat(replacement.LineChips.Select(p => new InsertLineChipOperation(Notes, p)))
+                .Concat(replacement.LineLongs.Select(p => new InsertLineLongOperation(Notes, p)))
                 .Concat(replacement.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
                 .Concat(replacement.Slas.Select(p => new InsertSlaNoteOperation(Notes, p)))
                 .ToList();
@@ -4222,6 +4248,7 @@ namespace Ched.UI
             foreach (var s in fragment.Slides) Min(s.StartTick);
             foreach (var sla in fragment.Slas) Min(sla.StartTick);
             foreach (var cs in fragment.Crushes) Min(cs.StartTick);
+            foreach (var line in fragment.Lines) Min(line.StartTick);
             if (origin == int.MaxValue) origin = 0;
 
             int offset = CurrentTick - origin;
@@ -4229,6 +4256,8 @@ namespace Ched.UI
             foreach (var n in fragment.GetShortNotes()) n.Tick += offset;
             foreach (var h in fragment.Holds) h.StartTick += offset;
             foreach (var s in fragment.Slides) s.StartTick += offset;
+            // 绑定音符的 tick 相对宿主保存，宿主平移后自动跟随
+            foreach (var line in fragment.Lines) line.StartTick = Math.Max(0, line.StartTick + offset);
             foreach (var sla in fragment.Slas) sla.StartTick += offset;
             foreach (var cs in fragment.Crushes)
             {
@@ -4243,6 +4272,7 @@ namespace Ched.UI
             ClampFragment(fragment);
             // 子弹随 Damage 平移
             fragment.RemoveOrphanBullets();
+            fragment.RemoveOrphanLineNotes();
 
             var ops = fragment.Taps.Select(p => new InsertTapOperation(Notes, p)).Cast<IOperation>()
                 .Concat(fragment.ExTaps.Select(p => new InsertExTapOperation(Notes, p)))
@@ -4251,6 +4281,9 @@ namespace Ched.UI
                 .Concat(fragment.Bullets.Select(p => new InsertBulletOperation(Notes, p)))
                 .Concat(fragment.Holds.Select(p => new InsertHoldOperation(Notes, p)))
                 .Concat(fragment.Slides.Select(p => new InsertSlideOperation(Notes, p)))
+                .Concat(fragment.Lines.Select(p => new InsertLineOperation(Notes, p)))
+                .Concat(fragment.LineChips.Select(p => new InsertLineChipOperation(Notes, p)))
+                .Concat(fragment.LineLongs.Select(p => new InsertLineLongOperation(Notes, p)))
                 .Concat(fragment.Slas.Select(p => new InsertSlaNoteOperation(Notes, p)))
                 .Concat(fragment.Crushes.Select(p => new InsertCrushOperation(Notes, p)))
                 .ToList();
@@ -4286,6 +4319,7 @@ namespace Ched.UI
             foreach (var s in fragment.Slides) Max(s.StartTick + s.GetDuration());
             foreach (var sla in fragment.Slas) Max(sla.EndTick);
             foreach (var cs in fragment.Crushes) Max(cs.EndTick);
+            foreach (var line in fragment.Lines) Max(line.StartTick + line.GetDuration());
             return last == int.MinValue ? 0 : last;
         }
 
