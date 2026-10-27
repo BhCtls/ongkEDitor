@@ -585,7 +585,7 @@ namespace Ched.UI
             get => volume;
             set
             {
-                if (volume < 0 || volume > 1.0)
+                if (value < 0 || value > 1.0)
                     throw new ArgumentOutOfRangeException("value");
                 volume = value;
             }
