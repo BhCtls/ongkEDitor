@@ -474,7 +474,7 @@ namespace Ched.Components.Exporter
         {
             foreach (var slide in book.Score.Notes.Slides.ToList())
             {
-                if (slide.IsFitCurve)
+                if (slide.IsFit)
                 {
                     BakeFitZigzag(book.Score.Notes.Slides, slide);
                 }

@@ -52,7 +52,7 @@ namespace Ched.Plugins
                     var trailingOldSteps = trailing.StepNotes.OrderBy(p => p.TickOffset).ToList();
                     heading.StepNotes.AddRange(trailingOldSteps.Select(p =>
                     {
-                        var step = new Slide.StepTap(heading) { TickOffset = p.Tick - heading.StartTick, IsVisible = p.IsVisible, IsCurve = p.IsCurve };
+                        var step = new Slide.StepTap(heading) { TickOffset = p.Tick - heading.StartTick, IsVisible = p.IsVisible, CurveType = p.CurveType };
                         step.SetPosition(p.LaneIndex - heading.StartLaneIndex, p.Width - heading.StartWidth);
                         return step;
                     }));

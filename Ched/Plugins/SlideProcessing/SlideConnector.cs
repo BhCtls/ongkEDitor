@@ -120,7 +120,7 @@ namespace Ched.Plugins
                 {
                     TickOffset = oldStep.Tick - heading.StartTick,
                     IsVisible = oldStep.IsVisible,
-                    IsCurve = oldStep.IsCurve
+                    CurveType = oldStep.CurveType
                 };
                 newStep.SetPosition(
                     oldStep.LaneIndex - heading.StartLaneIndex,

@@ -52,10 +52,14 @@ namespace Ched.Drawing
         public Color BeamCoreColor { get; set; } = Color.FromArgb(180, 255, 110, 255);
         public GradientColor SlideCurveColor { get; set; }
         /// <summary>
-        /// IsFitCurve が有効な Slide の可視アンカーポイントの色を取得または設定します。
+        /// Fit 曲線制御点の色を取得または設定します。
         /// SlideCurveColor より明るめの色で区別します。
         /// </summary>
         public GradientColor SlideFitColor { get; set; }
+        /// <summary>Symmetry 曲線制御点の色を取得または設定します。</summary>
+        public GradientColor SlideSymmetryColor { get; set; }
+        /// <summary>Function 曲線制御点の色を取得または設定します。</summary>
+        public GradientColor SlideFunctionColor { get; set; }
         public GradientColor CrushColor { get; set; }
         public Color CrushLineColor { get; set; }
         /// <summary>

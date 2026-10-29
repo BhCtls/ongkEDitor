@@ -56,12 +56,14 @@ namespace Ched.Core.Notes
             }
         }
 
+        /// <summary>
+        /// 只验证宽度。轨道范围外的位置也允许（导入的谱面可能把 BELL / FLICK / 子弹放在范围外），
+        /// 编辑器的拖动操作自行限制在轨道范围内。
+        /// </summary>
         protected void CheckPosition(int laneIndex, int width)
         {
             if (width < 1 || width > Constants.LaneExtCount)
                 throw new ArgumentOutOfRangeException("width", "Invalid width.");
-            if (laneIndex < Constants.LaneMin || laneIndex + width > Constants.LaneMaxExclusive)
-                throw new ArgumentOutOfRangeException("laneIndex", "Invalid lane index.");
         }
 
         public void SetPosition(int laneIndex, int width)

@@ -546,6 +546,22 @@ namespace Ched.UI
         }
 
         /// <summary>
+        /// 新たに追加するStepノートの曲線タイプ（IsNewSlideStepFit / IsNewSlideStepCurve から決まる）。
+        /// </summary>
+        private SlideCurveType NewSlideStepCurveType
+        {
+            get { return IsNewSlideStepFit ? SlideCurveType.Fit : IsNewSlideStepCurve ? SlideCurveType.Curve : SlideCurveType.None; }
+        }
+
+        /// <summary>
+        /// SLIDE-Curve / SLIDE-Fit ツールが選択されているかどうか（ツールバーの選択状態と同じ判定）。
+        /// </summary>
+        private bool IsSlideCurveToolActive
+        {
+            get { return (NewNoteType.HasFlag(NoteType.Slide) && IsNewSlideStepCurve) || (NewNoteType.HasFlag(NoteType.SlideCurve) && IsNewSlideStepFit); }
+        }
+
+        /// <summary>
         /// 折線 Slide にベジェ曲線 / フィット曲線の制御点を追加する状態に切り替えます。
         /// 制御点は Ongeki Check（C2S チェック）で烘焙されて初めて実際の曲線になります。
         /// NewNoteType の変更で Slide の変体が Normal に戻るため、切り替え前の変体を復元します。
@@ -578,7 +594,7 @@ namespace Ched.UI
                 var step = new Slide.StepTap(slide);
                 step.TickOffset = s.TickOffset;
                 step.IsVisible = s.IsVisible;
-                step.IsCurve = s.IsCurve;
+                step.CurveType = s.CurveType;
                 step.SetPosition(s.LaneIndexOffset, s.WidthChange);
                 slide.StepNotes.Add(step);
             }
@@ -591,7 +607,7 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// IsFitCurve モード下生成两条交叉编织的预览路径。
+        /// Fit モード下生成两条交叉编织的预览路径。
         /// </summary>
         /// <param name="allStepTaps">スライドの全 StepTap リスト</param>
         /// <returns>两条 Slide 的折线路径（相对坐标）</returns>
@@ -604,7 +620,7 @@ namespace Ched.UI
                 var step = new Slide.StepTap(slide);
                 step.TickOffset = s.TickOffset;
                 step.IsVisible = s.IsVisible;
-                step.IsCurve = s.IsCurve;
+                step.CurveType = s.CurveType;
                 step.SetPosition(s.LaneIndexOffset, s.WidthChange);
                 slide.StepNotes.Add(step);
             }
@@ -1130,6 +1146,20 @@ namespace Ched.UI
                             });
                     }
 
+                    // SLIDE-Curve 工具下单击（未移动）曲线手柄：按 Curve → Symmetry → Fit → Function 切换曲线类型
+                    IObservable<MouseEventArgs> withCurveTypeCycle(IObservable<MouseEventArgs> handler, Slide.StepTap step)
+                    {
+                        if (!IsSlideCurveToolActive || !step.IsCurve) return handler;
+                        var beforeStepPos = new MoveSlideStepNoteOperation.NotePosition(step.TickOffset, step.LaneIndexOffset, step.WidthChange);
+                        return handler.Finally(() =>
+                        {
+                            var afterPos = new MoveSlideStepNoteOperation.NotePosition(step.TickOffset, step.LaneIndexOffset, step.WidthChange);
+                            if (beforeStepPos != afterPos) return;
+                            OperationManager.InvokeAndPush(new ChangeSlideStepCurveTypeOperation(step, step.CurveType, SlideCurveTypes.Next(step.CurveType)));
+                            Invalidate();
+                        });
+                    }
+
                     IObservable<MouseEventArgs> slideHandler(Slide slide)
                     {
                         foreach (var step in slide.StepNotes.Where(q => !IsHiddenJoint(q)).OrderByDescending(q => q.TickOffset))
@@ -1143,24 +1173,24 @@ namespace Ched.UI
                                 bool flipped = step.Width < 0;
                                 if (stepRect.GetLeftThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                                 {
-                                    return flipped ? rightSlideStepNoteHandler(step) : leftSlideStepNoteHandler(step);
+                                    return withCurveTypeCycle(flipped ? rightSlideStepNoteHandler(step) : leftSlideStepNoteHandler(step), step);
                                 }
 
                                 if (stepRect.GetRightThumb(EdgeHitWidthRate, MinimumEdgeHitWidth).Contains(scorePos))
                                 {
-                                    return flipped ? leftSlideStepNoteHandler(step) : rightSlideStepNoteHandler(step);
+                                    return withCurveTypeCycle(flipped ? leftSlideStepNoteHandler(step) : rightSlideStepNoteHandler(step), step);
                                 }
 
                                 if (stepRect.Contains(scorePos))
                                 {
-                                    return moveSlideStepNoteHandler(step)
+                                    return withCurveTypeCycle(moveSlideStepNoteHandler(step)
                                         .Finally(() =>
                                         {
                                             Cursor.Current = Cursors.Default;
                                             var afterPos = new MoveSlideStepNoteOperation.NotePosition(step.TickOffset, step.LaneIndexOffset, step.WidthChange);
                                             if (beforeStepPos == afterPos) return;
                                             OperationManager.Push(new MoveSlideStepNoteOperation(step, beforeStepPos, afterPos));
-                                        });
+                                        }), step);
                                 }
                             }
                         }
@@ -2144,13 +2174,8 @@ namespace Ched.UI
                                                 {
                                                     TickOffset = tickOffset,
                                                     IsVisible = IsNewSlideStepVisible,
-                                                    IsCurve = IsNewSlideStepCurve
+                                                    CurveType = NewSlideStepCurveType
                                                 };
-                                                if (IsNewSlideStepFit)
-                                                {
-                                                    note.IsFitCurve = true;
-                                                    newStep.IsCurve = false;
-                                                }
                                                 newStep.SetPosition(laneIndex - note.StartLaneIndex, width - note.StartWidth);
                                                 note.StepNotes.Add(newStep);
                                                 Invalidate();
@@ -2179,13 +2204,8 @@ namespace Ched.UI
                                                 {
                                                     TickOffset = tickOffset,
                                                     IsVisible = IsNewSlideStepVisible,
-                                                    IsCurve = IsNewSlideStepCurve
+                                                    CurveType = NewSlideStepCurveType
                                                 };
-                                                if (IsNewSlideStepFit)
-                                                {
-                                                    note.IsFitCurve = true;
-                                                    newStep.IsCurve = false;
-                                                }
                                                 newStep.SetPosition(laneIndex - note.StartLaneIndex, lastStep.Width - note.StartWidth);
                                                 note.StepNotes.Add(newStep);
                                                 Invalidate();
@@ -2204,7 +2224,6 @@ namespace Ched.UI
                                 var slide = new Slide()
                                 {
                                     StartTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), 0),
-                                    IsFitCurve = false,
                                     // 激光的发射偏移默认为 0（普通激光），在 Note Property Manager 中修改
                                     Variant = NewSlideVariant
                                 };
@@ -2834,7 +2853,7 @@ namespace Ched.UI
                     .Where(p => p.Tick >= visibleHead && p.Tick <= visibleTail)
                     .Select(p => GetYPositionFromTick(p.Tick));
 
-                if (slide.IsFitCurve)
+                if (slide.IsFit)
                 {
                     // Slide-Fit 预览：源 Slide 作为编辑用模板，实际背景绘制为两条交叉编织路径。
                     foreach (var strand in slide.BakeFitZigzag())
@@ -3117,13 +3136,18 @@ namespace Ched.UI
                     bool isLastStep = (i == orderedSteps.Count - 1);
                     if (!isLastStep && HideSlideJointsAndDamages) continue;
                     if (!step.IsVisible)
+                    {
                         dc.DrawSlideStepInvisible(rect);
-                    else if (!isLastStep && slide.IsFitCurve)
-                        dc.DrawSlideFitCurve(rect);
-                    else if (step.IsCurve)
-                        dc.DrawSlideCurve(rect);
-                    else
-                        dc.DrawSlideStep(rect);
+                        continue;
+                    }
+                    switch (step.CurveType)
+                    {
+                        case SlideCurveType.Curve: dc.DrawSlideCurve(rect); break;
+                        case SlideCurveType.Symmetry: dc.DrawSlideSymmetry(rect); break;
+                        case SlideCurveType.Fit: dc.DrawSlideFitCurve(rect); break;
+                        case SlideCurveType.Function: dc.DrawSlideFunction(rect); break;
+                        default: dc.DrawSlideStep(rect); break;
+                    }
                 }
             }
 

@@ -140,6 +140,38 @@ namespace Ched.Core.Notes
         }
     }
 
+    /// <summary>
+    /// Slide 台阶点的曲线类型。None 为普通台阶点，其余为曲线控制点（手柄）。
+    /// </summary>
+    public enum SlideCurveType
+    {
+        /// <summary>普通台阶点（锚点 / 中继点）。</summary>
+        None = 0,
+        /// <summary>二次贝塞尔控制点。</summary>
+        Curve = 1,
+        /// <summary>先按 Curve 烘焙，再以轨道中心为轴左右对称（同 LeftMirrorNormalizer）。</summary>
+        Symmetry = 2,
+        /// <summary>整条 Slide 烘焙为两条交叉编织的 zigzag Slide。</summary>
+        Fit = 3,
+        /// <summary>函数曲线（暂未实现，按 Curve 处理）。</summary>
+        Function = 4
+    }
+
+    public static class SlideCurveTypes
+    {
+        /// <summary>单击曲线手柄时的切换顺序：Curve → Symmetry → Fit → Function → Curve。</summary>
+        public static SlideCurveType Next(SlideCurveType type)
+        {
+            switch (type)
+            {
+                case SlideCurveType.Curve: return SlideCurveType.Symmetry;
+                case SlideCurveType.Symmetry: return SlideCurveType.Fit;
+                case SlideCurveType.Fit: return SlideCurveType.Function;
+                default: return SlideCurveType.Curve;
+            }
+        }
+    }
+
     [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
     public class Slide : MovableLongNoteBase, IExSideHost
     {
@@ -151,8 +183,6 @@ namespace Ched.Core.Notes
         private int startLaneIndex;
         [Newtonsoft.Json.JsonProperty]
         private List<StepTap> stepNotes = new List<StepTap>();
-        [Newtonsoft.Json.JsonProperty]
-        private bool isFitCurve;
         [Newtonsoft.Json.JsonProperty]
         private string centerlineColorName;
         [Newtonsoft.Json.JsonProperty]
@@ -198,13 +228,12 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 获取或设置是否启用双 Slide zigzag 编织生成。
+        /// 是否启用双 Slide zigzag 编织生成（任一台阶点为 Fit 手柄）。
         /// 为 true 时，编辑器以当前 Slide 为模板预览；烘焙时将其替换为两条交叉编织的 Slide。
         /// </summary>
-        public bool IsFitCurve
+        public bool IsFit
         {
-            get { return isFitCurve; }
-            set { isFitCurve = value; }
+            get { return StepNotes.Any(p => p.CurveType == SlideCurveType.Fit); }
         }
 
         /// <summary>
@@ -350,10 +379,10 @@ namespace Ched.Core.Notes
             return GetLineGeometry().Select(p => p.Item1);
         }
 
-        /// <summary>曲线(IsCurve 台阶)或 Fit 的 Slide 不能作为绑定宿主。</summary>
+        /// <summary>有曲线手柄（含 Fit）的 Slide 不能作为绑定宿主。</summary>
         public bool IsBindingDisabled
         {
-            get { return IsFitCurve || StepNotes.Any(p => p.IsCurve); }
+            get { return StepNotes.Any(p => p.IsCurve); }
         }
 
         #endregion
@@ -449,13 +478,13 @@ namespace Ched.Core.Notes
 
         #endregion
 
-        #region IsFitCurve: zigzag weaving
+        #region Fit: zigzag weaving
 
         private const int FitZigzagSplitTick = 5;
         private const int FitZigzagInterval = 60;
 
         /// <summary>
-        /// 将 IsFitCurve Slide 烘焙为两条交叉编织的 Slide。
+        /// 将 Fit Slide 烘焙为两条交叉编织的 Slide。
         /// 两条 Slide 在起点保持原始宽度，在 +5 tick 收窄到原宽度的一半（向上取整），
         /// 此后在相对起点的 +60n tick 处左右换位。原 Slide 仅用于提供起点、宽度和终点时间。
         /// </summary>
@@ -495,7 +524,6 @@ namespace Ched.Core.Notes
                 Variant = Variant,
                 MissingColor = MissingColor,
                 BeamShootOffset = BeamShootOffset,
-                IsFitCurve = false,
                 // exside 的作用时间（tick）原样带到两条新生成的 Slide 上
                 exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
                 exSideRightRanges = ExSideHelper.Clone(exSideRightRanges)
@@ -587,8 +615,7 @@ namespace Ched.Core.Notes
             var step = new StepTap(strand)
             {
                 TickOffset = tickOffset,
-                IsVisible = isVisible,
-                IsCurve = false
+                IsVisible = isVisible
             };
             step.SetPosition(laneOffset, width - strand.StartWidth);
             strand.StepNotes.Add(step);
@@ -612,8 +639,10 @@ namespace Ched.Core.Notes
         /// - 对每个 IsCurve 控制点，找到其前后最近的非曲线端点（可见与否均可）作为边界
         /// - 以上述 3 点做二次贝塞尔插值（10001 点），固定 2 阶
         /// - 用 RemoveIllegalNotes 简化插值结果
-        /// - 将简化后的中继点追加到列表
+        /// - 将简化后的中继点追加到列表；Symmetry 控制点的中继点再以轨道中心为轴左右对称
+        ///   （同 LeftMirrorNormalizer：宽度 = 2 × (中心 − lane)）
         /// - 删除所有 IsCurve 控制点
+        /// Function 暂按 Curve 处理；Fit Slide 由 BakeFitZigzag 处理，不经过这里。
         /// </summary>
         public List<StepTap> BakeCurves()
         {
@@ -683,17 +712,20 @@ namespace Ched.Core.Notes
                     var resultPoints = RemoveIllegalNotes(bezierPoints, width);
 
                     // 追加中继点到 stepNotes
+                    bool isSymmetry = curvePos.CurveType == SlideCurveType.Symmetry;
                     foreach (var rp in resultPoints)
                     {
                         if (rp.Tick != StartTick)
                         {
-                            stepNotes.Add(new StepTap(this)
+                            // 右端 = 2 × 中心 − lane，lane 在轨道范围内时右端也在范围内（宽度可为 0 或负数）
+                            int pointWidth = isSymmetry ? 2 * (Constants.LanesCount / 2 - rp.LaneIndex) : rp.Width;
+                            var step = new StepTap(this)
                             {
                                 IsVisible = false,
-                                LaneIndexOffset = rp.LaneIndex - StartLaneIndex,
-                                TickOffset = rp.Tick - StartTick,
-                                WidthChange = rp.Width - StartWidth
-                            });
+                                TickOffset = rp.Tick - StartTick
+                            };
+                            step.SetPosition(rp.LaneIndex - StartLaneIndex, pointWidth - StartWidth);
+                            stepNotes.Add(step);
                         }
                     }
                 }
@@ -895,7 +927,7 @@ namespace Ched.Core.Notes
             [Newtonsoft.Json.JsonProperty]
             private bool isVisible = true;
             [Newtonsoft.Json.JsonProperty]
-            private bool isCurve;
+            private SlideCurveType curveType;
 
             /// <summary>
             /// 获取或设置相对于起始音符的 tick 偏移量（必须为正数）。
@@ -920,12 +952,20 @@ namespace Ched.Core.Notes
             }
 
             /// <summary>
-            /// 获取或设置此点是否为贝塞尔曲线的控制点。
+            /// 获取或设置此点的曲线类型。
+            /// </summary>
+            public SlideCurveType CurveType
+            {
+                get { return curveType; }
+                set { curveType = Enum.IsDefined(typeof(SlideCurveType), value) ? value : SlideCurveType.None; }
+            }
+
+            /// <summary>
+            /// 此点是否为曲线控制点（手柄，CurveType 不为 None）。
             /// </summary>
             public bool IsCurve
             {
-                get { return isCurve; }
-                set { isCurve = value; }
+                get { return curveType != SlideCurveType.None; }
             }
 
             public override bool IsTap { get { return false; } }

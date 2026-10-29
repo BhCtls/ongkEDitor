@@ -136,12 +136,30 @@ namespace Ched.Drawing
         }
 
         /// <summary>
-        /// IsFitCurve が有効な Slide の可視アンカーポイントを描画します。
+        /// Fit 曲線制御点を描画します。
         /// SlideCurve（マゼンタ）より明るい水色で区別します。
         /// </summary>
         public static void DrawSlideFitCurve(this DrawingContext dc, RectangleF rect)
         {
             var color = dc.ColorProfile.SlideFitColor ?? new GradientColor(Color.FromArgb(100, 200, 255), Color.FromArgb(180, 230, 255));
+            dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
+        }
+
+        /// <summary>
+        /// Symmetry 曲線制御点を描画します（オレンジ）。
+        /// </summary>
+        public static void DrawSlideSymmetry(this DrawingContext dc, RectangleF rect)
+        {
+            var color = dc.ColorProfile.SlideSymmetryColor ?? new GradientColor(Color.FromArgb(255, 140, 0), Color.FromArgb(255, 200, 80));
+            dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
+        }
+
+        /// <summary>
+        /// Function 曲線制御点を描画します（黄緑）。
+        /// </summary>
+        public static void DrawSlideFunction(this DrawingContext dc, RectangleF rect)
+        {
+            var color = dc.ColorProfile.SlideFunctionColor ?? new GradientColor(Color.FromArgb(120, 200, 0), Color.FromArgb(200, 255, 100));
             dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
         }
 

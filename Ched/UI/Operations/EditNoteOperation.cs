@@ -558,6 +558,32 @@ namespace Ched.UI.Operations
         }
     }
 
+    public class ChangeSlideStepCurveTypeOperation : IOperation
+    {
+        public string Description { get { return "切换 SLIDE 曲线类型"; } }
+
+        protected Slide.StepTap StepNote;
+        protected SlideCurveType BeforeType;
+        protected SlideCurveType AfterType;
+
+        public ChangeSlideStepCurveTypeOperation(Slide.StepTap note, SlideCurveType before, SlideCurveType after)
+        {
+            StepNote = note;
+            BeforeType = before;
+            AfterType = after;
+        }
+
+        public void Redo()
+        {
+            StepNote.CurveType = AfterType;
+        }
+
+        public void Undo()
+        {
+            StepNote.CurveType = BeforeType;
+        }
+    }
+
     public class FlipHoldOperation : IOperation
     {
         public string Description { get { return "翻转 HOLD"; } }

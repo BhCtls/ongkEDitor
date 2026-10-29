@@ -23,7 +23,7 @@ namespace Ched.Components.Ongeki
         {
             foreach (var slide in book.Score.Notes.Slides.ToList())
             {
-                if (slide.IsFitCurve)
+                if (slide.IsFit)
                     BakeFitZigzag(book.Score.Notes.Slides, slide);
                 else if (slide.StepNotes.Any(p => p.IsCurve))
                     BakeSlideCurves(slide);

@@ -91,7 +91,7 @@ namespace Ched.UI
                 if (note.TryGetPosition(tick, out _)) return true;
                 // 曲线 Slide 在烘焙前不提供线的位置（禁止绑定），但烘焙后的折线覆盖同一时间段、同样的线，
                 // 这里按时间范围判断，否则烘焙前就会把它上面的音符全删掉
-                if (note.Host is Slide slide && !slide.IsFitCurve && slide.StepNotes.Any(p => p.IsCurve))
+                if (note.Host is Slide slide && !slide.IsFit && slide.StepNotes.Any(p => p.IsCurve))
                     return note.Ordinal == 0
                         && slide.HasLine(note.Color)
                         && tick >= slide.StartTick && tick <= slide.StartTick + slide.GetDuration();
@@ -227,7 +227,7 @@ namespace Ched.UI
             var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
 
             // 1. 烘焙 Slide 的贝塞尔曲线控制点 / Slide-Fit（均记录为可撤销操作，不产生提示消息）
-            if (score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve) || s.IsFitCurve))
+            if (score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve)))
                 preprocessor.BakeAllSlides(ScoreBook);
 
             // 2. 去除重复的短音符（Tap/BELL/Flick）
