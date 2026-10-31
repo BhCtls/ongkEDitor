@@ -117,7 +117,7 @@ namespace Ched.Plugins
             AppendEntry(sb, PluginStrings.LeftMirrorNormalizer, "按 lane 8 为中心生成左镜像用宽度。");
 
             AppendSection(sb, "统计");
-            AppendEntry(sb, PluginStrings.ComboCalculator, "统计当前谱面的总 Combo（沿用旧规则，仅供参考）。");
+            AppendEntry(sb, PluginStrings.ComboCalculator, "统计物量，口径与 OGKR 导出的 T_TOTAL 一致（HOLD 判定间隔为估计值，仅供参考）。");
 
             AppendSection(sb, "图片转Slide");
             AppendEntry(sb, "图片转 Slide(Beta)", "将图片转换为Slide。目前在优化中。而且，本插件按格拟合，有时需手动调整以匹配斜率。");

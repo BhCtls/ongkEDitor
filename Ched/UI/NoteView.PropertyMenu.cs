@@ -14,7 +14,7 @@ using Ched.UI.Operations;
 
 namespace Ched.UI
 {
-    // 橡皮擦模式下的右键属性菜单：手上持有某种音符时，右键同类音符弹出级联菜单修改属性。
+    // 编辑模式下的右键属性菜单：手上持有某种音符时，右键同类音符弹出级联菜单修改属性。
     partial class NoteView
     {
         /// <summary>当前弹出的属性菜单里用到的图标，菜单关闭时释放。</summary>
@@ -24,7 +24,7 @@ namespace Ched.UI
         {
             // Rx 的 mouseUp 依赖基类触发事件
             base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Right || !Editable || EditMode != EditMode.Erase) return;
+            if (e.Button != MouseButtons.Right || !Editable || EditMode != EditMode.Edit) return;
 
             var scorePos = GetDrawingMatrix(new Matrix()).GetInvertedMatrix().TransformPoint(e.Location);
             var menu = BuildPropertyMenu(scorePos);
@@ -54,8 +54,7 @@ namespace Ched.UI
                 case NoteType.LineLong: built = BuildLineBoundMenu(menu, scorePos); break;
                 case NoteType.Line: built = BuildLineMenu(menu, scorePos); break;
                 case NoteType.Hold: built = BuildHoldMenu(menu, scorePos); break;
-                case NoteType.Slide:
-                case NoteType.SlideCurve: built = BuildSlideMenu(menu, scorePos); break;
+                case NoteType.Slide: built = BuildSlideMenu(menu, scorePos); break;
                 default: built = false; break;
             }
 

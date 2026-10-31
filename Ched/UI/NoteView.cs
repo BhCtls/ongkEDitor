@@ -5,6 +5,7 @@ using System.Data;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -63,7 +64,6 @@ namespace Ched.UI
         private CrushVariantKind crushVariant = CrushVariantKind.Unchanged;
         private bool isNewSlideStepVisible = true;
         private bool isNewSlideStepCurve;
-        private bool isNewSlideStepFit;
 
         /// <summary>
         /// 小節の区切り線の色を設定します。
@@ -406,7 +406,6 @@ namespace Ched.UI
                         return HandKind.Object;
                     case NoteType.Hold:
                     case NoteType.Slide:
-                    case NoteType.SlideCurve:
                     case NoteType.Line:
                     case NoteType.Damage:
                     case NoteType.ExTap:
@@ -525,54 +524,37 @@ namespace Ched.UI
             set
             {
                 isNewSlideStepCurve = value;
-                if (value) isNewSlideStepFit = false;
                 NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
             }
         }
 
         /// <summary>
-        /// 新たに追加するStepノートがフィット曲線の可視アンカーポイントかどうかを設定します。
-        /// IsNewSlideStepCurve と排他的であり、true に設定すると IsNewSlideStepCurve を false にします。
-        /// </summary>
-        public bool IsNewSlideStepFit
-        {
-            get { return isNewSlideStepFit; }
-            set
-            {
-                isNewSlideStepFit = value;
-                if (value) isNewSlideStepCurve = false;
-                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        /// <summary>
-        /// 新たに追加するStepノートの曲線タイプ（IsNewSlideStepFit / IsNewSlideStepCurve から決まる）。
+        /// 新たに追加するStepノートの曲線タイプ。Curve 以外（Symmetry / Fit / Edge / Function）は制御点クリックで切り替えます。
         /// </summary>
         private SlideCurveType NewSlideStepCurveType
         {
-            get { return IsNewSlideStepFit ? SlideCurveType.Fit : IsNewSlideStepCurve ? SlideCurveType.Curve : SlideCurveType.None; }
+            get { return IsNewSlideStepCurve ? SlideCurveType.Curve : SlideCurveType.None; }
         }
 
         /// <summary>
-        /// SLIDE-Curve / SLIDE-Fit ツールが選択されているかどうか（ツールバーの選択状態と同じ判定）。
+        /// SLIDE-Curve ツールが選択されているかどうか（ツールバーの選択状態と同じ判定）。
         /// </summary>
         private bool IsSlideCurveToolActive
         {
-            get { return (NewNoteType.HasFlag(NoteType.Slide) && IsNewSlideStepCurve) || (NewNoteType.HasFlag(NoteType.SlideCurve) && IsNewSlideStepFit); }
+            get { return NewNoteType.HasFlag(NoteType.Slide) && IsNewSlideStepCurve; }
         }
 
         /// <summary>
-        /// 折線 Slide にベジェ曲線 / フィット曲線の制御点を追加する状態に切り替えます。
+        /// 折線 Slide に曲線制御点を追加する状態に切り替えます。
         /// 制御点は Ongeki Check（C2S チェック）で烘焙されて初めて実際の曲線になります。
         /// NewNoteType の変更で Slide の変体が Normal に戻るため、切り替え前の変体を復元します。
         /// </summary>
-        public void SetSlideCurveMode(bool isFit)
+        public void SetSlideCurveMode()
         {
             var variant = NewSlideVariant;
-            NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
+            NewNoteType = NoteType.Slide;
             IsNewSlideStepVisible = true;
-            IsNewSlideStepCurve = !isFit;
-            IsNewSlideStepFit = isFit;
+            IsNewSlideStepCurve = true;
             NewSlideVariant = variant;
         }
 
@@ -604,6 +586,77 @@ namespace Ched.UI
                 Point = new PointF(p.LaneIndexOffset, p.TickOffset),
                 Width = p.WidthChange
             }).ToList();
+        }
+
+        /// <summary>
+        /// Slide の曲線をベイクした結果（絶対Tick/Lane/Width、Tick昇順）。スクロール・ズームでは無効化されない。
+        /// </summary>
+        private sealed class BakedCurve
+        {
+            public long Signature;
+            public int[] Ticks;
+            public float[] Lanes;
+            public float[] Widths;
+        }
+
+        private readonly ConditionalWeakTable<Slide, BakedCurve> bakedCurves = new ConditionalWeakTable<Slide, BakedCurve>();
+
+        private static long GetCurveSignature(Slide slide)
+        {
+            unchecked
+            {
+                long h = 17;
+                h = h * 31 + slide.StartTick;
+                h = h * 31 + slide.StartLaneIndex;
+                h = h * 31 + slide.StartWidth;
+                foreach (var s in slide.StepNotes)
+                {
+                    h = h * 31 + s.TickOffset;
+                    h = h * 31 + s.LaneIndexOffset;
+                    h = h * 31 + s.WidthChange;
+                    h = h * 31 + (int)s.CurveType;
+                    h = h * 31 + (s.IsVisible ? 1 : 0);
+                }
+                return h;
+            }
+        }
+
+        private BakedCurve GetBakedCurve(Slide slide)
+        {
+            long sig = GetCurveSignature(slide);
+            BakedCurve c;
+            if (bakedCurves.TryGetValue(slide, out c) && c.Signature == sig) return c;
+
+            // BakeCurves の出力は Tick 順ではないため、ここで一度だけ整列する
+            var pts = CalculateBezierPoints(slide.StepNotes.OrderBy(p => p.TickOffset).ToList(), slide.StartLaneIndex, slide.StartWidth)
+                .OrderBy(p => p.Point.Y)
+                .ToList();
+            int n = pts.Count + 1;
+            c = new BakedCurve { Signature = sig, Ticks = new int[n], Lanes = new float[n], Widths = new float[n] };
+            c.Ticks[0] = slide.StartTick;
+            c.Lanes[0] = slide.StartLaneIndex;
+            c.Widths[0] = slide.StartWidth;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                c.Ticks[i + 1] = slide.StartTick + (int)pts[i].Point.Y;
+                c.Lanes[i + 1] = slide.StartLaneIndex + pts[i].Point.X;
+                c.Widths[i + 1] = slide.StartWidth + pts[i].Width;
+            }
+            bakedCurves.Remove(slide);
+            bakedCurves.Add(slide, c);
+            return c;
+        }
+
+        /// <summary>ticks[i] &gt;= tick となる最初の i（無ければ Length）を返します。</summary>
+        private static int LowerBound(int[] ticks, int tick)
+        {
+            int lo = 0, hi = ticks.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (ticks[mid] < tick) lo = mid + 1; else hi = mid;
+            }
+            return lo;
         }
 
         /// <summary>
@@ -1146,7 +1199,7 @@ namespace Ched.UI
                             });
                     }
 
-                    // SLIDE-Curve 工具下单击（未移动）曲线手柄：按 Curve → Symmetry → Fit → Function 切换曲线类型
+                    // SLIDE-Curve 工具下单击（未移动）曲线手柄：按 Curve → Symmetry → Fit → Edge → Function 切换曲线类型
                     IObservable<MouseEventArgs> withCurveTypeCycle(IObservable<MouseEventArgs> handler, Slide.StepTap step)
                     {
                         if (!IsSlideCurveToolActive || !step.IsCurve) return handler;
@@ -1972,14 +2025,6 @@ namespace Ched.UI
                             .Finally(() => OperationManager.Push(new InsertLineLongOperation(Notes, newLong)));
                     }
 
-                    if (NewNoteType == NoteType.SlideCurve)
-                    {
-                        // 尝试编辑现有 Surface Notes（Slide step 编辑等）
-                        var surfaceResult = surfaceNotesHandler();
-                        if (surfaceResult != null) return surfaceResult;
-                        // 未命中，继续到后段检测 Slide 路径
-                    }
-                    else
                     {
                         var subscription = surfaceNotesHandler();
                         if (subscription != null) return subscription;
@@ -2144,7 +2189,6 @@ namespace Ched.UI
                                     .Finally(() => OperationManager.Push(new InsertSlaNoteOperation(Notes, sla)));
 
                             case NoteType.Slide:
-                            case NoteType.SlideCurve:
                                 // 中継点（既存のSlideのパス上にStepTapを追加）
                                 foreach (var note in Notes.Slides.Reverse())
                                 {
@@ -2896,39 +2940,25 @@ namespace Ched.UI
 
                 if (hasCurve)
                 {
-                    var orderedStepTaps = slide.StepNotes.OrderBy(p => p.TickOffset).ToList();
+                    // ベイク結果はキャッシュ済み。表示範囲を挟む前後1点まで含めて画面端まで線を繋げる
+                    var baked = GetBakedCurve(slide);
+                    int first = LowerBound(baked.Ticks, HeadTick + 1) - 1; // Tick <= HeadTick の最後
+                    int last = LowerBound(baked.Ticks, tailTick);          // Tick >= tailTick の最初
+                    if (first < 0) first = 0;
+                    if (last >= baked.Ticks.Length) last = baked.Ticks.Length - 1;
+                    if (last <= first) continue;
 
-                    // 手動制御点: De Casteljau補間で曲線経路を生成
-                    List<SlideStepElement> bezierPoints = CalculateBezierPoints(
-                        orderedStepTaps,
-                        slide.StartLaneIndex,
-                        slide.StartWidth);
-
-                    var allPoints = new List<SlideStepElement>
+                    float unit = UnitLaneWidth + BorderThickness;
+                    var curveSteps = new List<SlideStepElement>(last - first + 1);
+                    for (int i = first; i <= last; i++)
                     {
-                        // 開始点
-                        new SlideStepElement
+                        curveSteps.Add(new SlideStepElement
                         {
-                            Point = new PointF((UnitLaneWidth + BorderThickness) * slide.StartLaneIndex,
-                                               GetYPositionFromTick(slide.StartTick)),
-                            Width = (UnitLaneWidth + BorderThickness) * slide.StartWidth - BorderThickness
-                        }
-                    };
-                    // ベジェ補間点（オフセット座標 → 絶対座標に変換）
-                    allPoints.AddRange(bezierPoints.Select(p => new SlideStepElement
-                    {
-                        Point = new PointF(
-                            (UnitLaneWidth + BorderThickness) * (slide.StartLaneIndex + p.Point.X),
-                            GetYPositionFromTick(slide.StartTick + (int)p.Point.Y)),
-                        Width = (UnitLaneWidth + BorderThickness) * (slide.StartWidth + p.Width) - BorderThickness
-                    }));
-
-                    // 表示範囲内の点のみにフィルタ
-                    float clipHeadY = GetYPositionFromTick(Math.Max(slide.StartTick, HeadTick));
-                    float clipTailY = GetYPositionFromTick(Math.Min(slide.StartTick + slide.GetDuration(), tailTick));
-                    steps = allPoints.Where(p => p.Point.Y >= clipHeadY && p.Point.Y <= clipTailY).ToList();
-
-                    if (!steps.Any()) continue;
+                            Point = new PointF(unit * baked.Lanes[i], GetYPositionFromTick(baked.Ticks[i])),
+                            Width = unit * baked.Widths[i] - BorderThickness
+                        });
+                    }
+                    steps = curveSteps;
                 }
                 else
                 {
@@ -3116,7 +3146,6 @@ namespace Ched.UI
             DrawSlideBackgrounds(dc, slides, tailTick, p => p.IsBeam);
             DrawLineNotes(dc, tailTick);
             DrawExSideOverlays(dc, tailTick);
-            DrawLineBoundNotes(dc, tailTick);
 
             // 中継点
             foreach (var hold in holds)
@@ -3145,6 +3174,7 @@ namespace Ched.UI
                         case SlideCurveType.Curve: dc.DrawSlideCurve(rect); break;
                         case SlideCurveType.Symmetry: dc.DrawSlideSymmetry(rect); break;
                         case SlideCurveType.Fit: dc.DrawSlideFitCurve(rect); break;
+                        case SlideCurveType.Edge: dc.DrawSlideEdge(rect); break;
                         case SlideCurveType.Function: dc.DrawSlideFunction(rect); break;
                         default: dc.DrawSlideStep(rect); break;
                     }
@@ -3168,6 +3198,9 @@ namespace Ched.UI
             {
                 DrawFlickNote(pe.Graphics, GetRectFromNotePosition(note.Tick, note.LaneIndex, note.Width), note.Direction);
             }
+
+            // CHIP / LONG 画在 FLICK 之上，否则 FLICK 会盖住键和墙键
+            DrawLineBoundNotes(dc, tailTick);
 
             foreach (var note in Notes.Taps.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
             {
@@ -4990,7 +5023,6 @@ namespace Ched.UI
         Slide = 1 << 3,
         Flick = 1 << 6,
         Damage = 1 << 7,
-        SlideCurve = 1 << 8,
         Crush = 1 << 9,
         SlaNote = 1 << 11,
         Line = 1 << 13,

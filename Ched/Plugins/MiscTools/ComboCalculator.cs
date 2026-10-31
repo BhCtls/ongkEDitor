@@ -1,16 +1,17 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
+﻿﻿using System;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
+using Ched.Components.Ongeki;
 using Ched.Core;
-using Ched.Core.Notes;
+using Ched.Core.Ongeki;
 using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    /// <summary>
+    /// 统计当前谱面的物量。
+    /// </summary>
     public class ComboCalculator : IScorePlugin
     {
         public string DisplayName => PluginStrings.ComboCalculator;
@@ -18,102 +19,21 @@ namespace Ched.Plugins
         public void Run(IScorePluginArgs args)
         {
             var score = args.GetCurrentScore();
-            var combo = CalculateCombo(score);
+
+            // 导出前会先去除重复的短音符，这里保持一致
+            new OngekiChartPreprocessor().RemoveDuplicatedShortNotes(new ScoreBook { Score = score });
+            var stats = OngekiStatistics.Calculate(score.Notes, score.TicksPerBeat);
+
             var sb = new StringBuilder();
-            sb.AppendLine(string.Format("総コンボ数: {0}", combo.Total));
-            sb.AppendLine(string.Format("TAP: {0}", combo.Tap));
-            sb.AppendLine(string.Format("HOLD: {0}", combo.Hold));
-            sb.AppendLine(string.Format("SLIDE: {0}", combo.Slide));
-            sb.AppendLine(string.Format("FLICK: {0}", combo.Flick));
-            sb.AppendLine(string.Format("CRUSH: {0}", combo.Crush));
+            sb.AppendLine(string.Format("TOTAL: {0}", stats.Total));
+            sb.AppendLine(string.Format("TAP: {0}", stats.Tap));
+            sb.AppendLine(string.Format("HOLD: {0}", stats.Hold));
+            sb.AppendLine(string.Format("SIDE: {0}", stats.Side));
+            sb.AppendLine(string.Format("SHOLD: {0}", stats.SideHold));
+            sb.AppendLine(string.Format("FLICK: {0}", stats.Flick));
+            sb.AppendLine(string.Format("BELL(not included in TOTAL): {0} ", stats.Bell));
 
             MessageBox.Show(sb.ToString(), DisplayName);
-        }
-
-        protected ComboDetails CalculateCombo(Score score)
-        {
-            var combo = new ComboDetails();
-            combo.Tap += new int[]
-            {
-                score.Notes.Taps.Count,
-                score.Notes.ExTaps.Count,
-                score.Notes.Damages.Count,
-                score.Notes.Holds.Count,
-                score.Notes.Slides.Count
-            }.Sum();
-
-            combo.Flick += score.Notes.Flicks.Count;
-
-            int barTick = 4 * score.TicksPerBeat;
-            var bpmEvents = score.Events.BpmChangeEvents.OrderBy(p => p.Tick).ToList();
-            int comboDivider(double bpm) => bpm < 120 ? 16 : (bpm < 240 ? 8 : 4);
-
-            // コンボとしてカウントされるstartTickからのオフセットを求める
-            List<int> calcComboTicks(int startTick, IEnumerable<int> stepTicks)
-            {
-                var tickList = new List<int>();
-                var sortedStepTicks = stepTicks.OrderBy(p => p).ToList();
-                int duration = sortedStepTicks[sortedStepTicks.Count - 1];
-                int head = 0;
-                int bpmIndex = 0;
-                int stepIndex = 0;
-
-                while (head < duration)
-                {
-                    while (bpmIndex + 1 < bpmEvents.Count && startTick + head >= bpmEvents[bpmIndex + 1].Tick) bpmIndex++;
-                    int interval = barTick / comboDivider(bpmEvents[bpmIndex].Bpm);
-                    int diff = Math.Min(interval, sortedStepTicks[stepIndex] - head);
-                    head += diff;
-                    tickList.Add(head);
-                    if (head == sortedStepTicks[stepIndex]) stepIndex++;
-                }
-
-                return tickList;
-            }
-            foreach (var hold in score.Notes.Holds)
-            {
-                var tickList = new HashSet<int>(calcComboTicks(hold.StartTick, new int[] { hold.Duration }));
-
-                combo.Hold += tickList.Count;
-            }
-
-            foreach (var slide in score.Notes.Slides)
-            {
-                var tickList = new HashSet<int>(calcComboTicks(slide.StartTick, slide.StepNotes.Where(p => p.IsVisible).Select(p => p.TickOffset)));
-
-                combo.Slide += tickList.Count;
-            }
-
-            foreach (var crush in score.Notes.Crushes.Where(p => p.CrushLanes.Count > 0))
-            {
-                int startTick = crush.StartTick;
-                int endTick = crush.EndTick;
-                if (endTick <= startTick)
-                {
-                    combo.Crush++;
-                    continue;
-                }
-
-                // The head and tail are judgments themselves. Quantized judgments
-                // are placed strictly between them so an aligned tail is not counted twice.
-                combo.Crush += 2;
-                if (crush.QuantizeTick > 0)
-                {
-                    combo.Crush += (endTick - startTick - 1) / crush.QuantizeTick;
-                }
-            }
-
-            return combo;
-        }
-
-        public struct ComboDetails
-        {
-            public int Total => Tap + Hold + Slide + Flick + Crush;
-            public int Tap { get; set; }
-            public int Hold { get; set; }
-            public int Slide { get; set; }
-            public int Flick { get; set; }
-            public int Crush { get; set; }
         }
     }
 }

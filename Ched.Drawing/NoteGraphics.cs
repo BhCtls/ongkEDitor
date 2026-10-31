@@ -155,6 +155,15 @@ namespace Ched.Drawing
         }
 
         /// <summary>
+        /// Edge（単辺）曲線制御点を描画します（茶色）。
+        /// </summary>
+        public static void DrawSlideEdge(this DrawingContext dc, RectangleF rect)
+        {
+            var color = dc.ColorProfile.SlideEdgeColor ?? new GradientColor(Color.FromArgb(139, 90, 43), Color.FromArgb(200, 150, 90));
+            dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
+        }
+
+        /// <summary>
         /// Function 曲線制御点を描画します（黄緑）。
         /// </summary>
         public static void DrawSlideFunction(this DrawingContext dc, RectangleF rect)

@@ -61,7 +61,6 @@ namespace Ched.UI.Shortcuts
         public static string SelectHold => "editor.selectHold";
         public static string SelectSlide => "editor.selectSlide";
         public static string SelectSlideCurve => "editor.selectSlideCurve";
-        public static string SelectSlideFitCurve => "editor.selectSlideFitCurve";
         public static string SelectSlideStep => "editor.selectSlideStep";
         public static string SelectFlick => "editor.selectFlick";
         public static string C2SCheck => "editor.c2sCheck";

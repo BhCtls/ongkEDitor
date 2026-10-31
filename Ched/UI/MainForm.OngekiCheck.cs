@@ -282,7 +282,6 @@ namespace Ched.UI
             {
                 NoteView.RefreshFromScore(ScoreBook.Score);
                 NoteView.IsNewSlideStepCurve = false;
-                NoteView.IsNewSlideStepFit = false;
                 NoteView.NewNoteType = NoteType.Slide;  // 回到普通 Slide 模式
                 NoteView.IsNewSlideStepVisible = true;
             }

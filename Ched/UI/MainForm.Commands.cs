@@ -172,17 +172,14 @@ namespace Ched.UI
                 NoteView.NewNoteType = NoteType.Slide;
                 NoteView.IsNewSlideStepVisible = false;
                 NoteView.IsNewSlideStepCurve = false;
-                NoteView.IsNewSlideStepFit = false;
             });
             commandSource.RegisterCommand(Commands.SelectSlideStep, MainFormStrings.SlideStep, () =>
             {
                 NoteView.NewNoteType = NoteType.Slide;
                 NoteView.IsNewSlideStepVisible = true;
                 NoteView.IsNewSlideStepCurve = false;
-                NoteView.IsNewSlideStepFit = false;
             });
-            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SetSlideCurveMode(false));
-            commandSource.RegisterCommand(Commands.SelectSlideFitCurve, "SLIDE-FitCurve", () => NoteView.SetSlideCurveMode(true));
+            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SetSlideCurveMode());
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
             commandSource.RegisterCommand(Commands.SelectBullet, "BULLET", () => NoteView.NewNoteType = NoteType.Bullet);
@@ -221,12 +218,10 @@ namespace Ched.UI
         private void SelectSlideVariant(SlideVariant variant)
         {
             bool isCurve = NoteView.IsNewSlideStepCurve;
-            bool isFit = NoteView.IsNewSlideStepFit;
-            NoteView.NewNoteType = isFit ? NoteType.SlideCurve : NoteType.Slide;
+            NoteView.NewNoteType = NoteType.Slide;
             NoteView.IsNewSlideStepVisible = true;
             // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線制御点の追加状態と変体を復元する
             NoteView.IsNewSlideStepCurve = isCurve;
-            NoteView.IsNewSlideStepFit = isFit;
             NoteView.NewSlideVariant = variant;
         }
 

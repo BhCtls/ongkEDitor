@@ -154,19 +154,25 @@ namespace Ched.Core.Notes
         /// <summary>整条 Slide 烘焙为两条交叉编织的 zigzag Slide。</summary>
         Fit = 3,
         /// <summary>函数曲线（暂未实现，按 Curve 处理）。</summary>
-        Function = 4
+        Function = 4,
+        /// <summary>
+        /// 单边曲线（棕色）：只有一条边按贝塞尔曲线烘焙，另一条边在前后锚点间走直线。
+        /// 手柄 LaneIndexOffset &gt; 0 弯曲右边界，&lt; 0 弯曲左边界，== 0 按 Curve 处理。
+        /// </summary>
+        Edge = 5
     }
 
     public static class SlideCurveTypes
     {
-        /// <summary>单击曲线手柄时的切换顺序：Curve → Symmetry → Fit → Function → Curve。</summary>
+        /// <summary>单击曲线手柄时的切换顺序：Curve → Symmetry → Fit → Edge → Function → Curve。</summary>
         public static SlideCurveType Next(SlideCurveType type)
         {
             switch (type)
             {
                 case SlideCurveType.Curve: return SlideCurveType.Symmetry;
                 case SlideCurveType.Symmetry: return SlideCurveType.Fit;
-                case SlideCurveType.Fit: return SlideCurveType.Function;
+                case SlideCurveType.Fit: return SlideCurveType.Edge;
+                case SlideCurveType.Edge: return SlideCurveType.Function;
                 default: return SlideCurveType.Curve;
             }
         }
@@ -641,6 +647,7 @@ namespace Ched.Core.Notes
         /// - 用 RemoveIllegalNotes 简化插值结果
         /// - 将简化后的中继点追加到列表；Symmetry 控制点的中继点再以轨道中心为轴左右对称
         ///   （同 LeftMirrorNormalizer：宽度 = 2 × (中心 − lane)）
+        /// - Edge 控制点：只烘焙一条边（手柄 LaneIndexOffset &gt; 0 为右边，&lt; 0 为左边），另一条边在前后锚点间走直线
         /// - 删除所有 IsCurve 控制点
         /// Function 暂按 Curve 处理；Fit Slide 由 BakeFitZigzag 处理，不经过这里。
         /// </summary>
@@ -708,8 +715,27 @@ namespace Ched.Core.Notes
                     }
 
                     // 固定 2 阶贝塞尔插值
-                    var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
-                    var resultPoints = RemoveIllegalNotes(bezierPoints, width);
+                    List<NotePosition> resultPoints;
+                    if (curvePos.CurveType == SlideCurveType.Edge && curvePos.LaneIndexOffset != 0 && nextAnchor != null)
+                    {
+                        // 单边曲线：控制点取被弯曲那条边的位置
+                        bool rightSide = curvePos.LaneIndexOffset > 0;
+                        int prevWidth = prevAnchor != null ? prevAnchor.Width : StartWidth;
+                        var edgePoints = new List<Tuple<int, int>>
+                        {
+                            Tuple.Create(prevLane + (rightSide ? prevWidth : 0), prevTick),
+                            Tuple.Create(curvePos.LaneIndex + (rightSide ? curvePos.Width : 0), curvePos.Tick),
+                            Tuple.Create(nextAnchor.LaneIndex + (rightSide ? nextAnchor.Width : 0), nextAnchor.Tick)
+                        };
+                        var edgeBezier = BezierUtils.CalculateQuadraticBezierPoints(edgePoints);
+                        resultPoints = RemoveIllegalEdgePoints(edgeBezier, rightSide,
+                            prevLane, prevWidth, prevTick, nextAnchor.LaneIndex, nextAnchor.Width, nextAnchor.Tick);
+                    }
+                    else
+                    {
+                        var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
+                        resultPoints = RemoveIllegalNotes(bezierPoints, width);
+                    }
 
                     // 追加中继点到 stepNotes
                     bool isSymmetry = curvePos.CurveType == SlideCurveType.Symmetry;
@@ -848,6 +874,66 @@ namespace Ched.Core.Notes
                         LaneIndex = (int)laneIndex,
                         Width = width
                     });
+                }
+            }
+
+            return resList;
+        }
+
+        /// <summary>
+        /// 单边曲线的简化：被弯曲的那条边取贝塞尔采样点（必须落在整数 lane 上），
+        /// 另一条边在前后锚点之间按 tick 线性插值并取整。返回 (lane, width) 随点变化的列表。
+        /// 其余规则同 RemoveIllegalNotes（tick 量化、去重、距起终点/上一个保留点的间隔限制）。
+        /// </summary>
+        private List<NotePosition> RemoveIllegalEdgePoints(List<Tuple<double, double>> resultList, bool rightSide,
+            int prevLane, int prevWidth, int prevTick, int nextLane, int nextWidth, int nextTick)
+        {
+            const int TickThreshold = 40;
+
+            int lastTick = (int)resultList[resultList.Count - 1].Item2;
+            int firstTick = (int)resultList[0].Item2;
+            var tickSet = new HashSet<int>();
+            var resList = new List<NotePosition>();
+
+            int prevEdge = int.MinValue;
+            int prevKeptTick = 0;
+            double span = Math.Max(1, nextTick - prevTick);
+
+            foreach (var tuple in resultList.Take(resultList.Count - 1).Skip(1))
+            {
+                double edge = Math.Round(tuple.Item1, 2);
+                if (edge != Math.Floor(edge)) continue; // 弯曲边必须落在整数 lane
+
+                int tick = (int)Math.Round(tuple.Item2 / (double)BaseTick) * BaseTick;
+                double t = Math.Min(1.0, Math.Max(0.0, (tuple.Item2 - prevTick) / span));
+
+                int left, right;
+                if (rightSide)
+                {
+                    right = (int)edge;
+                    left = (int)Math.Round(prevLane + (nextLane - prevLane) * t);
+                }
+                else
+                {
+                    left = (int)edge;
+                    right = (int)Math.Round(prevLane + prevWidth + (nextLane + nextWidth - prevLane - prevWidth) * t);
+                }
+
+                int width = right - left;
+                if (width < 1 || left < Constants.LaneMin || right > Constants.LaneMaxExclusive) continue;
+
+                bool keep = !tickSet.Contains(tick)
+                    && tick != 0
+                    && lastTick - tick > TickThreshold
+                    && tick > firstTick
+                    && ((int)edge != prevEdge || tick >= prevKeptTick + TickThreshold);
+
+                if (keep)
+                {
+                    tickSet.Add(tick);
+                    prevEdge = (int)edge;
+                    prevKeptTick = tick;
+                    resList.Add(new NotePosition { Tick = tick, LaneIndex = left, Width = width });
                 }
             }
 

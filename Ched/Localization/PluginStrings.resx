@@ -189,7 +189,4 @@
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve">
     <value>SLIDE/AIR-SLIDE 轨道归一化</value>
   </data>
-  <data name="OrphanLineNoteRemover" xml:space="preserve">
-    <value>删除脱绑音符</value>
-  </data>
 </root>

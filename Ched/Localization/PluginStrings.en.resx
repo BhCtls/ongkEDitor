@@ -189,7 +189,4 @@
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve">
     <value>Slide/AirSlide Lane Normalizer</value>
   </data>
-  <data name="OrphanLineNoteRemover" xml:space="preserve">
-    <value>Remove Unbound Notes</value>
-  </data>
 </root>
