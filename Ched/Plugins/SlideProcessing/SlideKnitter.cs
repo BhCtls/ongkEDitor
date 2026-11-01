@@ -9,6 +9,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    [SlideProcessingPlugin]
     public class SlideKnitter : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideKnitter;

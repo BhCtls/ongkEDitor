@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+using Ched.Localization;
 using Ched.Plugins;
 
 namespace Ched.UI
@@ -16,8 +17,8 @@ namespace Ched.UI
     {
         private static readonly IReadOnlyList<(ShiftEvent.DurationType Type, string Text)> DurationTypes = new List<(ShiftEvent.DurationType, string)>()
         {
-            (ShiftEvent.DurationType.Bar, "小節"),
-            (ShiftEvent.DurationType.Beat, "拍")
+            (ShiftEvent.DurationType.Bar, PluginStrings.Bar),
+            (ShiftEvent.DurationType.Beat, PluginStrings.Beat)
         };
 
         public int CountValue => (int)countBox.Value;
@@ -27,10 +28,10 @@ namespace Ched.UI
         public ShiftTimeSelectionForm()
         {
             InitializeComponent();
-            AcceptButton = buttonOK;
-            CancelButton = buttonCancel;
-            buttonOK.DialogResult = DialogResult.OK;
-            buttonCancel.DialogResult = DialogResult.Cancel;
+            EditorDialogUi.ConfigureAcceptCancel(this, buttonOK, buttonCancel);
+            Text = PluginStrings.ShiftTimeTitle;
+            label1.Text = PluginStrings.ShiftTimeAmount;
+            buttonCancel.Text = MainFormStrings.Cancel;
 
             countBox.Minimum = -10000;
             countBox.Maximum = 10000;

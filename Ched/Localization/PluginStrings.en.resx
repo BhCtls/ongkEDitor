@@ -189,4 +189,16 @@
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve">
     <value>Slide/AirSlide Lane Normalizer</value>
   </data>
+  <data name="ShiftTimeTitle" xml:space="preserve">
+    <value>Shift Time</value>
+  </data>
+  <data name="ShiftTimeAmount" xml:space="preserve">
+    <value>Amount</value>
+  </data>
+  <data name="Bar" xml:space="preserve">
+    <value>Bar</value>
+  </data>
+  <data name="Beat" xml:space="preserve">
+    <value>Beat</value>
+  </data>
 </root>

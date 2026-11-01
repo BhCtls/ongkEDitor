@@ -8,6 +8,8 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+using Ched.Plugins;
+
 namespace Ched.UI
 {
     public partial class BpmSelectionForm : Form
@@ -25,10 +27,7 @@ namespace Ched.UI
         public BpmSelectionForm()
         {
             InitializeComponent();
-            AcceptButton = buttonOK;
-            CancelButton = buttonCancel;
-            buttonOK.DialogResult = DialogResult.OK;
-            buttonCancel.DialogResult = DialogResult.Cancel;
+            EditorDialogUi.ConfigureAcceptCancel(this, buttonOK, buttonCancel);
 
             bpmBox.DecimalPlaces = 0;
             bpmBox.Increment = 1;

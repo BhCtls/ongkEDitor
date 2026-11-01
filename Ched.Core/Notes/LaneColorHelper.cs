@@ -138,11 +138,10 @@ namespace Ched.Core.Notes
 
         /// <summary>
         /// 统一设置音符的 LaneColor 和 LaneColorName。
-        /// 对于 CrushLane 等具有这两个属性的音符对象。
         /// </summary>
-        /// <param name="note">音符对象（需有 LaneColor 和 LaneColorName 属性）。</param>
+        /// <param name="note">CrushLane 等带颜色的音符。</param>
         /// <param name="color">颜色；null 表示使用默认色。</param>
-        public static void SetNoteColor(dynamic note, Color? color)
+        public static void SetNoteColor(ILaneColored note, Color? color)
         {
             note.LaneColor = color ?? Color.Empty;
             note.LaneColorName = color.HasValue && color.Value != Color.Empty
@@ -153,19 +152,37 @@ namespace Ched.Core.Notes
         /// <summary>
         /// 以 C2S 代码设置音符颜色。
         /// </summary>
-        public static void SetNoteColorFromC2s(dynamic note, string c2sCode)
+        public static void SetNoteColorFromC2s(ILaneColored note, string c2sCode)
         {
-            var color = FromC2sCode(c2sCode);
-            SetNoteColor(note, color);
+            SetNoteColor(note, FromC2sCode(c2sCode));
         }
 
         /// <summary>
         /// 以 UGC hex 字符设置音符颜色。
         /// </summary>
-        public static void SetNoteColorFromUgc(dynamic note, char ugcHex)
+        public static void SetNoteColorFromUgc(ILaneColored note, char ugcHex)
         {
-            var color = FromUgcHex(ugcHex);
-            SetNoteColor(note, color);
+            SetNoteColor(note, FromUgcHex(ugcHex));
+        }
+
+        /// <summary>
+        /// 从字符串设置音符颜色：优先按 HTML 颜色（#RRGGBB、命名颜色），否则依次尝试 UGC 显示名、C2S 代码。
+        /// 空字符串不做任何修改；都无法识别时恢复默认色。
+        /// </summary>
+        public static void SetColorFromStr(ILaneColored note, string colorStr)
+        {
+            if (string.IsNullOrEmpty(colorStr)) return;
+            try
+            {
+                note.LaneColor = ColorTranslator.FromHtml(colorStr);
+                note.LaneColorName = colorStr;
+            }
+            catch
+            {
+                var color = FromDisplayName(colorStr) ?? FromC2sCode(colorStr);
+                note.LaneColor = color ?? Color.Empty;
+                note.LaneColorName = color.HasValue ? ToDisplayName(color) : null;
+            }
         }
 
         #endregion

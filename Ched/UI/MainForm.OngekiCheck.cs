@@ -281,9 +281,7 @@ namespace Ched.UI
             if (C2SCheck())
             {
                 NoteView.RefreshFromScore(ScoreBook.Score);
-                NoteView.IsNewSlideStepCurve = false;
-                NoteView.NewNoteType = NoteType.Slide;  // 回到普通 Slide 模式
-                NoteView.IsNewSlideStepVisible = true;
+                NoteView.SelectSlideTool(SlideStepMode.Visible);  // 回到普通 Slide 模式
             }
         }
     }

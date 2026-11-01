@@ -788,5 +788,167 @@ namespace Ched.Localization {
                 return ResourceManager.GetString("ZoomOut", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 有効にすると、ノートのドラッグ/移動は手持ちのツールと同じ種類のノート（オブジェクトまたはレーン）だけに作用します。 カット/ペースト/反転は常に手持ちの種類で実行され（コピーは常に全体）、この設定の影響を受けません。.
+        /// </summary>
+        public static string FilterOperationsByHandTip {
+            get {
+                return ResourceManager.GetString("FilterOperationsByHandTip", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 新しい譜面画像モード.
+        /// </summary>
+        public static string NewChartImageMode {
+            get {
+                return ResourceManager.GetString("NewChartImageMode", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 譜面画像出力(&amp;I).
+        /// </summary>
+        public static string ExportChartImage {
+            get {
+                return ResourceManager.GetString("ExportChartImage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to テンプレート挿入.
+        /// </summary>
+        public static string InsertTemplate {
+            get {
+                return ResourceManager.GetString("InsertTemplate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 新規テンプレート….
+        /// </summary>
+        public static string NewTemplate {
+            get {
+                return ResourceManager.GetString("NewTemplate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 選択範囲からテンプレートを作成.
+        /// </summary>
+        public static string NewTemplateTitle {
+            get {
+                return ResourceManager.GetString("NewTemplateTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 名前.
+        /// </summary>
+        public static string TemplateName {
+            get {
+                return ResourceManager.GetString("TemplateName", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 新しいテンプレート.
+        /// </summary>
+        public static string DefaultTemplateName {
+            get {
+                return ResourceManager.GetString("DefaultTemplateName", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to テンプレート名を入力してください。.
+        /// </summary>
+        public static string TemplateNameRequired {
+            get {
+                return ResourceManager.GetString("TemplateNameRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to そのテンプレート名は既に存在します。別の名前を入力してください。.
+        /// </summary>
+        public static string TemplateNameExists {
+            get {
+                return ResourceManager.GetString("TemplateNameExists", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 選択範囲に保存できるノートがありません。.
+        /// </summary>
+        public static string NoNotesForTemplate {
+            get {
+                return ResourceManager.GetString("NoNotesForTemplate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to テンプレートを保存しました：.
+        /// </summary>
+        public static string TemplateSaved {
+            get {
+                return ResourceManager.GetString("TemplateSaved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to テンプレートの保存に失敗しました：.
+        /// </summary>
+        public static string TemplateSaveFailed {
+            get {
+                return ResourceManager.GetString("TemplateSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to テンプレートの挿入に失敗しました：.
+        /// </summary>
+        public static string TemplateInsertFailed {
+            get {
+                return ResourceManager.GetString("TemplateInsertFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to クイックCrush（キー）.
+        /// </summary>
+        public static string CrushVariantKey {
+            get {
+                return ResourceManager.GetString("CrushVariantKey", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to クイックCrush（壁）.
+        /// </summary>
+        public static string CrushVariantWall {
+            get {
+                return ResourceManager.GetString("CrushVariantWall", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to クイックCrush（線）.
+        /// </summary>
+        public static string CrushVariantLine {
+            get {
+                return ResourceManager.GetString("CrushVariantLine", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 選択範囲のヒントを表示.
+        /// </summary>
+        public static string SelectionTips {
+            get {
+                return ResourceManager.GetString("SelectionTips", resourceCulture);
+            }
+        }
     }
 }

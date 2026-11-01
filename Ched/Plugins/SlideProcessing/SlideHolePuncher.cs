@@ -7,6 +7,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    [SlideProcessingPlugin]
     public class SlideHolePuncher : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideHolePuncher;

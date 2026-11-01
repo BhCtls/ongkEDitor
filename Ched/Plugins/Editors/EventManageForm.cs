@@ -35,7 +35,7 @@ namespace Ched.Plugins
                 "Event Manager",
                 new Size(600, 450),
                 new Size(400, 300));
-            this.KeyDown += Form_KeyDown;
+            EditorDialogUi.BindEditorShortcuts(this, SaveEventChanges, RestoreEventSnapshot);
 
             dataGridView = new DataGridView
             {
@@ -88,7 +88,6 @@ namespace Ched.Plugins
             dataGridView.Columns.Add(tickColumn);
             dataGridView.Columns.Add(paramColumn);
             dataGridView.Columns.Add(groupColumn);
-            dataGridView.CellFormatting += DataGridView_CellFormatting;
             dataGridView.CellBeginEdit += (s, e) => CaptureEventSnapshot();
             dataGridView.KeyDown += DataGridView_KeyDown;
 
@@ -296,24 +295,6 @@ namespace Ched.Plugins
             this.DialogResult = DialogResult.OK;
         }
 
-        /// <summary>
-        /// 格式化单元格显示。
-        /// </summary>
-        private void DataGridView_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
-        {
-            if (e.ColumnIndex == dataGridView.Columns["Parameter"].Index && e.RowIndex >= 0)
-            {
-                var row = dataGridView.Rows[e.RowIndex];
-                if (row.Tag is EventRow eventRow)
-                {
-                    if (eventRow.EventType == "MET")
-                    {
-                        // MET 参数用 "numerator/denominator" 格式显示
-                    }
-                }
-            }
-        }
-
         private EventRow[] prevSnap;  // Ctrl+Z 单级撤销快照
 
         private void CaptureEventSnapshot()
@@ -380,26 +361,6 @@ namespace Ched.Plugins
                 selectedRows.Add(currentRow);
 
             return selectedRows;
-        }
-
-        private void Form_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Control && e.KeyCode == Keys.S)
-            {
-                e.SuppressKeyPress = true;
-                SaveEventChanges();
-            }
-            else if (e.Control && e.KeyCode == Keys.Z)
-            {
-                e.SuppressKeyPress = true;
-                RestoreEventSnapshot();
-            }
-            else if (e.KeyCode == Keys.Escape)
-            {
-                e.SuppressKeyPress = true;
-                this.DialogResult = DialogResult.Cancel;
-                this.Close();
-            }
         }
 
         /// <summary>

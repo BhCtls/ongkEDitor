@@ -139,29 +139,6 @@ namespace Ched.Plugins
             FillBeamGrid();
         }
 
-        /// <summary>
-        /// 键盘快捷键：Ctrl+S 保存 / Ctrl+Z 撤销 / Escape 取消。
-        /// </summary>
-        private void Form_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Control && e.KeyCode == Keys.S)
-            {
-                e.SuppressKeyPress = true;
-                SaveChanges();
-            }
-            else if (e.Control && e.KeyCode == Keys.Z)
-            {
-                e.SuppressKeyPress = true;
-                RestoreFromSnapshot();
-            }
-            else if (e.KeyCode == Keys.Escape)
-            {
-                e.SuppressKeyPress = true;
-                this.DialogResult = DialogResult.Cancel;
-                this.Close();
-            }
-        }
-
         private void InitializeComponent()
         {
             EditorDialogUi.ConfigureFixedDialog(
@@ -169,7 +146,7 @@ namespace Ched.Plugins
                 "Note Property Manager",
                 new Size(560, 560),
                 new Size(480, 300));
-            this.KeyDown += Form_KeyDown;
+            EditorDialogUi.BindEditorShortcuts(this, SaveChanges, RestoreFromSnapshot);
 
             tabControl = new TabControl
             {

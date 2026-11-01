@@ -62,8 +62,7 @@ namespace Ched.UI
         private SelectionRange selectedRange = SelectionRange.Empty;
         private NoteType newNoteType = NoteType.Tap;
         private CrushVariantKind crushVariant = CrushVariantKind.Unchanged;
-        private bool isNewSlideStepVisible = true;
-        private bool isNewSlideStepCurve;
+        private SlideStepMode newSlideStepMode = SlideStepMode.Visible;
 
         /// <summary>
         /// 小節の区切り線の色を設定します。
@@ -503,29 +502,28 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 新たに追加するSlideのStepノートの可視性を設定します。
+        /// 新たに追加するSlideのStepノートの種類。SLIDE / SLIDE-Step / SLIDE-Curve の各ツールに対応します。
+        /// SLIDE 以外のツールに切り替えても保持されます。
         /// </summary>
-        public bool IsNewSlideStepVisible
-        {
-            get { return isNewSlideStepVisible; }
-            set
-            {
-                isNewSlideStepVisible = value;
-                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
+        public SlideStepMode NewSlideStepMode => newSlideStepMode;
+
+        /// <summary>新たに追加するSlideのStepノートが可視かどうか。</summary>
+        public bool IsNewSlideStepVisible => newSlideStepMode != SlideStepMode.Hidden;
+
+        /// <summary>新たに追加するSlideのStepノートがベジェ制御点かどうか。</summary>
+        public bool IsNewSlideStepCurve => newSlideStepMode == SlideStepMode.Curve;
 
         /// <summary>
-        /// 新たに追加するSlideのStepノートがベジェ制御点かどうかを設定します。
+        /// SLIDE 系ツールを選択します。<see cref="NewNoteType"/>・<see cref="NewSlideStepMode"/>・<see cref="NewSlideVariant"/> を
+        /// 同時に設定し、<see cref="NewNoteTypeChanged"/> は一度だけ発生します。
         /// </summary>
-        public bool IsNewSlideStepCurve
+        public void SelectSlideTool(SlideStepMode mode, SlideVariant variant = SlideVariant.Normal)
         {
-            get { return isNewSlideStepCurve; }
-            set
-            {
-                isNewSlideStepCurve = value;
-                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
-            }
+            newNoteType = NoteType.Slide;
+            newSlideStepMode = mode;
+            newSlideVariant = variant;
+            newHoldVariant = HoldVariant.Normal;
+            NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>
@@ -542,20 +540,6 @@ namespace Ched.UI
         private bool IsSlideCurveToolActive
         {
             get { return NewNoteType.HasFlag(NoteType.Slide) && IsNewSlideStepCurve; }
-        }
-
-        /// <summary>
-        /// 折線 Slide に曲線制御点を追加する状態に切り替えます。
-        /// 制御点は Ongeki Check（C2S チェック）で烘焙されて初めて実際の曲線になります。
-        /// NewNoteType の変更で Slide の変体が Normal に戻るため、切り替え前の変体を復元します。
-        /// </summary>
-        public void SetSlideCurveMode()
-        {
-            var variant = NewSlideVariant;
-            NewNoteType = NoteType.Slide;
-            IsNewSlideStepVisible = true;
-            IsNewSlideStepCurve = true;
-            NewSlideVariant = variant;
         }
 
         /// <summary>
@@ -5030,6 +5014,19 @@ namespace Ched.UI
         LineLong = 1 << 15,
         Bullet = 1 << 16,
         ExTool = 1 << 17
+    }
+
+    /// <summary>
+    /// SLIDE 系ツールで追加する Step ノートの種類。
+    /// </summary>
+    public enum SlideStepMode
+    {
+        /// <summary>SLIDE：不可視の中継点。</summary>
+        Hidden,
+        /// <summary>SLIDE-Step：可視の中継点。</summary>
+        Visible,
+        /// <summary>SLIDE-Curve：ベジェ制御点（Ongeki Check で烘焙されて曲線になる）。</summary>
+        Curve
     }
 
     [Serializable]

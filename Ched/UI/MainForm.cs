@@ -171,6 +171,7 @@ namespace Ched.UI
             };
 
             NoteView.NewNoteTypeChanged += (s, e) => NoteView.EditMode = EditMode.Edit;
+            SetupSelectionTips();
 
             AllowDrop = true;
             DragEnter += (s, e) =>
@@ -315,7 +316,8 @@ namespace Ched.UI
 
         protected void SetText(string filePath)
         {
-            Text = "onEDitor" + (string.IsNullOrEmpty(filePath) ? "" : " - " + Path.GetFileName(filePath)) + (OperationManager.IsChanged ? " *" : "");
+            baseTitle = "onEDitor" + (string.IsNullOrEmpty(filePath) ? "" : " - " + Path.GetFileName(filePath)) + (OperationManager.IsChanged ? " *" : "");
+            RefreshTitle();
         }
 
         private void UpdateThumbHeight()

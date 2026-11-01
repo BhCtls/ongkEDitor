@@ -242,9 +242,9 @@ namespace Ched.UI
             crushButton.Text = "CRUSH";
             crushButton.Click += (s, e) => ShortcutManager.CommandSource.ExecuteCommand(Commands.SelectCrush);
             var crushVariantUnchanged = new ToolStripMenuItem("Crush", Resources.CrushIcon, (s, e) => SetCrushVariant(noteView, CrushVariantKind.Unchanged));
-            var crushVariantA = new ToolStripMenuItem("快捷Crush键", null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.A));
-            var crushVariantB = new ToolStripMenuItem("快捷Crush壁", null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.B));
-            var crushVariantC = new ToolStripMenuItem("快捷Crush线", null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.C));
+            var crushVariantA = new ToolStripMenuItem(MainFormStrings.CrushVariantKey, null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.A));
+            var crushVariantB = new ToolStripMenuItem(MainFormStrings.CrushVariantWall, null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.B));
+            var crushVariantC = new ToolStripMenuItem(MainFormStrings.CrushVariantLine, null, (s, e) => SetCrushVariant(noteView, CrushVariantKind.C));
             crushButton.DropDown.Items.AddRange(new ToolStripItem[]
             {
                 crushVariantUnchanged,
@@ -279,7 +279,7 @@ namespace Ched.UI
             {
                 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192
             };
-            var quantizeComboBox = new ToolStripComboBox("量化")
+            var quantizeComboBox = new ToolStripComboBox("quantizeComboBox")
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 AutoSize = false,
@@ -312,10 +312,12 @@ namespace Ched.UI
                 exTapButton.Checked = noteView.NewNoteType.HasFlag(NoteType.ExTap);
                 holdButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Hold) && noteView.NewHoldVariant == HoldVariant.Normal;
                 holdVariantKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Hold) && noteView.NewHoldVariant != HoldVariant.Normal;
-                slideButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && !noteView.IsNewSlideStepVisible && noteView.NewSlideVariant == SlideVariant.Normal;
-                slideStepButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.IsNewSlideStepVisible && !noteView.IsNewSlideStepCurve && noteView.NewSlideVariant == SlideVariant.Normal;
-                slideVariantKind.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.NewSlideVariant != SlideVariant.Normal;
-                slideCurveButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Slide) && noteView.IsNewSlideStepCurve;
+                bool isSlide = noteView.NewNoteType == NoteType.Slide;
+                bool isNormalSlide = isSlide && noteView.NewSlideVariant == SlideVariant.Normal;
+                slideButton.Checked = isNormalSlide && noteView.NewSlideStepMode == SlideStepMode.Hidden;
+                slideStepButton.Checked = isNormalSlide && noteView.NewSlideStepMode == SlideStepMode.Visible;
+                slideVariantKind.Checked = isSlide && noteView.NewSlideVariant != SlideVariant.Normal;
+                slideCurveButton.Checked = isSlide && noteView.NewSlideStepMode == SlideStepMode.Curve;
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);

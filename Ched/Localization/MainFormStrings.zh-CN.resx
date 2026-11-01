@@ -85,4 +85,59 @@
   <data name="GuideVolume" xml:space="preserve"><value>引导音音量（全局）</value></data>
   <data name="MusicVolume" xml:space="preserve"><value>音乐音量</value></data>
   <data name="SlowDownPreview" xml:space="preserve"><value>慢速预览</value></data>
+  <data name="FilterOperationsByHandTip" xml:space="preserve">
+    <value>开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。
+剪切/粘贴/镜像始终按手上的种类执行（复制总是复制全部），不受此开关影响。</value>
+  </data>
+  <data name="NewChartImageMode" xml:space="preserve">
+    <value>开启新版模式</value>
+  </data>
+  <data name="ExportChartImage" xml:space="preserve">
+    <value>纵条图导出(&amp;I)</value>
+  </data>
+  <data name="InsertTemplate" xml:space="preserve">
+    <value>插入模板</value>
+  </data>
+  <data name="NewTemplate" xml:space="preserve">
+    <value>新建模板…</value>
+  </data>
+  <data name="NewTemplateTitle" xml:space="preserve">
+    <value>从选区新建模板</value>
+  </data>
+  <data name="TemplateName" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="DefaultTemplateName" xml:space="preserve">
+    <value>新模板</value>
+  </data>
+  <data name="TemplateNameRequired" xml:space="preserve">
+    <value>请填写模板名称。</value>
+  </data>
+  <data name="TemplateNameExists" xml:space="preserve">
+    <value>模板名称已存在，请换一个名称。</value>
+  </data>
+  <data name="NoNotesForTemplate" xml:space="preserve">
+    <value>选区内没有可保存的音符。</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>模板已保存：</value>
+  </data>
+  <data name="TemplateSaveFailed" xml:space="preserve">
+    <value>模板保存失败：</value>
+  </data>
+  <data name="TemplateInsertFailed" xml:space="preserve">
+    <value>模板插入失败：</value>
+  </data>
+  <data name="CrushVariantKey" xml:space="preserve">
+    <value>快捷Crush键</value>
+  </data>
+  <data name="CrushVariantWall" xml:space="preserve">
+    <value>快捷Crush壁</value>
+  </data>
+  <data name="CrushVariantLine" xml:space="preserve">
+    <value>快捷Crush线</value>
+  </data>
+  <data name="SelectionTips" xml:space="preserve">
+    <value>教程弹出</value>
+  </data>
 </root>

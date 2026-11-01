@@ -360,4 +360,59 @@
   <data name="SlowDownPreview" xml:space="preserve">
     <value>スロー再生</value>
   </data>
+  <data name="FilterOperationsByHandTip" xml:space="preserve">
+    <value>有効にすると、ノートのドラッグ/移動は手持ちのツールと同じ種類のノート（オブジェクトまたはレーン）だけに作用します。
+カット/ペースト/反転は常に手持ちの種類で実行され（コピーは常に全体）、この設定の影響を受けません。</value>
+  </data>
+  <data name="NewChartImageMode" xml:space="preserve">
+    <value>新しい譜面画像モード</value>
+  </data>
+  <data name="ExportChartImage" xml:space="preserve">
+    <value>譜面画像出力(&amp;I)</value>
+  </data>
+  <data name="InsertTemplate" xml:space="preserve">
+    <value>テンプレート挿入</value>
+  </data>
+  <data name="NewTemplate" xml:space="preserve">
+    <value>新規テンプレート…</value>
+  </data>
+  <data name="NewTemplateTitle" xml:space="preserve">
+    <value>選択範囲からテンプレートを作成</value>
+  </data>
+  <data name="TemplateName" xml:space="preserve">
+    <value>名前</value>
+  </data>
+  <data name="DefaultTemplateName" xml:space="preserve">
+    <value>新しいテンプレート</value>
+  </data>
+  <data name="TemplateNameRequired" xml:space="preserve">
+    <value>テンプレート名を入力してください。</value>
+  </data>
+  <data name="TemplateNameExists" xml:space="preserve">
+    <value>そのテンプレート名は既に存在します。別の名前を入力してください。</value>
+  </data>
+  <data name="NoNotesForTemplate" xml:space="preserve">
+    <value>選択範囲に保存できるノートがありません。</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>テンプレートを保存しました：</value>
+  </data>
+  <data name="TemplateSaveFailed" xml:space="preserve">
+    <value>テンプレートの保存に失敗しました：</value>
+  </data>
+  <data name="TemplateInsertFailed" xml:space="preserve">
+    <value>テンプレートの挿入に失敗しました：</value>
+  </data>
+  <data name="CrushVariantKey" xml:space="preserve">
+    <value>クイックCrush（キー）</value>
+  </data>
+  <data name="CrushVariantWall" xml:space="preserve">
+    <value>クイックCrush（壁）</value>
+  </data>
+  <data name="CrushVariantLine" xml:space="preserve">
+    <value>クイックCrush（線）</value>
+  </data>
+  <data name="SelectionTips" xml:space="preserve">
+    <value>選択範囲のヒントを表示</value>
+  </data>
 </root>

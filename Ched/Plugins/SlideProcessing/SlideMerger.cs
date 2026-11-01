@@ -9,6 +9,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    [SlideProcessingPlugin]
     public class SlideMerger : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideMerger;

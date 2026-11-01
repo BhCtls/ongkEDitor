@@ -189,4 +189,16 @@
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve">
     <value>SLIDE/AIR-SLIDE 轨道归一化</value>
   </data>
+  <data name="ShiftTimeTitle" xml:space="preserve">
+    <value>時間挿入</value>
+  </data>
+  <data name="ShiftTimeAmount" xml:space="preserve">
+    <value>挿入時間</value>
+  </data>
+  <data name="Bar" xml:space="preserve">
+    <value>小節</value>
+  </data>
+  <data name="Beat" xml:space="preserve">
+    <value>拍</value>
+  </data>
 </root>

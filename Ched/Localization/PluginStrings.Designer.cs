@@ -275,5 +275,41 @@ namespace Ched.Localization {
                 return ResourceManager.GetString("SlideAirSlideLaneNormalizer", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 時間挿入.
+        /// </summary>
+        public static string ShiftTimeTitle {
+            get {
+                return ResourceManager.GetString("ShiftTimeTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 挿入時間.
+        /// </summary>
+        public static string ShiftTimeAmount {
+            get {
+                return ResourceManager.GetString("ShiftTimeAmount", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 小節.
+        /// </summary>
+        public static string Bar {
+            get {
+                return ResourceManager.GetString("Bar", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 拍.
+        /// </summary>
+        public static string Beat {
+            get {
+                return ResourceManager.GetString("Beat", resourceCulture);
+            }
+        }
     }
 }

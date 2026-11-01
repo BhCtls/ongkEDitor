@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -79,28 +80,22 @@ namespace Ched.UI
             var removeSelectedNotesItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedNotes, MainFormStrings.RemoveSelectedNotes);
             var removeEventsItem = shortcutItemBuilder.BuildItem(Commands.RemoveSelectedEvents, MainFormStrings.RemoveEvents);
 
-            var allowOutOfBoundsItem = new ToolStripMenuItem(MainFormStrings.AllowOutOfBoundsSelection, null, (s, e) =>
-            {
-                var item = s as ToolStripMenuItem;
-                item.Checked = !item.Checked;
-                NoteView.AllowOutOfBoundsSelection = item.Checked;
-                ApplicationSettings.Default.AllowOutOfBoundsSelection = item.Checked;
-            })
-            {
-                Checked = ApplicationSettings.Default.AllowOutOfBoundsSelection
-            };
+            var allowOutOfBoundsItem = CreateSettingToggle(MainFormStrings.AllowOutOfBoundsSelection,
+                () => ApplicationSettings.Default.AllowOutOfBoundsSelection,
+                value =>
+                {
+                    NoteView.AllowOutOfBoundsSelection = value;
+                    ApplicationSettings.Default.AllowOutOfBoundsSelection = value;
+                });
 
-            var handFilterItem = new ToolStripMenuItem(MainFormStrings.FilterOperationsByHand, null, (s, e) =>
-            {
-                var item = s as ToolStripMenuItem;
-                item.Checked = !item.Checked;
-                NoteView.FilterOperationsByHand = item.Checked;
-                ApplicationSettings.Default.FilterOperationsByHand = item.Checked;
-            })
-            {
-                Checked = ApplicationSettings.Default.FilterOperationsByHand,
-                ToolTipText = "开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。\n剪切/粘贴/镜像始终按手上的种类执行（复制总是复制全部），不受此开关影响。"
-            };
+            var handFilterItem = CreateSettingToggle(MainFormStrings.FilterOperationsByHand,
+                () => ApplicationSettings.Default.FilterOperationsByHand,
+                value =>
+                {
+                    NoteView.FilterOperationsByHand = value;
+                    ApplicationSettings.Default.FilterOperationsByHand = value;
+                });
+            handFilterItem.ToolTipText = MainFormStrings.FilterOperationsByHandTip;
 
             ToolStripMenuItem buildScorePluginItem(IScorePlugin p) => new ToolStripMenuItem(p.DisplayName, null, (s, e) =>
             {
@@ -145,14 +140,10 @@ namespace Ched.UI
                 pluginItem
             };
 
-            var newChartImageModeItem = new ToolStripMenuItem("开启新版模式")
-            {
-                CheckOnClick = true,
-                Checked = ApplicationSettings.Default.UseNewChartImageMode
-            };
-            newChartImageModeItem.CheckedChanged += (s, e) =>
-                ApplicationSettings.Default.UseNewChartImageMode = newChartImageModeItem.Checked;
-            var exportChartImageItem = shortcutItemBuilder.BuildItem(Commands.ExportChartImage, "纵条图导出(&I)");
+            var newChartImageModeItem = CreateSettingToggle(MainFormStrings.NewChartImageMode,
+                () => ApplicationSettings.Default.UseNewChartImageMode,
+                value => ApplicationSettings.Default.UseNewChartImageMode = value);
+            var exportChartImageItem = shortcutItemBuilder.BuildItem(Commands.ExportChartImage, MainFormStrings.ExportChartImage);
 
             var widenLaneWidthMenuItem = shortcutItemBuilder.BuildItem(Commands.WidenLaneWidth, MainFormStrings.WidenLaneWidth);
             var narrowLaneWidthMenuItem = shortcutItemBuilder.BuildItem(Commands.NarrowLaneWidth, MainFormStrings.NarrowLaneWidth);
@@ -163,14 +154,10 @@ namespace Ched.UI
                 narrowLaneWidthMenuItem.Enabled = CanNarrowLaneWidth;
             };
 
-            var hideJointsItem = new ToolStripMenuItem("不绘制中继点与DAMAGE")
-            {
-                CheckOnClick = true,
-                Checked = noteView.HideSlideJointsAndDamages,
-                ToolTipText = "开启后，Slide 的中继点（终点除外）与 DAMAGE 不再绘制，也不能用鼠标编辑。\nSlide 本体与 BULLET 照常绘制。"
-            };
-            hideJointsItem.CheckedChanged += (s, e) =>
-                noteView.HideSlideJointsAndDamages = hideJointsItem.Checked;
+            var hideJointsItem = CreateSettingToggle("不绘制中继点与DAMAGE",
+                () => noteView.HideSlideJointsAndDamages,
+                value => noteView.HideSlideJointsAndDamages = value);
+            hideJointsItem.ToolTipText = "开启后，Slide 的中继点（终点除外）与 DAMAGE 不再绘制，也不能用鼠标编辑。\nSlide 本体与 BULLET 照常绘制。";
 
             var viewMenuItems = new ToolStripItem[]
             {
@@ -188,7 +175,7 @@ namespace Ched.UI
             var insertTimeSignatureItem = shortcutItemBuilder.BuildItem(Commands.InsertTimeSignatureChange, MainFormStrings.TimeSignature);
 
             // 模板以选区创建，并在 CurrentTick 插入。
-            var insertTemplateMenu = new ToolStripMenuItem("插入模板");
+            var insertTemplateMenu = new ToolStripMenuItem(MainFormStrings.InsertTemplate);
             insertTemplateMenu.DropDownOpening += (s, e) => RebuildSubtemplates(insertTemplateMenu);
             RebuildSubtemplates(insertTemplateMenu);
 
@@ -210,7 +197,7 @@ namespace Ched.UI
                     owner.DropDownItems.Add(new ToolStripMenuItem(templateName, null, (s, e) => InsertTemplate(templateName)));
                 }
                 owner.DropDownItems.Add(new ToolStripSeparator());
-                owner.DropDownItems.Add(new ToolStripMenuItem("新建模板…", null, (s, e) => AddTemplate(owner)));
+                owner.DropDownItems.Add(new ToolStripMenuItem(MainFormStrings.NewTemplate, null, (s, e) => AddTemplate(owner)));
             }
 
             void InsertTemplate(string name)
@@ -224,38 +211,43 @@ namespace Ched.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "模板插入失败：" + ex.Message, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, MainFormStrings.TemplateInsertFailed + ex.Message, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
 
             void AddTemplate(ToolStripMenuItem owner)
             {
                 var selected = noteView.GetSelectedNotesForApi();
-                if (!selected.GetShortNotes().Any() && selected.Holds.Count == 0
-                    && selected.Slides.Count == 0 && selected.Slas.Count == 0
-                    && selected.Crushes.Count == 0 && selected.Lines.Count == 0
-                    && selected.LineChips.Count == 0 && selected.LineLongs.Count == 0
-                    && selected.Bullets.Count == 0)
+                if (!HelpText.HasAnyNote(selected))
                 {
-                    MessageBox.Show(this, "选区内没有可保存的音符。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, MainFormStrings.NoNotesForTemplate, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
                 try
                 {
                     var json = SelectionApiSerializer.SerializeFragment(selected);
-                    var existingNames = NoteTemplateStore.Load().Select(p => p.Name);
-                    using (var form = new NoteTemplateNameForm(existingNames))
+                    var existingNames = new HashSet<string>(NoteTemplateStore.Load().Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+                    string suggestedName = MainFormStrings.DefaultTemplateName;
+                    for (int suffix = 2; existingNames.Contains(suggestedName); suffix++)
+                        suggestedName = MainFormStrings.DefaultTemplateName + suffix;
+
+                    bool prompted = EditorDialogUi.TryPromptText(this, MainFormStrings.NewTemplateTitle, MainFormStrings.TemplateName, suggestedName, out string name, text =>
                     {
-                        if (form.ShowDialog(this) != DialogResult.OK) return;
-                        NoteTemplateStore.Add(new NoteTemplate(form.TemplateName, json));
-                        RebuildSubtemplates(owner);
-                        MessageBox.Show(this, "模板已保存：" + form.TemplateName, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
+                        if (string.IsNullOrWhiteSpace(text)) return MainFormStrings.TemplateNameRequired;
+                        if (existingNames.Contains(text.Trim())) return MainFormStrings.TemplateNameExists;
+                        return null;
+                    });
+                    if (!prompted) return;
+
+                    name = name.Trim();
+                    NoteTemplateStore.Add(new NoteTemplate(name, json));
+                    RebuildSubtemplates(owner);
+                    MessageBox.Show(this, MainFormStrings.TemplateSaved + name, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "模板保存失败：" + ex.Message, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, MainFormStrings.TemplateSaveFailed + ex.Message, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
 
@@ -263,26 +255,17 @@ namespace Ched.UI
 
             var stopItem = new ToolStripMenuItem(MainFormStrings.Stop, null, (s, e) => StopPreview(true));
 
-            var slowDownPreviewItem = new ToolStripMenuItem(MainFormStrings.SlowDownPreview, null, (s, e) =>
-            {
-                var item = s as ToolStripMenuItem;
-                item.Checked = !item.Checked;
-                ApplicationSettings.Default.IsSlowDownPreviewEnabled = item.Checked;
-            })
-            {
-                Checked = ApplicationSettings.Default.IsSlowDownPreviewEnabled
-            };
+            var slowDownPreviewItem = CreateSettingToggle(MainFormStrings.SlowDownPreview,
+                () => ApplicationSettings.Default.IsSlowDownPreviewEnabled,
+                value => ApplicationSettings.Default.IsSlowDownPreviewEnabled = value);
 
-            var isAbortAtLastNoteItem = new ToolStripMenuItem(MainFormStrings.AbortAtLastNote, null, (s, e) =>
-            {
-                var item = s as ToolStripMenuItem;
-                item.Checked = !item.Checked;
-                PreviewManager.IsStopAtLastNote = item.Checked;
-                ApplicationSettings.Default.IsPreviewAbortAtLastNote = item.Checked;
-            })
-            {
-                Checked = ApplicationSettings.Default.IsPreviewAbortAtLastNote
-            };
+            var isAbortAtLastNoteItem = CreateSettingToggle(MainFormStrings.AbortAtLastNote,
+                () => ApplicationSettings.Default.IsPreviewAbortAtLastNote,
+                value =>
+                {
+                    PreviewManager.IsStopAtLastNote = value;
+                    ApplicationSettings.Default.IsPreviewAbortAtLastNote = value;
+                });
             PreviewManager.Started += (s, e) => isAbortAtLastNoteItem.Enabled = false;
             PreviewManager.Finished += (s, e) => isAbortAtLastNoteItem.Enabled = true;
 
@@ -322,7 +305,17 @@ namespace Ched.UI
             {
                 shortcutItemBuilder.BuildItem(Commands.ShowHelp, MainFormStrings.Help),
                 networkInterfaceItem,
-                new ToolStripMenuItem(MainFormStrings.VersionInfo, null, (s, e) => new VersionInfoForm().ShowDialog(this))
+                CreateSettingToggle(MainFormStrings.SelectionTips,
+                    () => ApplicationSettings.Default.ShowSelectionTips,
+                    value =>
+                    {
+                        ApplicationSettings.Default.ShowSelectionTips = value;
+                        if (!value) HideSelectionTip();
+                    }),
+                new ToolStripMenuItem(MainFormStrings.VersionInfo, null, (s, e) =>
+                {
+                    using (var form = new VersionInfoForm()) form.ShowDialog(this);
+                })
             };
 
             OperationManager.OperationHistoryChanged += (s, e) =>
@@ -347,6 +340,20 @@ namespace Ched.UI
                 new ToolStripMenuItem(MainFormStrings.HelpMenu, null, helpMenuItems)
             });
             return menu;
+        }
+
+        /// <summary>
+        /// 勾选式设置菜单项：初始状态取自 <paramref name="get"/>，每次点击切换后把新值交给 <paramref name="set"/>。
+        /// </summary>
+        private static ToolStripMenuItem CreateSettingToggle(string text, Func<bool> get, Action<bool> set)
+        {
+            var item = new ToolStripMenuItem(text)
+            {
+                CheckOnClick = true,
+                Checked = get()
+            };
+            item.CheckedChanged += (s, e) => set(item.Checked);
+            return item;
         }
     }
 }

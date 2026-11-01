@@ -12,6 +12,7 @@ namespace Ched.Plugins
     /// 选区内的每条蓝条保持首节点、尾节点与总时长不变，
     /// 按用户所选的分音（每小节等分数）网格重新生成隐藏中继点，得到左右严格交替摆动的噪音轨迹。
     /// </summary>
+    [SlideProcessingPlugin]
     public class SlideNoiseKnitter : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideNoiseKnitter;

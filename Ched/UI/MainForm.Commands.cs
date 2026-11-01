@@ -40,7 +40,7 @@ namespace Ched.UI
 
                 HandleExport(ScoreBook, ExportManager.PrepareReExport());
             });
-            commandSource.RegisterCommand(Commands.ExportChartImage, "纵条图导出(&I)", ExportChartImage);
+            commandSource.RegisterCommand(Commands.ExportChartImage, MainFormStrings.ExportChartImage, ExportChartImage);
             commandSource.RegisterCommand(Commands.ShowScoreBookProperties, MainFormStrings.BookProperty, () =>
             {
                 var vm = new BookPropertiesWindowViewModel(ScoreBook, CurrentMusicSource);
@@ -111,7 +111,12 @@ namespace Ched.UI
             });
             commandSource.RegisterCommand(Commands.InsertTimeSignatureChange, MainFormStrings.TimeSignature, () =>
             {
-                var form = new TimeSignatureSelectionForm();
+                var current = NoteView.ScoreEvents.TimeSignatureChangeEvents.OrderBy(p => p.Tick).LastOrDefault(p => p.Tick <= NoteView.CurrentTick);
+                var form = new TimeSignatureSelectionForm()
+                {
+                    Numerator = current?.Numerator ?? 4,
+                    DenominatorExponent = current?.DenominatorExponent ?? 2
+                };
                 if (form.ShowDialog(this) != DialogResult.OK) return;
 
                 var item = new TimeSignatureChangeEvent()
@@ -167,19 +172,10 @@ namespace Ched.UI
             commandSource.RegisterCommand(Commands.SelectTap, "TAP", () => NoteView.NewNoteType = NoteType.Tap);
             commandSource.RegisterCommand(Commands.SelectExTap, "BELL", () => NoteView.NewNoteType = NoteType.ExTap);
             commandSource.RegisterCommand(Commands.SelectHold, "HOLD", () => NoteView.NewNoteType = NoteType.Hold);
-            commandSource.RegisterCommand(Commands.SelectSlide, "SLIDE", () =>
-            {
-                NoteView.NewNoteType = NoteType.Slide;
-                NoteView.IsNewSlideStepVisible = false;
-                NoteView.IsNewSlideStepCurve = false;
-            });
-            commandSource.RegisterCommand(Commands.SelectSlideStep, MainFormStrings.SlideStep, () =>
-            {
-                NoteView.NewNoteType = NoteType.Slide;
-                NoteView.IsNewSlideStepVisible = true;
-                NoteView.IsNewSlideStepCurve = false;
-            });
-            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SetSlideCurveMode());
+            commandSource.RegisterCommand(Commands.SelectSlide, "SLIDE", () => NoteView.SelectSlideTool(SlideStepMode.Hidden));
+            commandSource.RegisterCommand(Commands.SelectSlideStep, MainFormStrings.SlideStep, () => NoteView.SelectSlideTool(SlideStepMode.Visible));
+            // 曲线制御点は Ongeki Check で烘焙されて初めて曲線になる。選択中の変体（場地 / 激光）は保持する
+            commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SelectSlideTool(SlideStepMode.Curve, NoteView.NewSlideVariant));
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
             commandSource.RegisterCommand(Commands.SelectBullet, "BULLET", () => NoteView.NewNoteType = NoteType.Bullet);
@@ -217,12 +213,8 @@ namespace Ched.UI
         /// <summary>SLIDE 变体（场地 Slide / 激光）。工具栏与快捷键共用。</summary>
         private void SelectSlideVariant(SlideVariant variant)
         {
-            bool isCurve = NoteView.IsNewSlideStepCurve;
-            NoteView.NewNoteType = NoteType.Slide;
-            NoteView.IsNewSlideStepVisible = true;
-            // NewNoteType の変更で変体が Normal に戻るため、選択中の曲線制御点の追加状態と変体を復元する
-            NoteView.IsNewSlideStepCurve = isCurve;
-            NoteView.NewSlideVariant = variant;
+            // 曲線制御点の追加状態は保持する
+            NoteView.SelectSlideTool(NoteView.IsNewSlideStepCurve ? SlideStepMode.Curve : SlideStepMode.Visible, variant);
         }
 
         private UserShortcutKeySource LoadUserShortcutKeySource()

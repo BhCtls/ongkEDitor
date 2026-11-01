@@ -1,8 +1,14 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
+using Ched.Localization;
+
 namespace Ched.Plugins
 {
+    /// <summary>
+    /// 纯代码 WinForms 对话框的公共构建方法。新增对话框统一走这里，不再新增 WPF 窗口。
+    /// </summary>
     internal static class EditorDialogUi
     {
         public const int ButtonAreaHeight = 50;
@@ -20,6 +26,44 @@ namespace Ched.Plugins
             form.MinimizeBox = false;
             form.ShowInTaskbar = false;
             form.KeyPreview = true;
+        }
+
+        /// <summary>
+        /// 设计器对话框的 OK/Cancel 设置：绑定 AcceptButton/CancelButton 并设定各自的 DialogResult。
+        /// </summary>
+        public static void ConfigureAcceptCancel(Form form, Button acceptButton, Button cancelButton)
+        {
+            form.AcceptButton = acceptButton;
+            form.CancelButton = cancelButton;
+            acceptButton.DialogResult = DialogResult.OK;
+            cancelButton.DialogResult = DialogResult.Cancel;
+        }
+
+        /// <summary>
+        /// 编辑器表单的快捷键：Ctrl+S 保存 / Ctrl+Z 撤销 / Escape 取消并关闭。
+        /// </summary>
+        public static void BindEditorShortcuts(Form form, Action save, Action undo)
+        {
+            form.KeyPreview = true;
+            form.KeyDown += (s, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.S)
+                {
+                    e.SuppressKeyPress = true;
+                    save();
+                }
+                else if (e.Control && e.KeyCode == Keys.Z)
+                {
+                    e.SuppressKeyPress = true;
+                    undo();
+                }
+                else if (e.KeyCode == Keys.Escape)
+                {
+                    e.SuppressKeyPress = true;
+                    form.DialogResult = DialogResult.Cancel;
+                    form.Close();
+                }
+            };
         }
 
         public static Button CreateDialogButton(string text)
@@ -65,7 +109,8 @@ namespace Ched.Plugins
         /// <summary>
         /// 单行文本输入对话框。用户按下 OK 时返回 true 并输出输入内容。
         /// </summary>
-        public static bool TryPromptText(IWin32Window owner, string title, string label, string initialValue, out string value)
+        /// <param name="validate">可选的校验：返回错误信息则提示并保持对话框打开，返回 null 表示通过。</param>
+        public static bool TryPromptText(IWin32Window owner, string title, string label, string initialValue, out string value, Func<string, string> validate = null)
         {
             value = null;
             using (var form = new Form())
@@ -90,8 +135,21 @@ namespace Ched.Plugins
 
                 var okButton = CreateDialogButton("OK");
                 okButton.DialogResult = DialogResult.OK;
-                var cancelButton = CreateDialogButton("Cancel");
+                var cancelButton = CreateDialogButton(MainFormStrings.Cancel);
                 var bottomPanel = CreateAcceptCancelButtonPanel(form, okButton, cancelButton);
+
+                if (validate != null)
+                {
+                    okButton.Click += (s, e) =>
+                    {
+                        string error = validate(textBox.Text);
+                        if (error == null) return;
+                        MessageBox.Show(form, error, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        form.DialogResult = DialogResult.None;
+                        textBox.Focus();
+                        textBox.SelectAll();
+                    };
+                }
 
                 form.Controls.Add(textBox);
                 form.Controls.Add(promptLabel);

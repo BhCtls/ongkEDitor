@@ -23,6 +23,17 @@ namespace Ched.Configuration
             set { this[nameof(UseNewChartImageMode)] = value; }
         }
 
+        /// <summary>
+        /// 选区内有音符时在标题栏弹出教程提示。
+        /// </summary>
+        [UserScopedSetting]
+        [DefaultSettingValue("True")]
+        public bool ShowSelectionTips
+        {
+            get { return (bool)this[nameof(ShowSelectionTips)]; }
+            set { this[nameof(ShowSelectionTips)] = value; }
+        }
+
         [UserScopedSetting]
         [DefaultSettingValue("12")]
         public int UnitLaneWidth

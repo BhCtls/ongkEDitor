@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Windows.Forms;
 
 using Ched.Core;
 using Ched.Core.Notes;
@@ -159,68 +157,6 @@ namespace Ched.UI
         public static Core.NoteCollection ParseFragment(string json)
         {
             return SelectionApiSerializer.DeserializeFragment(json);
-        }
-    }
-
-    /// <summary>
-    /// 「新建模板」对话框：为当前选区创建的模板命名。
-    /// 纯代码构建，不依赖 Designer/resx。
-    /// </summary>
-    internal sealed class NoteTemplateNameForm : Form
-    {
-        private readonly TextBox nameBox;
-        private readonly HashSet<string> existingNames;
-
-        public string TemplateName => nameBox.Text.Trim();
-
-        public NoteTemplateNameForm(IEnumerable<string> existingNames)
-        {
-            this.existingNames = new HashSet<string>(existingNames, StringComparer.OrdinalIgnoreCase);
-            Text = "从选区新建模板";
-            StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(420, 112);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            Font = new Font("Microsoft YaHei UI", 9F);
-
-            string suggestedName = "新模板";
-            for (int suffix = 2; this.existingNames.Contains(suggestedName); suffix++)
-                suggestedName = "新模板" + suffix;
-
-            nameBox = new TextBox()
-            {
-                Location = new Point(70, 20),
-                Size = new Size(334, 23),
-                Text = suggestedName
-            };
-
-            var nameLabel = new Label()
-            {
-                Text = "名称",
-                Location = new Point(14, 23),
-                AutoSize = true
-            };
-
-            var okButton = new Button() { Text = "保存", DialogResult = DialogResult.OK, Location = new Point(232, 68), Size = new Size(80, 28) };
-            var cancelButton = new Button() { Text = "取消", DialogResult = DialogResult.Cancel, Location = new Point(324, 68), Size = new Size(80, 28) };
-            okButton.Click += (s, e) =>
-            {
-                if (string.IsNullOrWhiteSpace(TemplateName))
-                {
-                    MessageBox.Show(this, "请填写模板名称。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    DialogResult = DialogResult.None;
-                }
-                else if (this.existingNames.Contains(TemplateName))
-                {
-                    MessageBox.Show(this, "模板名称已存在，请换一个名称。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    DialogResult = DialogResult.None;
-                }
-            };
-
-            Controls.AddRange(new Control[] { nameBox, nameLabel, okButton, cancelButton });
-            AcceptButton = okButton;
-            CancelButton = cancelButton;
         }
     }
 }

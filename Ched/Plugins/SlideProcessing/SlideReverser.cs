@@ -9,6 +9,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    [SlideProcessingPlugin]
     public class SlideReverser : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideReverser;

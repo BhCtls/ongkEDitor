@@ -7,6 +7,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
+    [SlideProcessingPlugin]
     public class SlideConnector : IScorePlugin
     {
         private const int ConnectorResolution = 384;

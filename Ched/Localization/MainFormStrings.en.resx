@@ -357,4 +357,59 @@
   <data name="SlowDownPreview" xml:space="preserve">
     <value>Slow Down Preview</value>
   </data>
+  <data name="FilterOperationsByHandTip" xml:space="preserve">
+    <value>When enabled, dragging/moving only affects notes of the same kind as the current tool (objects or lanes).
+Cut/paste/flip always use the current tool's kind (copy always copies everything) regardless of this setting.</value>
+  </data>
+  <data name="NewChartImageMode" xml:space="preserve">
+    <value>New Chart Image Mode</value>
+  </data>
+  <data name="ExportChartImage" xml:space="preserve">
+    <value>Export Chart Image(&amp;I)</value>
+  </data>
+  <data name="InsertTemplate" xml:space="preserve">
+    <value>Insert Template</value>
+  </data>
+  <data name="NewTemplate" xml:space="preserve">
+    <value>New Template…</value>
+  </data>
+  <data name="NewTemplateTitle" xml:space="preserve">
+    <value>New Template from Selection</value>
+  </data>
+  <data name="TemplateName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="DefaultTemplateName" xml:space="preserve">
+    <value>New Template</value>
+  </data>
+  <data name="TemplateNameRequired" xml:space="preserve">
+    <value>Please enter a template name.</value>
+  </data>
+  <data name="TemplateNameExists" xml:space="preserve">
+    <value>A template with this name already exists. Please choose another name.</value>
+  </data>
+  <data name="NoNotesForTemplate" xml:space="preserve">
+    <value>There are no notes in the selection to save.</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>Template saved: </value>
+  </data>
+  <data name="TemplateSaveFailed" xml:space="preserve">
+    <value>Failed to save template: </value>
+  </data>
+  <data name="TemplateInsertFailed" xml:space="preserve">
+    <value>Failed to insert template: </value>
+  </data>
+  <data name="CrushVariantKey" xml:space="preserve">
+    <value>Quick Crush (Key)</value>
+  </data>
+  <data name="CrushVariantWall" xml:space="preserve">
+    <value>Quick Crush (Wall)</value>
+  </data>
+  <data name="CrushVariantLine" xml:space="preserve">
+    <value>Quick Crush (Line)</value>
+  </data>
+  <data name="SelectionTips" xml:space="preserve">
+    <value>Show Selection Tips</value>
+  </data>
 </root>
