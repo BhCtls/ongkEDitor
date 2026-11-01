@@ -218,7 +218,7 @@ namespace Ched.UI
             void AddTemplate(ToolStripMenuItem owner)
             {
                 var selected = noteView.GetSelectedNotesForApi();
-                if (!HelpText.HasAnyNote(selected))
+                if (!HasAnyNote(selected))
                 {
                     MessageBox.Show(this, MainFormStrings.NoNotesForTemplate, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
