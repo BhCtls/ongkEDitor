@@ -9,7 +9,7 @@ using Ched.Localization;
 
 namespace Ched.Plugins
 {
-    [SlideProcessingPlugin]
+    [SlideProcessingPlugin(AtCursor = true)]
     public class SlideSplitter : IScorePlugin
     {
         public string DisplayName => PluginStrings.SlideSplitter;

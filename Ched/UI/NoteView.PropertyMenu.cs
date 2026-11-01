@@ -20,6 +20,12 @@ namespace Ched.UI
         /// <summary>当前弹出的属性菜单里用到的图标，菜单关闭时释放。</summary>
         private readonly List<Image> propertyMenuImages = new List<Image>();
 
+        /// <summary>可出现在右键菜单「插件」项里的处理插件。</summary>
+        public IList<IScorePlugin> ContextPlugins { get; set; } = new List<IScorePlugin>();
+
+        /// <summary>运行插件（由主窗体提供，与主菜单运行插件相同）。为 null 时不显示「插件」项。</summary>
+        public Action<IScorePlugin, SelectionRange> RunContextPlugin { get; set; }
+
         protected override void OnMouseUp(MouseEventArgs e)
         {
             // Rx 的 mouseUp 依赖基类触发事件
@@ -275,15 +281,19 @@ namespace Ched.UI
                 AddEnumItem(menu, "(&M) 缺少颜色", targets, p => p.MissingColor, (p, v) => p.MissingColor = v,
                     SlideMissingColors.All, SlideMissingColors.DisplayName, "修改 SLIDE 缺少颜色", isEnabled,
                     v => CreatePropertyMenuMissingColorIcon(v));
-                return true;
             }
             if (variant == SlideVariant.Beam)
             {
                 AddNumberItem(menu, "(&O) ShootOffset", targets, p => p.BeamShootOffset,
                     v => ApplyProperty("修改 BEAM ShootOffset", targets, p => p.BeamShootOffset, (p, x) => p.BeamShootOffset = x, (int)Math.Round(v)));
-                return true;
             }
-            return false;
+            if (variant == SlideVariant.Normal || variant == SlideVariant.Field)
+            {
+                AddPluginItem(menu, SlideProcessingTarget.Slide, note, targets, GetSelectedNotes().Slides,
+                    q => new Slide.TapBase[] { q.StartNote }.Concat(q.StepNotes).Select(r => (r.Tick, r.LaneIndex, r.Width)),
+                    GetTickFromYPosition(scorePos.Y));
+            }
+            return true;
         }
 
         /// <summary>起点、可见节点矩形，再测本体（同擦除/加中继点的判定）。</summary>
@@ -384,6 +394,46 @@ namespace Ched.UI
                 }
                 apply(value);
             }));
+            menu.Items.Add(parent);
+        }
+
+        /// <summary>
+        /// 一级菜单项「插件」，二级菜单列出 target 类的处理插件。没有可用插件时不添加。
+        /// 被右键的 note 在选区内时用选区运行（同主菜单）；否则用包住 targets 全部节点的范围。
+        /// 切点类插件（分割）切在被右键的 note 上离点击位置最近的节点。
+        /// </summary>
+        private void AddPluginItem<TNote>(ContextMenuStrip menu, SlideProcessingTarget target, TNote note, IList<TNote> targets,
+            IEnumerable<TNote> selectedNotes, Func<TNote, IEnumerable<(int Tick, int LaneIndex, int Width)>> nodes, int clickTick)
+        {
+            if (RunContextPlugin == null) return;
+            var plugins = ContextPlugins.Where(p => ScorePluginCategories.GetContextTarget(p) == target).ToList();
+            if (plugins.Count == 0) return;
+
+            bool inSelection = SelectedRange.SelectedLanesCount > 0 && selectedNotes.Contains(note);
+            var all = targets.SelectMany(nodes).ToList();
+            int minTick = Math.Max(all.Min(p => p.Tick), 0);
+            int maxTick = Math.Max(all.Max(p => p.Tick), minTick);
+            int minLane = Math.Min(Math.Max(all.Min(p => p.LaneIndex), Constants.LaneMin), Constants.LaneMaxExclusive - 1);
+            int maxLane = Math.Max(Math.Min(all.Max(p => p.LaneIndex + p.Width), Constants.LaneMaxExclusive), minLane);
+            int cutTick = Math.Max(nodes(note).OrderBy(p => Math.Abs(p.Tick - clickTick)).First().Tick, 0);
+
+            var parent = new ToolStripMenuItem("(&P) 插件");
+            int index = 0;
+            foreach (var plugin in plugins)
+            {
+                var p = plugin;
+                parent.DropDownItems.Add(new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") " + p.DisplayName.Replace("&", "&&"), null, (s, e) =>
+                {
+                    SelectionRange range;
+                    if (ScorePluginCategories.RunsAtCursor(p))
+                        range = new SelectionRange { StartTick = cutTick, Duration = 0, StartLaneIndex = minLane, SelectedLanesCount = maxLane - minLane };
+                    else if (inSelection)
+                        range = SelectedRange;
+                    else
+                        range = new SelectionRange { StartTick = minTick, Duration = maxTick - minTick, StartLaneIndex = minLane, SelectedLanesCount = maxLane - minLane };
+                    RunContextPlugin(p, range);
+                }));
+            }
             menu.Items.Add(parent);
         }
 

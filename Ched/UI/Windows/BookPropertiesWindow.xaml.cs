@@ -28,8 +28,14 @@ namespace Ched.UI.Windows
         private SoundSource MusicSource { get; set; } = new SoundSource();
         private SoundSource GuideSource { get; set; } = Configuration.SoundSettings.Default.GuideSound;
 
-        public string SoundSourceFilter { get; } = Helpers.GetFilterString(FileFilterStrings.AudioFilter, SoundSource.SupportedExtensions);
+        public string SoundSourceFilter { get; } = BuildSoundSourceFilter();
         public Action<string> SetMusicSourceFileAction => path => MusicSourcePath = path;
+
+        private static string BuildSoundSourceFilter()
+        {
+            var wildcards = SoundSource.SupportedExtensions.Select(p => "*" + p).ToArray();
+            return FileFilterStrings.AudioFilter + string.Format("({0})|{1}", string.Join(", ", wildcards), string.Join(";", wildcards));
+        }
 
         private string title;
         public string Title

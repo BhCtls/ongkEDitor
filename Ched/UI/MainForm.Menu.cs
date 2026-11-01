@@ -97,7 +97,8 @@ namespace Ched.UI
                 });
             handFilterItem.ToolTipText = MainFormStrings.FilterOperationsByHandTip;
 
-            ToolStripMenuItem buildScorePluginItem(IScorePlugin p) => new ToolStripMenuItem(p.DisplayName, null, (s, e) =>
+            // 主菜单与右键属性菜单共用：一次运行一步撤销，异常统一处理
+            void runScorePlugin(IScorePlugin p, SelectionRange range)
             {
                 CommitChanges();
                 void updateScore(Score newScore)
@@ -112,14 +113,19 @@ namespace Ched.UI
 
                 try
                 {
-                    p.Run(new ScorePluginArgs(() => ScoreBook.Score.Clone(), noteView.SelectedRange, noteView.CurrentTick, noteView.QuantizeTick, updateScore));
+                    p.Run(new ScorePluginArgs(() => ScoreBook.Score.Clone(), range, noteView.CurrentTick, noteView.QuantizeTick, updateScore));
                 }
                 catch (Exception ex)
                 {
                     Program.DumpExceptionTo(ex, "plugin_exception.json");
                     MessageBox.Show(this, ErrorStrings.PluginException, Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
-            });
+            }
+
+            ToolStripMenuItem buildScorePluginItem(IScorePlugin p) => new ToolStripMenuItem(p.DisplayName, null, (s, e) => runScorePlugin(p, noteView.SelectedRange));
+
+            noteView.ContextPlugins = PluginManager.ScorePlugins.Where(p => ScorePluginCategories.GetContextTarget(p) != SlideProcessingTarget.None).ToList();
+            noteView.RunContextPlugin = runScorePlugin;
 
             // 蓝条处理类插件数量较多，收进二级菜单，其余插件仍留在插件菜单顶层。
             var slidePluginItems = PluginManager.ScorePlugins.Where(ScorePluginCategories.IsSlideProcessing).Select(buildScorePluginItem).ToArray();

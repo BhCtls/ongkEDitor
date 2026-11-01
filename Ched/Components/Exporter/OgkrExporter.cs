@@ -174,7 +174,7 @@ namespace Ched.Components.Exporter
             sb.Append("TUTORIAL\t0\n");
             sb.Append("BULLET_DAMAGE\t1.000\n");
             sb.Append("HARDBULLET_DAMAGE\t2.000\n");
-            sb.Append("DANGERBULLET_DAMAGE\t4.000\n");
+            sb.Append("DANGERBULLET_DAMAGE\t3.000\n");
             sb.Append("BEAM_DAMAGE\t2.000\n");
             sb.AppendFormat("T_TOTAL\t{0}\n", stats.Total);
             sb.AppendFormat("T_TAP\t{0}\n", stats.Tap);
