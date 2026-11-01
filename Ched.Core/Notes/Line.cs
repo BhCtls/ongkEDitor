@@ -6,7 +6,7 @@ using System.Linq;
 namespace Ched.Core.Notes
 {
     /// <summary>
-    /// Line 的种类。
+    /// 屎山。目前用来导入ogkr。
     /// </summary>
     public enum LineKind
     {

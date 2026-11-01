@@ -7,9 +7,7 @@ namespace Ched.Core.Notes
     public static class LaneColorHelper
     {
         /// <summary>
-        /// 主调色板条目。包含 UGC 显示名、C2S 代码、UGC hex 字符、对应的 System.Drawing.Color。
-        /// Normal/DEF/0 以 null 表示，渲染时回退到 CrushLineColor（偏紫）。
-        /// /// DEF RED ORN YEL LIM GRN AQA CYN DGR BLU PPL VLT PNK GRY BLK NON
+        /// 音击谱面应该使用OngekiColors.cs。这里是中二节奏
         /// </summary>
         private class PaletteEntry
         {
