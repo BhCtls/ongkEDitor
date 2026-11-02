@@ -117,17 +117,12 @@ namespace Ched.Plugins
 
             foreach (var oldStep in trailingSteps)
             {
-                var newStep = new Slide.StepTap(heading)
-                {
-                    TickOffset = oldStep.Tick - heading.StartTick,
-                    IsVisible = oldStep.IsVisible,
-                    CurveType = oldStep.CurveType
-                };
-                newStep.SetPosition(
-                    oldStep.LaneIndex - heading.StartLaneIndex,
-                    oldStep.Width - heading.StartWidth);
-                heading.StepNotes.Add(newStep);
+                heading.AddStep(oldStep.Tick - heading.StartTick, oldStep.LaneIndex, oldStep.Width, oldStep.IsVisible, oldStep.CurveType);
             }
+
+            // trailing 即将被移除，绑定音符与 exside 区间都转到 heading
+            SlideEditHelper.Rebind(score, trailing, heading);
+            SlideEditHelper.MergeExSide(trailing, heading);
 
             return true;
         }

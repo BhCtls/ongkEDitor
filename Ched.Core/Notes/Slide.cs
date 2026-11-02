@@ -522,44 +522,30 @@ namespace Ched.Core.Notes
             bool mirrored,
             bool endVisible)
         {
-            var strand = new Slide
-            {
-                StartTick = StartTick,
-                IsExStart = IsExStart,
-                CenterlineColorName = CenterlineColorName,
-                Variant = Variant,
-                MissingColor = MissingColor,
-                BeamShootOffset = BeamShootOffset,
-                // exside 的作用时间（tick）原样带到两条新生成的 Slide 上
-                exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
-                exSideRightRanges = ExSideHelper.Clone(exSideRightRanges)
-            };
-            strand.SetPosition(StartLaneIndex, StartWidth);
+            // exside 的作用时间（tick）等属性原样带到两条新生成的 Slide 上
+            var strand = CloneWithoutSteps();
 
             int splitTick = Math.Min(FitZigzagSplitTick, duration);
-            AddFitZigzagStep(
-                strand,
+            strand.AddStep(
                 splitTick,
-                GetFitZigzagLaneOffset(splitTick, weaveSpan, mirrored),
+                StartLaneIndex + GetFitZigzagLaneOffset(splitTick, weaveSpan, mirrored),
                 strandWidth,
                 splitTick == duration && endVisible);
 
             for (int tick = FitZigzagInterval; tick < duration; tick += FitZigzagInterval)
             {
-                AddFitZigzagStep(
-                    strand,
+                strand.AddStep(
                     tick,
-                    GetFitZigzagLaneOffset(tick, weaveSpan, mirrored),
+                    StartLaneIndex + GetFitZigzagLaneOffset(tick, weaveSpan, mirrored),
                     strandWidth,
                     false);
             }
 
             if (duration != splitTick)
             {
-                AddFitZigzagStep(
-                    strand,
+                strand.AddStep(
                     duration,
-                    GetFitZigzagLaneOffset(duration, weaveSpan, mirrored),
+                    StartLaneIndex + GetFitZigzagLaneOffset(duration, weaveSpan, mirrored),
                     strandWidth,
                     endVisible);
             }
@@ -611,20 +597,59 @@ namespace Ched.Core.Notes
             return mirrored ? weaveSpan - laneOffset : laneOffset;
         }
 
-        private void AddFitZigzagStep(
-            Slide strand,
-            int tickOffset,
-            int laneOffset,
-            int width,
-            bool isVisible)
+        #endregion
+
+        #region 复制
+
+        /// <summary>
+        /// 复制起点位置与全部属性（EX 起点、中线色、变体、缺色、激光偏移、exside 区间），不含台阶点。
+        /// 绑定在线上的音符不随之复制。
+        /// </summary>
+        public Slide CloneWithoutSteps()
         {
-            var step = new StepTap(strand)
+            var copy = new Slide
             {
+                StartTick = StartTick,
+                IsExStart = IsExStart,
+                CenterlineColorName = CenterlineColorName,
+                Variant = Variant,
+                MissingColor = MissingColor,
+                BeamShootOffset = BeamShootOffset,
+                exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
+                exSideRightRanges = ExSideHelper.Clone(exSideRightRanges)
+            };
+            copy.SetPosition(StartLaneIndex, StartWidth);
+            return copy;
+        }
+
+        /// <summary>
+        /// 深拷贝此 Slide（含台阶点的可见性与曲线类型）。绑定在线上的音符不随之复制。
+        /// </summary>
+        public Slide Clone()
+        {
+            var copy = CloneWithoutSteps();
+            foreach (var step in StepNotes)
+            {
+                copy.AddStep(step.TickOffset, step.LaneIndex, step.Width, step.IsVisible, step.CurveType);
+            }
+            return copy;
+        }
+
+        /// <summary>
+        /// 以绝对位置 (laneIndex, width) 追加一个台阶点。
+        /// 先设曲线类型再设位置，超出轨道范围的曲线控制点才能通过校验。
+        /// </summary>
+        public StepTap AddStep(int tickOffset, int laneIndex, int width, bool isVisible, SlideCurveType curveType = SlideCurveType.None)
+        {
+            var step = new StepTap(this)
+            {
+                CurveType = curveType,
                 TickOffset = tickOffset,
                 IsVisible = isVisible
             };
-            step.SetPosition(laneOffset, width - strand.StartWidth);
-            strand.StepNotes.Add(step);
+            step.SetPosition(laneIndex - StartLaneIndex, width - StartWidth);
+            StepNotes.Add(step);
+            return step;
         }
 
         #endregion

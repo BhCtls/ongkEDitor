@@ -59,7 +59,8 @@ namespace Ched.Plugins
                     });
                 }
 
-                // 删除原始slide
+                // 删除原始slide（绑定在上面的 CHIP / LONG 失去宿主，一并删除）
+                SlideEditHelper.RemoveBoundNotes(score, slide);
                 score.Notes.Slides.Remove(slide);
                 modified = true;
             }

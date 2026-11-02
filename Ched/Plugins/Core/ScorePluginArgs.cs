@@ -49,11 +49,18 @@ namespace Ched.Plugins
         /// </summary>
         public double QuantizeTick => quantizeTick;
 
+        /// <summary>
+        /// 从右键菜单运行时，被右键（或选中）的 Slide 在 <see cref="Score.Notes"/>.Slides 中的下标
+        /// （<see cref="GetCurrentScore"/> 返回的副本保持列表顺序，可直接按下标取）。从主菜单运行时为 null。
+        /// </summary>
+        public IReadOnlyList<int> ContextSlideIndices { get; set; }
+
         public void UpdateScore(Score score)
         {
             CheckEventDuplicate(score.Events.BpmChangeEvents);
             CheckEventDuplicate(score.Events.TimeSignatureChangeEvents);
             CheckEventDuplicate(score.Events.HighSpeedChangeEvents);
+            CheckEventDuplicate(score.Events.BossWaveEvents);
             updateScoreAction(score);
         }
 

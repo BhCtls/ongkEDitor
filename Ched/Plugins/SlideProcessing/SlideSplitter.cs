@@ -18,33 +18,40 @@ namespace Ched.Plugins
         {
             var score = args.GetCurrentScore();
             var range = args.GetSelectedRange();
+            int cutTick = range.StartTick;
             bool modified = false;
-            var targets = score.Notes.Slides.Where(p => p.StartTick < range.StartTick && p.StepNotes.OrderByDescending(q => q.TickOffset).First().Tick > range.StartTick);
+            var targets = score.Notes.Slides.Where(p => p.StartTick < cutTick && SlideEditHelper.GetEndTick(p) > cutTick);
             foreach (var slide in targets.ToList())
             {
-                // カーソル位置に中継点が存在しなければ処理しない
-                int offset = range.StartTick - slide.StartTick;
-                if (slide.StepNotes.All(p => p.TickOffset != offset)) continue;
+                // カーソル位置に中継点が存在しなければ処理しない（曲線制御点は端点にできない）
+                int offset = cutTick - slide.StartTick;
+                var atCut = slide.StepNotes.Where(p => p.TickOffset == offset).ToList();
+                if (atCut.Count == 0 || atCut.Any(p => p.IsCurve)) continue;
+                var cutStep = atCut[0];
+                // 分割后的起点宽度必须 >= 1
+                if (cutStep.Width < 1) continue;
 
-                var first = new Slide() { StartTick = slide.StartTick, Variant = slide.Variant, MissingColor = slide.MissingColor, BeamShootOffset = slide.BeamShootOffset };
-                first.SetPosition(slide.StartLaneIndex, slide.StartWidth);
-                first.StepNotes.AddRange(slide.StepNotes.OrderBy(p => p.TickOffset).TakeWhile(p => p.TickOffset <= offset).Select(p =>
+                var ordered = slide.StepNotes.OrderBy(p => p.TickOffset).ToList();
+
+                var first = slide.CloneWithoutSteps();
+                foreach (var p in ordered.TakeWhile(q => q.TickOffset <= offset))
                 {
-                    var step = new Slide.StepTap(first) { TickOffset = p.TickOffset, IsVisible = p.IsVisible };
-                    step.SetPosition(p.LaneIndexOffset, p.WidthChange);
-                    return step;
-                }));
+                    first.AddStep(p.TickOffset, p.LaneIndex, p.Width, p.IsVisible, p.CurveType);
+                }
                 first.StepNotes[first.StepNotes.Count - 1].IsVisible = true;
+                SlideEditHelper.ClipExSide(first, first.StartTick, cutTick);
 
-                var second = new Slide() { StartTick = range.StartTick, Variant = slide.Variant, MissingColor = slide.MissingColor, BeamShootOffset = slide.BeamShootOffset };
-                var trailing = slide.StepNotes.OrderBy(p => p.TickOffset).SkipWhile(p => p.TickOffset < offset).ToList();
-                second.SetPosition(trailing[0].LaneIndex, trailing[0].Width);
-                second.StepNotes.AddRange(trailing.Skip(1).Select(p =>
+                var second = slide.CloneWithoutSteps();
+                second.StartTick = cutTick;
+                second.IsExStart = false;
+                second.SetPosition(cutStep.LaneIndex, cutStep.Width);
+                foreach (var p in ordered.Where(q => q.TickOffset > offset))
                 {
-                    var step = new Slide.StepTap(second) { TickOffset = p.TickOffset - offset, IsVisible = p.IsVisible };
-                    step.SetPosition(p.LaneIndex - second.StartLaneIndex, p.Width - second.StartWidth);
-                    return step;
-                }));
+                    second.AddStep(p.TickOffset - offset, p.LaneIndex, p.Width, p.IsVisible, p.CurveType);
+                }
+                SlideEditHelper.ClipExSide(second, cutTick, SlideEditHelper.GetEndTick(slide));
+
+                SlideEditHelper.SplitBoundNotes(score, slide, first, second, cutTick);
 
                 score.Notes.Slides.Add(first);
                 score.Notes.Slides.Add(second);

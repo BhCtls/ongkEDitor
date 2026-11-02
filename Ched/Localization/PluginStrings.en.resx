@@ -187,7 +187,10 @@
     <value>Note Lane Normalizer</value>
   </data>
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve">
-    <value>Slide/AirSlide Lane Normalizer</value>
+    <value>Slide Lane Normalizer</value>
+  </data>
+  <data name="SlideColorDispersion" xml:space="preserve">
+    <value>Slide Color Dispersion</value>
   </data>
   <data name="ShiftTimeTitle" xml:space="preserve">
     <value>Shift Time</value>

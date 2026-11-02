@@ -268,11 +268,20 @@ namespace Ched.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Slide/AirSlide Lane Normalizer.
+        ///   Looks up a localized string similar to Slide Lane Normalizer.
         /// </summary>
         public static string SlideAirSlideLaneNormalizer {
             get {
                 return ResourceManager.GetString("SlideAirSlideLaneNormalizer", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Slide Color Dispersion.
+        /// </summary>
+        public static string SlideColorDispersion {
+            get {
+                return ResourceManager.GetString("SlideColorDispersion", resourceCulture);
             }
         }
         

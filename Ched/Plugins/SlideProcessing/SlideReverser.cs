@@ -26,26 +26,42 @@ namespace Ched.Plugins
                 .Where(p => p.StepNotes.All(q => q.LaneIndex >= range.StartLaneIndex && q.LaneIndex + q.Width <= range.StartLaneIndex + range.SelectedLanesCount))
                 .ToList();
             if (targets.Count == 0) return;
-            var results = targets.Select(p =>
+
+            // 选区内时间翻转：tick -> startTick + endTick - tick
+            int Mirror(int tick) => startTick + endTick - tick;
+
+            foreach (var p in targets)
             {
                 var ordered = p.StepNotes.OrderByDescending(q => q.TickOffset).ToList();
-                var res = new Slide() { StartTick = startTick + (endTick - ordered[0].Tick), Variant = p.Variant, MissingColor = p.MissingColor, BeamShootOffset = p.BeamShootOffset };
+                var res = p.CloneWithoutSteps();
+                res.StartTick = Mirror(ordered[0].Tick);
                 res.SetPosition(ordered[0].LaneIndex, ordered[0].Width);
-                var trailing = new Slide.StepTap(res) { IsVisible = true, TickOffset = startTick + (endTick - p.StartTick) - res.StartTick };
-                trailing.SetPosition(p.StartLaneIndex - res.StartLaneIndex, p.StartWidth - res.StartWidth);
-                var steps = ordered.Skip(1).Select(q =>
+                foreach (var q in ordered.Skip(1))
                 {
-                    var step = new Slide.StepTap(res) { IsVisible = q.IsVisible, TickOffset = startTick + (endTick - q.Tick) - res.StartTick };
-                    step.SetPosition(q.LaneIndex - res.StartLaneIndex, q.Width - res.StartWidth);
-                    return step;
-                })
-                .Concat(new[] { trailing });
-                res.StepNotes.AddRange(steps);
-                return res;
-            });
+                    res.AddStep(Mirror(q.Tick) - res.StartTick, q.LaneIndex, q.Width, q.IsVisible, q.CurveType);
+                }
+                res.AddStep(Mirror(p.StartTick) - res.StartTick, p.StartLaneIndex, p.StartWidth, true);
+                SlideEditHelper.MapExSide(res, r => new ExSideRange(Mirror(r.EndTick), Mirror(r.StartTick)));
 
-            foreach (var slide in targets) score.Notes.Slides.Remove(slide);
-            score.Notes.Slides.AddRange(results);
+                // 绑定音符跟着改绑并同样翻转时间
+                foreach (var chip in score.Notes.LineChips.Where(q => q.Host == p).ToList())
+                {
+                    int tick = Mirror(chip.Tick);
+                    chip.Bind(res, chip.Color, chip.Ordinal);
+                    chip.Tick = tick;
+                }
+                foreach (var lineLong in score.Notes.LineLongs.Where(q => q.Host == p).ToList())
+                {
+                    int newStart = Mirror(lineLong.EndTick);
+                    int newEnd = Mirror(lineLong.StartTick);
+                    lineLong.Bind(res, lineLong.Color, lineLong.Ordinal);
+                    lineLong.StartTick = newStart;
+                    lineLong.EndTick = newEnd;
+                }
+
+                score.Notes.Slides.Remove(p);
+                score.Notes.Slides.Add(res);
+            }
             args.UpdateScore(score);
         }
     }

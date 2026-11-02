@@ -127,6 +127,16 @@ namespace Ched.UI
                 };
                 UpdateEvent(NoteView.ScoreEvents.TimeSignatureChangeEvents, item);
             });
+            commandSource.RegisterCommand(Commands.InsertBossWave, "BOSS WAVE", () =>
+            {
+                // 0 时刻导出时固定写 WAVE1，不能放置
+                if (NoteView.CurrentTick == 0)
+                {
+                    MessageBox.Show(this, "0 时刻固定为 WAVE1，不能放置 BOSS WAVE。", Program.ApplicationName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                UpdateEvent(NoteView.ScoreEvents.BossWaveEvents, new BossWaveEvent() { Tick = NoteView.CurrentTick });
+            });
 
             void UpdateEvent<T>(List<T> list, T item) where T : EventBase
             {

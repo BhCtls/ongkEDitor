@@ -3332,6 +3332,21 @@ namespace Ched.UI
                     }
                 }
 
+                // BOSS WAVE描画（时间上最后一个导出为 BOSS，其余为 WAVE2；放在变速文字右边避免重叠）
+                {
+                    var lastWave = ScoreEvents.BossWaveEvents.OrderBy(p => p.Tick).LastOrDefault();
+                    using (var bossBrush = new SolidBrush(Color.FromArgb(230, 50, 50)))
+                    using (var waveBrush = new SolidBrush(Color.FromArgb(255, 128, 192)))
+                    {
+                        foreach (var item in ScoreEvents.BossWaveEvents.Where(p => p.Tick >= HeadTick && p.Tick < tailTick))
+                        {
+                            var point = new PointF(rightBase + strSize.Width * 5, -GetYPositionFromTick(item.Tick) - strSize.Height);
+                            bool isBoss = item == lastWave;
+                            pe.Graphics.DrawString(isBoss ? "BOSS" : "WAVE2", font, isBoss ? bossBrush : waveBrush, point);
+                        }
+                    }
+                }
+
                 // 长按调速中的子弹：右边显示速度
                 if (SpeedEditingBullet != null)
                 {
@@ -4560,7 +4575,12 @@ namespace Ched.UI
                 return new RemoveEventOperation<TimeSignatureChangeEvent>(events.TimeSignatureChangeEvents, p);
             });
 
-            OperationManager.InvokeAndPush(new CompositeOperation("删除事件", bpmOp.Cast<IOperation>().Concat(speedOp).Concat(signatureOp).ToList()));
+            var bossWaveOp = events.BossWaveEvents.Where(p => isContained(p)).ToList().Select(p =>
+            {
+                return new RemoveEventOperation<BossWaveEvent>(events.BossWaveEvents, p);
+            });
+
+            OperationManager.InvokeAndPush(new CompositeOperation("删除事件", bpmOp.Cast<IOperation>().Concat(speedOp).Concat(signatureOp).Concat(bossWaveOp).ToList()));
             Invalidate();
         }
 

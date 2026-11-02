@@ -24,7 +24,7 @@ namespace Ched.UI
         public IList<IScorePlugin> ContextPlugins { get; set; } = new List<IScorePlugin>();
 
         /// <summary>运行插件（由主窗体提供，与主菜单运行插件相同）。为 null 时不显示「插件」项。</summary>
-        public Action<IScorePlugin, SelectionRange> RunContextPlugin { get; set; }
+        public Action<IScorePlugin, SelectionRange, IList<Slide>> RunContextPlugin { get; set; }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
@@ -431,7 +431,7 @@ namespace Ched.UI
                         range = SelectedRange;
                     else
                         range = new SelectionRange { StartTick = minTick, Duration = maxTick - minTick, StartLaneIndex = minLane, SelectedLanesCount = maxLane - minLane };
-                    RunContextPlugin(p, range);
+                    RunContextPlugin(p, range, targets.OfType<Slide>().ToList());
                 }));
             }
             menu.Items.Add(parent);

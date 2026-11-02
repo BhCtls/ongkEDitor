@@ -42,6 +42,7 @@ namespace Ched.UI.Shortcuts
         public static string InsertBpmChange => "editor.action.insertBpmChange";
         public static string InsertTimeSignatureChange => "editor.action.insertTimeSignatureChange";
         public static string InsertHighSpeedChange => "editor.action.insertHighSpeedChange";
+        public static string InsertBossWave => "editor.action.insertBossWave";
 
         public static string PlayPreview => "editor.view.playPreview";
         public static string PlayPreviewKeepPosition => "editor.view.playPreviewKeepPosition";

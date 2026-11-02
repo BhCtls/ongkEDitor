@@ -50,24 +50,17 @@ namespace Ched.Plugins
                         endDic[pos].Remove(heading);
                         continue;
                     }
-                    var trailingOldSteps = trailing.StepNotes.OrderBy(p => p.TickOffset).ToList();
-                    heading.StepNotes.AddRange(trailingOldSteps.Select(p =>
+                    foreach (var p in trailing.StepNotes.OrderBy(q => q.TickOffset).ToList())
                     {
-                        var step = new Slide.StepTap(heading) { TickOffset = p.Tick - heading.StartTick, IsVisible = p.IsVisible, CurveType = p.CurveType };
-                        step.SetPosition(p.LaneIndex - heading.StartLaneIndex, p.Width - heading.StartWidth);
-                        return step;
-                    }));
+                        heading.AddStep(p.Tick - heading.StartTick, p.LaneIndex, p.Width, p.IsVisible, p.CurveType);
+                    }
 
                     var trailingNewEndStep = heading.StepNotes[heading.StepNotes.Count - 1];
                     endStepDic[heading] = trailingNewEndStep;
 
-                    // trailing 即将被移除，把绑定在它上面的 CHIP / LONG 改绑到 heading（绝对 tick 不变），
-                    // 否则它们会指向一个已不在谱面上的宿主，导出时被当作无主音符丢弃。
-                    foreach (var bound in score.Notes.LineChips.Where(p => p.Host == trailing).Cast<LineBoundNote>()
-                        .Concat(score.Notes.LineLongs.Where(p => p.Host == trailing)).ToList())
-                    {
-                        bound.Bind(heading, bound.Color, bound.Ordinal);
-                    }
+                    // trailing 即将被移除，绑定音符与 exside 区间都转到 heading
+                    SlideEditHelper.Rebind(score, trailing, heading);
+                    SlideEditHelper.MergeExSide(trailing, heading);
 
                     score.Notes.Slides.Remove(trailing);
                     startDic[pos].Remove(trailing);

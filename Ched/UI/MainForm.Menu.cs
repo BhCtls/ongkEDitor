@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows.Forms;
 
 using Ched.Core;
+using Ched.Core.Notes;
 using Ched.Configuration;
 using Ched.Localization;
 using Ched.Networking;
@@ -98,9 +99,11 @@ namespace Ched.UI
             handFilterItem.ToolTipText = MainFormStrings.FilterOperationsByHandTip;
 
             // 主菜单与右键属性菜单共用：一次运行一步撤销，异常统一处理
-            void runScorePlugin(IScorePlugin p, SelectionRange range)
+            // contextSlides：右键菜单的目标 Slide，插件据此只处理这几条；主菜单为 null（按选区处理）
+            void runScorePlugin(IScorePlugin p, SelectionRange range, IList<Slide> contextSlides = null)
             {
                 CommitChanges();
+                var contextSlideIndices = contextSlides?.Select(s => ScoreBook.Score.Notes.Slides.IndexOf(s)).Where(i => i >= 0).ToList();
                 void updateScore(Score newScore)
                 {
                     var op = new UpdateScoreOperation(ScoreBook.Score, newScore, score =>
@@ -113,7 +116,10 @@ namespace Ched.UI
 
                 try
                 {
-                    p.Run(new ScorePluginArgs(() => ScoreBook.Score.Clone(), range, noteView.CurrentTick, noteView.QuantizeTick, updateScore));
+                    p.Run(new ScorePluginArgs(() => ScoreBook.Score.Clone(), range, noteView.CurrentTick, noteView.QuantizeTick, updateScore)
+                    {
+                        ContextSlideIndices = contextSlideIndices
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -179,6 +185,7 @@ namespace Ched.UI
             var insertBpmItem = shortcutItemBuilder.BuildItem(Commands.InsertBpmChange, "BPM");
             var insertHighSpeedItem = shortcutItemBuilder.BuildItem(Commands.InsertHighSpeedChange, MainFormStrings.HighSpeed);
             var insertTimeSignatureItem = shortcutItemBuilder.BuildItem(Commands.InsertTimeSignatureChange, MainFormStrings.TimeSignature);
+            var insertBossWaveItem = shortcutItemBuilder.BuildItem(Commands.InsertBossWave, "BOSS WAVE");
 
             // 模板以选区创建，并在 CurrentTick 插入。
             var insertTemplateMenu = new ToolStripMenuItem(MainFormStrings.InsertTemplate);
@@ -190,6 +197,7 @@ namespace Ched.UI
                 insertBpmItem,
                 insertHighSpeedItem,
                 insertTimeSignatureItem,
+                insertBossWaveItem,
                 insertTemplateMenu
             };
 

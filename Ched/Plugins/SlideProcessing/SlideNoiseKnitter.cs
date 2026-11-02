@@ -37,9 +37,10 @@ namespace Ched.Plugins
                 : Math.Max(1, score.TicksPerBeat * 4 / DefaultDivisionsPerMeasure);
             var random = new Random();
 
-            var slides = score.Notes.Slides
+            // 右键时只处理被右键的 Slide，主菜单时处理与选区时间重叠的 Slide
+            var slides = SlideEditHelper.SelectTargets(args, score,
+                    p => p.StartTick < selMax && p.StartTick + p.GetDuration() > selMin)
                 .Where(p => p.StepNotes.Count > 0)
-                .Where(p => p.StartTick < selMax && p.StartTick + p.GetDuration() > selMin)
                 .ToList();
 
             foreach (var slide in slides)

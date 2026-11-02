@@ -18,9 +18,9 @@ namespace Ched.Components.Exporter
     ///
     /// 坐标：TGrid = (tick / 4拍, 1920 分之几)；XGrid = 2 × lane 位置 − 24（游戏区 0〜24 对应 −24〜24）。
     /// 轨道来自 <see cref="LaneFlattener"/> 压平后的折线；CHIP / LONG 引用其所在宿主线被合并进的轨道。
-    /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、exside(LBK)、BPM / MET / SFL、
-    /// 子弹(BLT)、激光(BMS/OBS)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)。
-    /// 尚未写出：SLA(区域变速)、普通 Tap / Hold（没有轨道）。
+    /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、exside(LBK)、BPM / MET / SFL / EST(BOSS WAVE)、
+    /// 子弹(BLT)、激光(BMS/OBS)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)、SLA(ISF，写在 COMPOSITION 段)。
+    /// 尚未写出：普通 Tap / Hold（没有轨道）。
     /// </summary>
     public class OgkrExporter
     {
@@ -84,8 +84,6 @@ namespace Ched.Components.Exporter
                 WriteFlicks(sb, notes);
                 WriteNotes(sb, notes, flat);
 
-                if (notes.Slas.Count > 0)
-                    warnings.Add(string.Format("{0} 个 SLA(区域变速) 尚未支持导出，已忽略。", notes.Slas.Count));
                 if (notes.Taps.Count > 0 || notes.Holds.Any(p => p.Variant == HoldVariant.Normal))
                     warnings.Add("普通 TAP / HOLD 没有轨道，无法导出；请改用 CHIP / LONG。");
                 if (roundedPoints > 0)
@@ -209,6 +207,23 @@ namespace Ched.Components.Exporter
                     int length = Math.Max(1, ToGrid(endTick) - ToGrid(events[i].Tick));
                     sb.AppendFormat("SFL\t{0}\t{1}\t{2:0.000000}\t{3}\n", T(events[i].Tick), length, events[i].SpeedRatio, events[i].Group);
                 }
+            }
+
+            // ISF（SLA 区域变速）：ISF T 中心X 时长(grid) 宽度(XGrid) 变速组。区域内物件强制使用该变速组（与 SFL 的组号对应）
+            foreach (var sla in score.Notes.Slas.OrderBy(p => p.StartTick))
+            {
+                int length = Math.Max(1, ToGrid(sla.EndTick) - ToGrid(sla.StartTick));
+                sb.AppendFormat("ISF\t{0}\t{1}\t{2}\t{3}\t{4}\n", T(sla.StartTick), XUnit(sla.LaneIndex + sla.Width / 2f), length, 2 * sla.Width, sla.Channel);
+            }
+
+            // EST（BOSS WAVE）：有事件时 0 时刻固定写 WAVE1，时间上最后一个为 BOSS，其余为 WAVE2。
+            // 没有事件时不写，游戏会默认在谱面中间进入 BOSS 战。
+            var waves = score.Events.BossWaveEvents.Where(p => p.Tick > 0).OrderBy(p => p.Tick).ToList();
+            if (waves.Count > 0)
+            {
+                sb.AppendFormat("EST\t{0}\tWAVE1\n", T(0));
+                for (int i = 0; i < waves.Count; i++)
+                    sb.AppendFormat("EST\t{0}\t{1}\n", T(waves[i].Tick), i == waves.Count - 1 ? "BOSS" : "WAVE2");
             }
             sb.Append('\n');
         }

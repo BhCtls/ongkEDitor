@@ -20,8 +20,9 @@ namespace Ched.Plugins
             var range = args.GetSelectedRange();
             int selMin = Math.Min(range.StartTick, range.StartTick + range.Duration);
             int selMax = Math.Max(range.StartTick, range.StartTick + range.Duration);
-            var slides = score.Notes.Slides
-                .Where(p => p.StartTick < selMax && p.StartTick + p.GetDuration() > selMin);
+            // 右键时只处理被右键的 Slide，主菜单时处理与选区时间重叠的 Slide
+            var slides = SlideEditHelper.SelectTargets(args, score,
+                p => p.StartTick < selMax && p.StartTick + p.GetDuration() > selMin);
 
             foreach (var slide in slides)
             {

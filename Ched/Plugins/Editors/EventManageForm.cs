@@ -145,6 +145,18 @@ namespace Ched.Plugins
                 });
             }
 
+            // BOSS WAVE 没有参数（种类在导出时按时间顺序决定）
+            foreach (var ev in score.Events.BossWaveEvents)
+            {
+                rows.Add(new EventRow
+                {
+                    EventType = "WAVE",
+                    EventObject = ev,
+                    Tick = ev.Tick,
+                    ParameterText = ""
+                });
+            }
+
             // 填充 DataGridView
             RefillGrid();
         }
@@ -196,6 +208,13 @@ namespace Ched.Plugins
                     if (tick < 0)
                     {
                         MessageBox.Show($"Row {i + 1}: Tick cannot be negative.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        this.DialogResult = DialogResult.None;
+                        return;
+                    }
+                    // 0 时刻导出时固定为 WAVE1
+                    if (eventRow.EventType == "WAVE" && tick == 0)
+                    {
+                        MessageBox.Show($"Row {i + 1}: WAVE event cannot be placed at Tick 0 (Tick 0 is always WAVE1).", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         this.DialogResult = DialogResult.None;
                         return;
                     }
@@ -258,6 +277,7 @@ namespace Ched.Plugins
             score.Events.BpmChangeEvents.Clear();
             score.Events.TimeSignatureChangeEvents.Clear();
             score.Events.HighSpeedChangeEvents.Clear();
+            score.Events.BossWaveEvents.Clear();
 
             foreach (var row in rows)
             {
@@ -288,6 +308,11 @@ namespace Ched.Plugins
                         speedEvent.SpeedRatio = speed;
                     speedEvent.Group = row.Group;
                     score.Events.HighSpeedChangeEvents.Add(speedEvent);
+                }
+                else if (row.EventObject is BossWaveEvent waveEvent)
+                {
+                    waveEvent.Tick = row.Tick;
+                    score.Events.BossWaveEvents.Add(waveEvent);
                 }
             }
 

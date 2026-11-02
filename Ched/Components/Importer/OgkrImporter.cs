@@ -18,7 +18,7 @@ namespace Ched.Components.Importer
     /// 轨道：同一时间起始（且同一时间结束）的红、绿、蓝线各一条合成一条完整 Slide（绿线取红蓝正中）；
     /// 其余红/绿/蓝线各自成为缺少另两色的 Slide。左右墙同理合成场地 Slide，落单的墙与彩色线导入为 Line。
     /// 子弹：先按 BPL 取得速度等参数；同一时间、BPL 只有速度不同的子弹放进同一个 Damage。
-    /// 其余：BPM / MET / SFL、LBK(exside)、激光(BMS/OBS)、BELL、FLICK、TAP/HLD（绑定为 CHIP / LONG）。
+    /// 其余：BPM / MET / SFL / EST(BOSS WAVE)、ISF(SLA)、LBK(exside)、激光(BMS/OBS)、BELL、FLICK、TAP/HLD（绑定为 CHIP / LONG）。
     /// </summary>
     public class OgkrImporter
     {
@@ -35,6 +35,7 @@ namespace Ched.Components.Importer
         private int tResolution;
         private int xResolution;
         private int roundedPoints;
+        private int droppedLaneNodes;
         private readonly Dictionary<int, LineRef> laneHosts = new Dictionary<int, LineRef>();
         private readonly SortedDictionary<string, int> ignoredRows = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
@@ -52,6 +53,7 @@ namespace Ched.Components.Importer
             tResolution = DefaultTResolution;
             xResolution = DefaultXResolution;
             roundedPoints = 0;
+            droppedLaneNodes = 0;
             laneHosts.Clear();
             ignoredRows.Clear();
 
@@ -72,10 +74,13 @@ namespace Ched.Components.Importer
             ImportBells(sections, notes);
             ImportFlicks(sections, notes);
             ImportNotes(sections, notes);
+            ImportSoflanAreas(sections, notes);
             score.Notes = notes;
 
+            if (droppedLaneNodes > 0)
+                Warn(null, string.Format("{0} 个红/绿/蓝线的中间节点 XUnit 为奇数（不在整数 lane 上），已丢弃（不完全导入）。", droppedLaneNodes));
             if (roundedPoints > 0)
-                Warn(null, string.Format("{0} 个坐标不是整数 lane，已四舍五入。", roundedPoints));
+                Warn(null, string.Format("{0} 个坐标不是整数 lane（轨道起点/终点、BELL、FLICK 等），已四舍五入。", roundedPoints));
             foreach (var ignored in ignoredRows)
                 Warn(null, string.Format("已忽略 {0} 行 {1}（尚不支持）。", ignored.Value, ignored.Key));
 
@@ -174,6 +179,7 @@ namespace Ched.Components.Importer
             var bpms = new SortedDictionary<int, double>();
             var mets = new SortedDictionary<int, Tuple<int, int>>();
             var sfls = new List<Tuple<int, int, decimal, int>>();
+            var waves = new SortedDictionary<int, string>();
 
             // BPM_DEF / MET_DEF 是 tick 0 的初始值，COMPOSITION 里 tick 0 的 BPM / MET 优先
             string[] fields;
@@ -229,11 +235,33 @@ namespace Ched.Components.Importer
                     case "CLK":
                         break;
 
+                    case "ISF":
+                        // 由 ImportSoflanAreas 处理
+                        break;
+
+                    case "EST":
+                        string wave = row.Fields.Length > 3 ? row.Fields[3].Trim().ToUpperInvariant() : null;
+                        if (!TryGetTick(row, 1, out tick) || (wave != "WAVE1" && wave != "WAVE2" && wave != "BOSS"))
+                        {
+                            WarnMalformed(row);
+                            continue;
+                        }
+                        // 0 时刻的 WAVE1 在导出时自动写出，不作为事件导入
+                        if (tick == 0) continue;
+                        waves[tick] = wave;
+                        break;
+
                     default:
                         Ignore(row);
                         break;
                 }
             }
+
+            // BOSS WAVE 的种类由时间顺序决定（最后一个为 BOSS），与文件不一致时提示
+            if (waves.Count > 0 && waves.Values.Take(waves.Count - 1).Contains("BOSS"))
+                Warn(null, "EST 的 BOSS 不是时间上最后一个；导入后将以最后一个 EST 作为 BOSS 导出。");
+            foreach (var pair in waves)
+                events.BossWaveEvents.Add(new BossWaveEvent { Tick = pair.Key });
 
             foreach (var pair in bpms)
                 events.BpmChangeEvents.Add(new BpmChangeEvent { Tick = pair.Key, Bpm = pair.Value });
@@ -351,6 +379,16 @@ namespace Ched.Components.Importer
                 else if (first < 0)
                 {
                     points.Clear();
+                }
+
+                // 导入为不完全导入：红绿蓝线的中间节点(Next)不在整数 lane 上（XUnit 为奇数）时直接丢弃，不四舍五入；
+                // 起点与终点保留（仍按四舍五入取整）
+                if (record.Type == FlatLaneType.Left || record.Type == FlatLaneType.Center || record.Type == FlatLaneType.Right)
+                {
+                    int lastIndex = points.Count - 1;
+                    var kept = points.Where((p, i) => i == 0 || i == lastIndex || Math.Abs(p.Position - Math.Round(p.Position)) < 1e-3f).ToList();
+                    droppedLaneNodes += points.Count - kept.Count;
+                    points = kept;
                 }
 
                 if (points.Count < 2)
@@ -787,6 +825,8 @@ namespace Ched.Components.Importer
 
             foreach (var row in GetRows(sections, "NOTES"))
             {
+                // ISF 由 ImportSoflanAreas 处理
+                if (row.Tag == "ISF") continue;
                 bool isTap = row.Tag == "TAP" || row.Tag == "CTP" || row.Tag == "XTP";
                 bool isHold = row.Tag == "HLD" || row.Tag == "CHD" || row.Tag == "XHD";
                 if (!isTap && !isHold)
@@ -818,6 +858,43 @@ namespace Ched.Components.Importer
                     notes.LineChips.Add(new LineChip(line.Host, line.Color, line.Ordinal, startTick) { IsEx = isEx });
                 else
                     notes.LineLongs.Add(new LineLong(line.Host, line.Color, line.Ordinal, startTick, endTick) { IsEx = isEx });
+            }
+        }
+
+        /// <summary>
+        /// ISF（区域变速）→ SLA：ISF T 中心X 时长(grid) 宽度(XGrid) 变速组。
+        /// 标准位置是 COMPOSITION 段；旧版本导出过写在 NOTES 段的，两边都读。
+        /// </summary>
+        private void ImportSoflanAreas(Dictionary<string, List<Row>> sections, NoteCollection notes)
+        {
+            foreach (var row in GetRows(sections, "NOTES").Concat(GetRows(sections, "COMPOSITION")).Where(p => p.Tag == "ISF"))
+            {
+                int startTick, length, channel;
+                double centerX, areaWidth;
+                if (!TryGetTick(row, 1, out startTick) || !TryGetDouble(row, 3, out centerX) || !TryGetInt(row, 4, out length)
+                    || !TryGetDouble(row, 5, out areaWidth) || !TryGetInt(row, 6, out channel) || length <= 0 || areaWidth <= 0)
+                {
+                    WarnMalformed(row);
+                    continue;
+                }
+                if (channel < 0 || channel > 14)
+                {
+                    Warn(row.Source, "ISF 的变速组不在 0〜14 之间，已忽略：" + row.Source.Text);
+                    continue;
+                }
+
+                int rounded = 0;
+                int width = Math.Max(1, Math.Min(Constants.LaneExtCount, RoundLane((float)(areaWidth / 2), ref rounded)));
+                int lane = RoundLane(ToLane(centerX - areaWidth / 2, 0), ref rounded);
+                int clamped = Math.Max(Constants.LaneMin, Math.Min(Constants.LaneMaxExclusive - width, lane));
+                if (clamped != lane)
+                    Warn(row.Source, "ISF 超出编辑器的轨道范围，已移到范围内：" + row.Source.Text);
+                roundedPoints += rounded;
+
+                int endTick = ToTick(0, ToGrid(startTick) + length);
+                var sla = new SlaNote { StartTick = startTick, Duration = Math.Max(1, endTick - startTick), Channel = channel };
+                sla.SetPosition(clamped, width);
+                notes.Slas.Add(sla);
             }
         }
 

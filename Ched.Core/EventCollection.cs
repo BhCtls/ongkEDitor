@@ -20,6 +20,8 @@ namespace Ched.Core
         private List<TimeSignatureChangeEvent> timeSignatureChangeEvents = new List<TimeSignatureChangeEvent>();
         [Newtonsoft.Json.JsonProperty]
         private List<HighSpeedChangeEvent> highSpeedChangeEvents = new List<HighSpeedChangeEvent>();
+        [Newtonsoft.Json.JsonProperty]
+        private List<BossWaveEvent> bossWaveEvents = new List<BossWaveEvent>();
 
         public List<BpmChangeEvent> BpmChangeEvents
         {
@@ -39,17 +41,21 @@ namespace Ched.Core
             set { highSpeedChangeEvents = value; }
         }
 
+        public List<BossWaveEvent> BossWaveEvents
+        {
+            get { return bossWaveEvents; }
+            set { bossWaveEvents = value; }
+        }
+
         public IEnumerable<EventBase> AllEvents =>
             BpmChangeEvents.Cast<EventBase>()
             .Concat(TimeSignatureChangeEvents)
-            .Concat(HighSpeedChangeEvents);
+            .Concat(HighSpeedChangeEvents)
+            .Concat(BossWaveEvents);
 
         public void UpdateTicksPerBeat(double factor)
         {
-            var events = BpmChangeEvents.Cast<EventBase>()
-                 .Concat(TimeSignatureChangeEvents)
-                 .Concat(HighSpeedChangeEvents);
-            foreach (var e in events)
+            foreach (var e in AllEvents)
                 e.Tick = (int)(e.Tick * factor);
         }
     }
