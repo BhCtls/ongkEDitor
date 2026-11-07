@@ -259,10 +259,13 @@ namespace Ched.UI
                         }
                         if (slideToken == FieldPinkPurpleToken)
                         {
-                            // 场地Slide: 黑色腹部 + 粉(左)/紫(右)边界，作为场地在最底层渲染
-                            scene.Ribbon(path, Color.Black, -10, false);
-                            scene.Edge(path, true, FieldLeft, -9);
-                            scene.Edge(path, false, FieldRight, -9);
+                            // 场地Slide: 黑色腹部 + 粉(左)/紫(右)边界，作为场地在最底层渲染。
+                            // 缺少一侧墙（第 9 列 NOR = 左墙、NOB = 右墙）时只画剩下的墙，没有腹部
+                            string missingWall = row.Token(9, "");
+                            bool lacksLeft = LacksColor(missingWall, 'R'), lacksRight = LacksColor(missingWall, 'B');
+                            if (!lacksLeft && !lacksRight) scene.Ribbon(path, Color.Black, -10, false);
+                            if (!lacksLeft) scene.Edge(path, true, FieldLeft, -9);
+                            if (!lacksRight) scene.Edge(path, false, FieldRight, -9);
                         }
                         else
                         {

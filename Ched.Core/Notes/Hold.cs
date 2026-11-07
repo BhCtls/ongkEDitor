@@ -25,9 +25,9 @@ namespace Ched.Core.Notes
         private EndTap endNote;
 
         [Newtonsoft.Json.JsonProperty]
-        private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
+        private List<ExSideSpan> exSideLeftRanges = new List<ExSideSpan>();
         [Newtonsoft.Json.JsonProperty]
-        private List<ExSideRange> exSideRightRanges = new List<ExSideRange>();
+        private List<ExSideSpan> exSideRightRanges = new List<ExSideSpan>();
 
         /// <summary>
         /// ノートの配置されるレーン番号を設定します。。
@@ -132,22 +132,39 @@ namespace Ched.Core.Notes
             return new[] { StartTick, StartTick + Duration };
         }
 
+        public IEnumerable<int> GetExSideSegmentTicks()
+        {
+            return GetLineBreakTicks();
+        }
+
         /// <summary>
-        /// 指定墙(LeftSide/RightSide)上标记为 exside 的区间。
+        /// 指定墙(LeftSide/RightSide)上标记为 exside 的区间（绝对 tick）。
         /// Pattern 只有起点/终点两个节点，因此只可能有一整段（整个 HOLD 长度）。
         /// </summary>
         public IReadOnlyList<ExSideRange> GetExSideRanges(LineKind side)
         {
-            if (side == LineKind.LeftSide) return exSideLeftRanges;
-            if (side == LineKind.RightSide) return exSideRightRanges;
+            if (side == LineKind.LeftSide) return ExSideHelper.ToRanges(exSideLeftRanges, StartTick);
+            if (side == LineKind.RightSide) return ExSideHelper.ToRanges(exSideRightRanges, StartTick);
             return Array.Empty<ExSideRange>();
+        }
+
+        public void SetExSideRanges(LineKind side, IEnumerable<ExSideRange> ranges)
+        {
+            if (side == LineKind.LeftSide) exSideLeftRanges = ExSideHelper.ToSpans(ranges, StartTick);
+            else if (side == LineKind.RightSide) exSideRightRanges = ExSideHelper.ToSpans(ranges, StartTick);
         }
 
         /// <summary>切换 [startTick, endTick] 区间的 exside 状态。</summary>
         public void ToggleExSide(LineKind side, int startTick, int endTick)
         {
-            if (side == LineKind.LeftSide) ExSideHelper.Toggle(exSideLeftRanges, startTick, endTick);
-            else if (side == LineKind.RightSide) ExSideHelper.Toggle(exSideRightRanges, startTick, endTick);
+            SetExSideRanges(side, ExSideHelper.Toggle(GetExSideRanges(side), startTick, endTick));
+        }
+
+        /// <summary>旧格式的 exside 区间是绝对 tick，读入后换算成相对起点的偏移。</summary>
+        [System.Runtime.Serialization.OnDeserialized]
+        private void OnDeserialized(System.Runtime.Serialization.StreamingContext context)
+        {
+            foreach (var span in exSideLeftRanges.Concat(exSideRightRanges)) span.ResolveLegacy(StartTick);
         }
 
         [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]

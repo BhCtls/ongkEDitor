@@ -78,45 +78,31 @@ namespace Ched.Plugins
             }
         }
 
-        /// <summary>把 slide 的 exside 区间裁剪到 [fromTick, toTick]，完全落在外面的区间删除。</summary>
-        public static void ClipExSide(Slide slide, int fromTick, int toTick)
+        /// <summary>
+        /// 把 source 的 exside 区间（绝对 tick）裁剪到 [fromTick, toTick] 后设给 target，完全落在外面的区间删除。
+        /// 区间相对宿主起点保存，target 改过 StartTick 时必须从原 Slide 读取。
+        /// </summary>
+        public static void ClipExSide(Slide source, Slide target, int fromTick, int toTick)
         {
-            MapExSide(slide, r =>
-            {
-                int start = Math.Max(r.StartTick, fromTick);
-                int end = Math.Min(r.EndTick, toTick);
-                return start < end ? new ExSideRange(start, end) : null;
-            });
+            foreach (var side in Walls)
+                target.SetExSideRanges(side, ExSideHelper.Clip(source.GetExSideRanges(side), fromTick, toTick));
         }
 
         /// <summary>把 from 的 exside 区间（绝对 tick）合并到 to 上（合并 / 连接 Slide 时）。</summary>
         public static void MergeExSide(Slide from, Slide to)
         {
             foreach (var side in Walls)
-            {
-                foreach (var r in from.GetExSideRanges(side))
-                {
-                    if (!ExSideHelper.Contains(to.GetExSideRanges(side), r.StartTick, r.EndTick))
-                        to.ToggleExSide(side, r.StartTick, r.EndTick);
-                }
-            }
+                to.SetExSideRanges(side, to.GetExSideRanges(side).Concat(from.GetExSideRanges(side)).ToList());
         }
 
-        /// <summary>逐个变换 slide 的 exside 区间；map 返回 null 表示删除该区间。</summary>
-        public static void MapExSide(Slide slide, Func<ExSideRange, ExSideRange> map)
+        /// <summary>
+        /// 逐个变换 source 的 exside 区间（绝对 tick）后设给 target；map 返回 null 表示删除该区间。
+        /// 区间相对宿主起点保存，target 改过 StartTick 时必须从原 Slide 读取。
+        /// </summary>
+        public static void MapExSide(Slide source, Slide target, Func<ExSideRange, ExSideRange> map)
         {
             foreach (var side in Walls)
-            {
-                var ranges = slide.GetExSideRanges(side).ToList();
-                if (ranges.Count == 0) continue;
-                // Toggle 是自身的逆操作：先把旧区间逐个移除，再加回变换后的区间
-                foreach (var r in ranges) slide.ToggleExSide(side, r.StartTick, r.EndTick);
-                foreach (var mapped in ranges.Select(map).Where(p => p != null))
-                {
-                    if (!ExSideHelper.Contains(slide.GetExSideRanges(side), mapped.StartTick, mapped.EndTick))
-                        slide.ToggleExSide(side, mapped.StartTick, mapped.EndTick);
-                }
-            }
+                target.SetExSideRanges(side, source.GetExSideRanges(side).Select(map).Where(p => p != null).ToList());
         }
 
         /// <summary>

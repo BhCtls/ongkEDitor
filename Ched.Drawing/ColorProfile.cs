@@ -46,6 +46,10 @@ namespace Ched.Drawing
         public Color FieldSlideRightColor { get; set; } = Color.FromArgb(150, 40, 220);
         /// <summary>場地Slide(PinkPurpleField)の腹部の色。</summary>
         public Color FieldSlideBodyColor { get; set; } = Color.Black;
+        /// <summary>exside(EX墙)になっている左境界の色（高輝度の桃色）。</summary>
+        public Color FieldSlideLeftExColor { get; set; } = Color.FromArgb(255, 195, 175);
+        /// <summary>exside(EX墙)になっている右境界の色（高輝度の紫）。</summary>
+        public Color FieldSlideRightExColor { get; set; } = Color.FromArgb(205, 150, 255);
         /// <summary>激光Slide(Beam)の判定幅の腹部の色(半透明)。</summary>
         public Color BeamBodyColor { get; set; } = Color.FromArgb(110, 190, 40, 220);
         /// <summary>激光Slideの描画幅(widthDraw)の芯の色(半透明)。</summary>

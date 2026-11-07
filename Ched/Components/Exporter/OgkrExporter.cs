@@ -21,6 +21,7 @@ namespace Ched.Components.Exporter
     /// 目前写出：头部、子弹模板(BPL)、轨道（红绿蓝/墙/彩色）、exside(LBK)、BPM / MET / SFL / EST(BOSS WAVE)、
     /// 子弹(BLT)、激光(BMS/OBS)、BELL、FLICK、CHIP(TAP/XTP)、LONG(HLD/XHD)、SLA(ISF，写在 COMPOSITION 段)。
     /// 尚未写出：普通 Tap / Hold（没有轨道）。
+    /// <see cref="KeepCurves"/> 为 true 时（OngekiFumenEditor 用）曲线不烘焙，写成 #[CURVE] 段的 LCO_CTRL 控制点。
     /// </summary>
     public class OgkrExporter
     {
@@ -29,10 +30,17 @@ namespace Ched.Components.Exporter
         private const double ProgJudgeBpm = 240;
 
         private readonly List<string> warnings = new List<string>();
+        private readonly List<string> curveRows = new List<string>();
         private int ticksPerBar;
         private int roundedPoints;
 
         public string FormatName { get { return "OGKR"; } }
+
+        /// <summary>
+        /// 保留曲线控制点（OngekiFumenEditor 的 OGKR 方言：轨道只写非曲线节点，控制点写在 #[CURVE] 段的 LCO_CTRL 里）。
+        /// 游戏不认识控制点，给游戏用的 OGKR 必须为 false（全部烘焙成折线）。
+        /// </summary>
+        public bool KeepCurves { get; set; }
 
         /// <summary>最近一次导出产生的警告。</summary>
         public IReadOnlyList<string> Warnings { get { return warnings; } }
@@ -54,18 +62,19 @@ namespace Ched.Components.Exporter
             if (book.Score.TicksPerBeat <= 0) throw new ArgumentOutOfRangeException("TicksPerBeat");
 
             warnings.Clear();
+            curveRows.Clear();
             roundedPoints = 0;
 
             // 烘焙会改动谱面，只在副本上做
             var copy = book.Clone();
             var preprocessor = new OngekiChartPreprocessor();
-            preprocessor.BakeAllSlides(copy);
+            preprocessor.BakeAllSlides(copy, KeepCurves);
             preprocessor.RemoveDuplicatedShortNotes(copy);
 
             var score = copy.Score;
             ticksPerBar = score.TicksPerBeat * 4;
             var notes = score.Notes;
-            var flat = LaneFlattener.Flatten(notes);
+            var flat = LaneFlattener.Flatten(notes, KeepCurves);
             warnings.AddRange(flat.Warnings);
 
             var previousCulture = CultureInfo.CurrentCulture;
@@ -83,6 +92,8 @@ namespace Ched.Components.Exporter
                 WriteBells(sb, notes);
                 WriteFlicks(sb, notes);
                 WriteNotes(sb, notes, flat);
+                if (KeepCurves)
+                    WriteCurves(sb);
 
                 if (notes.Taps.Count > 0 || notes.Holds.Any(p => p.Variant == HoldVariant.Normal))
                     warnings.Add("普通 TAP / HOLD 没有轨道，无法导出；请改用 CHIP / LONG。");
@@ -254,6 +265,10 @@ namespace Ched.Components.Exporter
                     int colorId = lane.Type == FlatLaneType.Colorful ? lane.ColorId : 0;
                     int brightness = lane.Type == FlatLaneType.Colorful ? lane.Brightness : 0;
                     sb.AppendFormat("{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t0\n", tag, lane.RecordId, T(point.Tick), XUnit(point.Position), colorId, brightness);
+
+                    LinePoint control;
+                    if (i > 0 && lane.Controls.TryGetValue(point.Tick, out control))
+                        AddCurveRow(lane.RecordId, i - 1, control, tags[0]);
                 }
                 sb.Append('\n');
             }
@@ -406,21 +421,35 @@ namespace Ched.Components.Exporter
             sb.Append("[BEAM]\n");
             int recordId = 0;
             int invalidWidths = 0;
+            int bakedSegments = 0;
             foreach (var slide in notes.Slides.Where(p => p.IsBeam && p.StepNotes.Count > 0).OrderBy(p => p.StartTick).ThenBy(p => p.StartLaneIndex))
             {
                 bool oblique = slide.BeamShootOffset != 0;
                 var tags = oblique ? new[] { "OBS", "OBN", "OBE" } : new[] { "BMS", "BMN", "BME" };
-                var points = new[] { Tuple.Create(slide.StartTick, slide.StartLaneIndex, slide.StartWidth) }
-                    .Concat(slide.StepNotes.OrderBy(p => p.TickOffset).Select(p => Tuple.Create(p.Tick, p.LaneIndex, p.Width)))
-                    .ToList();
+                // 激光的位置是各点的水平中心（保留曲线时控制点也取中心）
+                List<CurveNode> points;
+                if (KeepCurves && slide.HasCurveHandles)
+                {
+                    int baked;
+                    points = LaneFlattener.GetCurveNodes(slide, LineKind.Green, out baked);
+                    bakedSegments += baked;
+                }
+                else
+                {
+                    points = new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(p => p.TickOffset))
+                        .Select(p => new CurveNode { Tick = p.Tick, Position = p.LaneIndex + p.Width / 2f, Width = p.Width })
+                        .ToList();
+                }
                 for (int i = 0; i < points.Count; i++)
                 {
                     string tag = i == 0 ? tags[0] : i == points.Count - 1 ? tags[2] : tags[1];
-                    int tick = points[i].Item1, lane = points[i].Item2, width = points[i].Item3;
+                    int tick = points[i].Tick, width = points[i].Width;
                     if (!BeamWidths.IsValidWidth(width)) invalidWidths++;
-                    sb.AppendFormat("{0}\t{1}\t{2}\t{3}\t{4}", tag, recordId, T(tick), XUnit(lane + width / 2f), BeamWidths.NearestWidthId(width));
+                    sb.AppendFormat("{0}\t{1}\t{2}\t{3}\t{4}", tag, recordId, T(tick), XUnit(points[i].Position), BeamWidths.NearestWidthId(width));
                     if (oblique) sb.Append('\t').Append(slide.BeamShootOffset);
                     sb.Append('\n');
+                    if (i > 0 && points[i].Control.HasValue)
+                        AddCurveRow(recordId, i - 1, points[i].Control.Value, tags[0]);
                 }
                 sb.Append('\n');
                 recordId++;
@@ -430,6 +459,26 @@ namespace Ched.Components.Exporter
             if (invalidWidths > 0)
                 warnings.Add(string.Format("{0} 个激光点的宽度不是 {1} 之一，已按最接近的 widthID 导出。",
                     invalidWidths, string.Join("/", BeamWidths.LaneWidths)));
+            if (bakedSegments > 0)
+                warnings.Add(string.Format("{0} 段激光曲线无法用一个控制点精确表示，已按烘焙后的折线导出。", bakedSegments));
+        }
+
+        /// <summary>
+        /// LCO_CTRL 轨道id 子节点序号 T X 起点种类：轨道上第 childIndex 个子节点（起点之后的节点，从 0 起）
+        /// 与它前一个节点之间那一段的贝塞尔控制点（OngekiFumenEditor 的 OGKR 方言）。
+        /// </summary>
+        private void AddCurveRow(int recordId, int childIndex, LinePoint control, string startTag)
+        {
+            curveRows.Add(string.Format("LCO_CTRL\t{0}\t{1}\t{2}\t{3}\t{4}", recordId, childIndex, T(control.Tick), X(control.Position), startTag));
+        }
+
+        /// <summary>OngekiFumenEditor 的曲线段：段名前的 # 让游戏把它当作注释。</summary>
+        private void WriteCurves(StringBuilder sb)
+        {
+            sb.Append("#[CURVE]\n");
+            foreach (var row in curveRows)
+                sb.Append(row).Append('\n');
+            sb.Append('\n');
         }
 
         private void WriteBells(StringBuilder sb, NoteCollection notes)

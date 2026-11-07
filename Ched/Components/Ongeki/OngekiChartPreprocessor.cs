@@ -18,14 +18,15 @@ namespace Ched.Components.Ongeki
 
         /// <summary>
         /// 烘焙所有曲线 Slide（普通曲线替换中继点，Slide-Fit 替换为 zigzag Slide）。
+        /// keepCurves 为 true 时只烘焙 Fit，曲线控制点保留给导出（OngekiFumenEditor 格式写成曲线控制点）。
         /// </summary>
-        public void BakeAllSlides(ScoreBook book)
+        public void BakeAllSlides(ScoreBook book, bool keepCurves = false)
         {
             foreach (var slide in book.Score.Notes.Slides.ToList())
             {
                 if (slide.IsFit)
                     BakeFitZigzag(book.Score.Notes.Slides, slide);
-                else if (slide.StepNotes.Any(p => p.IsCurve))
+                else if (!keepCurves && slide.StepNotes.Any(p => p.IsCurve))
                     BakeSlideCurves(slide);
             }
         }

@@ -252,22 +252,27 @@ namespace Ched.Drawing
 
             if (variant == SlideVariant.Field)
             {
-                // 場地Slide: 黒い腹部 + ピンク(左)/紫(右)の境界線
-                using (var path = new GraphicsPath())
+                // 場地Slide: 黒い腹部 + ピンク(左)/紫(右)の境界線。片側の壁が欠けている場合は腹部なしで残りの壁だけ描く
+                bool lacksLeft = SlideMissingColors.Lacks(missingColor, LineKind.LeftSide);
+                bool lacksRight = SlideMissingColors.Lacks(missingColor, LineKind.RightSide);
+                if (!lacksLeft && !lacksRight)
                 {
-                    path.AddPolygon(leftPoints.Concat(rightPoints.Reverse()).ToArray());
-                    using (var brush = new SolidBrush(dc.ColorProfile.FieldSlideBodyColor))
+                    using (var path = new GraphicsPath())
                     {
-                        dc.Graphics.FillPath(brush, path);
+                        path.AddPolygon(leftPoints.Concat(rightPoints.Reverse()).ToArray());
+                        using (var brush = new SolidBrush(dc.ColorProfile.FieldSlideBodyColor))
+                        {
+                            dc.Graphics.FillPath(brush, path);
+                        }
                     }
                 }
-                float edgeWidth = Math.Max(1f, noteHeight * 0.25f);
+                float edgeWidth = FieldWallWidth(noteHeight);
                 using (var leftPen = new Pen(dc.ColorProfile.FieldSlideLeftColor, edgeWidth))
                 using (var rightPen = new Pen(dc.ColorProfile.FieldSlideRightColor, edgeWidth))
                 {
                     // 境界線を腹部の内側へ寄せる(レーン分割線に隠れないように)
-                    dc.Graphics.DrawLines(leftPen, InsetPoints(leftPoints, edgeWidth / 2));
-                    dc.Graphics.DrawLines(rightPen, InsetPoints(rightPoints, -edgeWidth / 2));
+                    if (!lacksLeft) dc.Graphics.DrawLines(leftPen, InsetPoints(leftPoints, edgeWidth / 2));
+                    if (!lacksRight) dc.Graphics.DrawLines(rightPen, InsetPoints(rightPoints, -edgeWidth / 2));
                 }
                 dc.Graphics.SmoothingMode = prevMode;
                 return;
@@ -346,6 +351,28 @@ namespace Ched.Drawing
         private static PointF[] InsetPoints(PointF[] points, float dx)
         {
             return points.Select(p => new PointF(p.X + dx, p.Y)).ToArray();
+        }
+
+        /// <summary>场地 Slide 墙壁线的线宽。</summary>
+        private static float FieldWallWidth(float noteHeight)
+        {
+            return Math.Max(1f, noteHeight * 0.25f);
+        }
+
+        /// <summary>
+        /// exside（EX墙）区间：在墙壁线的同一位置画一条更亮、宽 1px 的线把它盖住（不再画发光）。
+        /// points 是墙所在的 lane 边界（未内收）的坐标；与 <see cref="DrawSlideBackground"/> 一样向腹部内侧收半个线宽，
+        /// 右墙再减去 borderThickness（腹部宽度 = lane 数 × 单位宽 − borderThickness）。
+        /// </summary>
+        public static void DrawExWall(this DrawingContext dc, PointF[] points, bool rightSide, float noteHeight, float borderThickness)
+        {
+            float wallWidth = FieldWallWidth(noteHeight);
+            var line = InsetPoints(points, rightSide ? -(wallWidth / 2 + borderThickness) : wallWidth / 2);
+            var color = rightSide ? dc.ColorProfile.FieldSlideRightExColor : dc.ColorProfile.FieldSlideLeftExColor;
+            using (var pen = new Pen(color, wallWidth + 1f) { LineJoin = LineJoin.Round })
+            {
+                dc.Graphics.DrawLines(pen, line);
+            }
         }
 
         public static GraphicsPath GetSlideBackgroundPath(float width1, float width2, float x1, float y1, float x2, float y2)

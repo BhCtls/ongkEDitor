@@ -79,6 +79,7 @@ namespace Ched.Core.Notes
 
     /// <summary>
     /// 普通 Slide 缺少的颜色线。缺少的线不渲染、不导出，也不能放置 CHIP / LONG。
+    /// 场地 Slide 借用 Red / Blue 表示缺少左墙 / 右墙（红线在左缘、蓝线在右缘，镜像时同样互换）。
     /// </summary>
     public enum SlideMissingColor
     {
@@ -110,16 +111,38 @@ namespace Ched.Core.Notes
             }
         }
 
-        /// <summary>kind（Red/Green/Blue）是否为缺少的颜色。</summary>
+        /// <summary>场地 Slide 可选的缺少墙：无 / 左墙（Red）/ 右墙（Blue）。</summary>
+        public static readonly SlideMissingColor[] FieldValues =
+        {
+            SlideMissingColor.None, SlideMissingColor.Red, SlideMissingColor.Blue
+        };
+
+        /// <summary>场地 Slide 缺少墙的显示名。</summary>
+        public static string WallDisplayName(SlideMissingColor missing)
+        {
+            switch (missing)
+            {
+                case SlideMissingColor.None: return "None";
+                case SlideMissingColor.Red: return "左墙";
+                case SlideMissingColor.Blue: return "右墙";
+                default: return DisplayName(missing);
+            }
+        }
+
+        /// <summary>
+        /// kind（Red/Green/Blue）是否为缺少的颜色。场地 Slide 的左墙（LeftSide）按 Red、右墙（RightSide）按 Blue 判断。
+        /// </summary>
         public static bool Lacks(SlideMissingColor missing, LineKind kind)
         {
             switch (kind)
             {
                 case LineKind.Red:
+                case LineKind.LeftSide:
                     return missing == SlideMissingColor.Red || missing == SlideMissingColor.RedGreen || missing == SlideMissingColor.RedBlue;
                 case LineKind.Green:
                     return missing == SlideMissingColor.Green || missing == SlideMissingColor.RedGreen || missing == SlideMissingColor.GreenBlue;
                 case LineKind.Blue:
+                case LineKind.RightSide:
                     return missing == SlideMissingColor.Blue || missing == SlideMissingColor.RedBlue || missing == SlideMissingColor.GreenBlue;
                 default:
                     return false;
@@ -199,9 +222,9 @@ namespace Ched.Core.Notes
         [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         private int beamShootOffset;
         [Newtonsoft.Json.JsonProperty]
-        private List<ExSideRange> exSideLeftRanges = new List<ExSideRange>();
+        private List<ExSideSpan> exSideLeftRanges = new List<ExSideSpan>();
         [Newtonsoft.Json.JsonProperty]
-        private List<ExSideRange> exSideRightRanges = new List<ExSideRange>();
+        private List<ExSideSpan> exSideRightRanges = new List<ExSideSpan>();
 
         #endregion
 
@@ -283,13 +306,19 @@ namespace Ched.Core.Notes
             set { beamShootOffset = value; }
         }
 
+        /// <summary>只有一侧墙的场地 Slide（缺少左墙或右墙）：没有场地腹部，只是一面单独的墙。</summary>
+        public bool IsSingleWall
+        {
+            get { return IsField && (SlideMissingColors.Lacks(MissingColor, LineKind.LeftSide) || SlideMissingColors.Lacks(MissingColor, LineKind.RightSide)); }
+        }
+
         /// <summary>
-        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙，激光没有线，普通 Slide 为红绿蓝中未缺少的线。
+        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙（缺少的墙除外），激光没有线，普通 Slide 为红绿蓝中未缺少的线。
         /// </summary>
         public bool HasLine(LineKind kind)
         {
             if (IsBeam) return false;
-            if (IsField) return kind == LineKind.LeftSide || kind == LineKind.RightSide;
+            if (IsField) return (kind == LineKind.LeftSide || kind == LineKind.RightSide) && !SlideMissingColors.Lacks(MissingColor, kind);
             if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
             return !SlideMissingColors.Lacks(MissingColor, kind);
         }
@@ -315,11 +344,13 @@ namespace Ched.Core.Notes
         /// <summary>
         /// 反序列化后归一化中线颜色名：只有 LaneColorHelper 调色板里存在的显示名才被保留，
         /// 其余（空值、Normal、无法识别的字符串）一律回落到 null（Normal）。
+        /// 旧格式的 exside 区间是绝对 tick，同时换算成相对起点的偏移。
         /// </summary>
         [System.Runtime.Serialization.OnDeserialized]
         private void OnDeserialized(System.Runtime.Serialization.StreamingContext context)
         {
             centerlineColorName = NormalizeCenterlineColorName(centerlineColorName);
+            foreach (var span in exSideLeftRanges.Concat(exSideRightRanges)) span.ResolveLegacy(StartTick);
         }
 
         /// <summary>
@@ -355,21 +386,27 @@ namespace Ched.Core.Notes
 
         #region 线绑定 (ILineHost)
 
+        /// <summary>
+        /// 线的几何（起点 + 台阶点，按 tick 升序）。有曲线控制点（Fit 除外）时用烘焙后的折线（<see cref="GetBakedSteps"/>），
+        /// 与编辑器预览、Ongeki 检查的烘焙、导出完全一致，烘焙前后绑定音符的位置不变。
+        /// </summary>
         private List<Tuple<int, float, float>> GetLineGeometry()
         {
             var points = new List<Tuple<int, float, float>> { Tuple.Create(StartTick, (float)StartLaneIndex, (float)StartWidth) };
-            points.AddRange(StepNotes.OrderBy(p => p.TickOffset).Select(p => Tuple.Create(p.Tick, (float)p.LaneIndex, (float)p.Width)));
+            IEnumerable<StepTap> steps = HasCurveHandles && !IsFit ? GetBakedSteps() : StepNotes.OrderBy(p => p.TickOffset);
+            points.AddRange(steps.Select(p => Tuple.Create(p.Tick, (float)p.LaneIndex, (float)p.Width)));
             return points;
         }
 
         /// <summary>
-        /// 普通 Slide 的线为 红(左缘)/绿(中心)/蓝(右缘)（缺少的颜色除外），场地 Slide 的线为左右边界。曲线台阶按折线近似。
+        /// 普通 Slide 的线为 红(左缘)/绿(中心)/蓝(右缘)（缺少的颜色除外），场地 Slide 的线为左右边界。
+        /// 曲线 Slide 的线沿烘焙后的曲线。
         /// </summary>
         public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
         {
             position = 0;
             if (ordinal != 0) return false;
-            // 贝塞尔曲线 / Fit 的 Slide 不能绑定音符
+            // Fit 的 Slide 烘焙时会被替换成两条新 Slide，不能绑定音符
             if (IsBindingDisabled) return false;
             if (!HasLine(kind)) return false;
             float lane, width;
@@ -385,29 +422,95 @@ namespace Ched.Core.Notes
             return GetLineGeometry().Select(p => p.Item1);
         }
 
-        /// <summary>有曲线手柄（含 Fit）的 Slide 不能作为绑定宿主。</summary>
+        /// <summary>
+        /// EX 工具切换 exside 时的分段点：起点与全部非曲线台阶点（可见与否均可）。
+        /// 曲线 Slide 的 <see cref="GetLineBreakTicks"/> 是烘焙后的密集折线点，不适合作为分段。
+        /// </summary>
+        public IEnumerable<int> GetExSideSegmentTicks()
+        {
+            return new[] { StartTick }.Concat(StepNotes.Where(p => !p.IsCurve).Select(p => p.Tick)).Distinct().OrderBy(p => p);
+        }
+
+        /// <summary>Fit 的 Slide 不能作为绑定宿主（烘焙时被替换成两条新 Slide）。其他曲线 Slide 沿烘焙后的曲线绑定。</summary>
         public bool IsBindingDisabled
+        {
+            get { return IsFit; }
+        }
+
+        /// <summary>是否有曲线控制点（含 Fit）。</summary>
+        public bool HasCurveHandles
         {
             get { return StepNotes.Any(p => p.IsCurve); }
         }
 
         #endregion
 
+        #region 曲线烘焙缓存
+
+        private List<StepTap> bakedSteps;
+        private long bakedStepsSignature;
+
+        /// <summary>
+        /// <see cref="BakeCurves"/> 的结果（按 TickOffset 升序），以起点与全部台阶点的签名缓存。
+        /// 编辑器预览、绑定音符的位置都用它。列表里的 StepTap 只用来读取，不要修改或加入 StepNotes。
+        /// </summary>
+        public IReadOnlyList<StepTap> GetBakedSteps()
+        {
+            long signature = GetCurveSignature();
+            if (bakedSteps == null || bakedStepsSignature != signature)
+            {
+                bakedSteps = BakeCurves().OrderBy(p => p.TickOffset).ToList();
+                bakedStepsSignature = signature;
+            }
+            return bakedSteps;
+        }
+
+        private long GetCurveSignature()
+        {
+            unchecked
+            {
+                long h = 17;
+                h = h * 31 + StartTick;
+                h = h * 31 + StartLaneIndex;
+                h = h * 31 + StartWidth;
+                h = h * 31 + BaseTick;
+                foreach (var s in StepNotes)
+                {
+                    h = h * 31 + s.TickOffset;
+                    h = h * 31 + s.LaneIndexOffset;
+                    h = h * 31 + s.WidthChange;
+                    h = h * 31 + (int)s.CurveType;
+                    h = h * 31 + (s.IsVisible ? 1 : 0);
+                }
+                return h;
+            }
+        }
+
+        #endregion
+
         #region EXSIDE (IExSideHost)
 
-        /// <summary>指定墙(LeftSide/RightSide)上标记为 exside 的区间。场地 Slide 以外的种类没有墙，返回空。</summary>
+        /// <summary>
+        /// 指定墙(LeftSide/RightSide)上标记为 exside 的区间（绝对 tick）。
+        /// 列表在每种变体上都存在，但只有场地 Slide 会被当作 exside 宿主。
+        /// </summary>
         public IReadOnlyList<ExSideRange> GetExSideRanges(LineKind side)
         {
-            if (side == LineKind.LeftSide) return exSideLeftRanges;
-            if (side == LineKind.RightSide) return exSideRightRanges;
+            if (side == LineKind.LeftSide) return ExSideHelper.ToRanges(exSideLeftRanges, StartTick);
+            if (side == LineKind.RightSide) return ExSideHelper.ToRanges(exSideRightRanges, StartTick);
             return Array.Empty<ExSideRange>();
+        }
+
+        public void SetExSideRanges(LineKind side, IEnumerable<ExSideRange> ranges)
+        {
+            if (side == LineKind.LeftSide) exSideLeftRanges = ExSideHelper.ToSpans(ranges, StartTick);
+            else if (side == LineKind.RightSide) exSideRightRanges = ExSideHelper.ToSpans(ranges, StartTick);
         }
 
         /// <summary>切换 [startTick, endTick] 区间的 exside 状态。</summary>
         public void ToggleExSide(LineKind side, int startTick, int endTick)
         {
-            if (side == LineKind.LeftSide) ExSideHelper.Toggle(exSideLeftRanges, startTick, endTick);
-            else if (side == LineKind.RightSide) ExSideHelper.Toggle(exSideRightRanges, startTick, endTick);
+            SetExSideRanges(side, ExSideHelper.Toggle(GetExSideRanges(side), startTick, endTick));
         }
 
         #endregion

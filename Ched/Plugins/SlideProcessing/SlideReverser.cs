@@ -41,7 +41,7 @@ namespace Ched.Plugins
                     res.AddStep(Mirror(q.Tick) - res.StartTick, q.LaneIndex, q.Width, q.IsVisible, q.CurveType);
                 }
                 res.AddStep(Mirror(p.StartTick) - res.StartTick, p.StartLaneIndex, p.StartWidth, true);
-                SlideEditHelper.MapExSide(res, r => new ExSideRange(Mirror(r.EndTick), Mirror(r.StartTick)));
+                SlideEditHelper.MapExSide(p, res, r => new ExSideRange(Mirror(r.EndTick), Mirror(r.StartTick)));
 
                 // 绑定音符跟着改绑并同样翻转时间
                 foreach (var chip in score.Notes.LineChips.Where(q => q.Host == p).ToList())

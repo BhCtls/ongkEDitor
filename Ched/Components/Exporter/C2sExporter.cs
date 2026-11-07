@@ -222,8 +222,8 @@ namespace Ched.Components.Exporter
                     centerlineToken = Ched.UI.MarisaChartImageExporter.FieldPinkPurpleToken;
                 else if (imageColors && slide.IsBeam)
                     centerlineToken = Ched.UI.MarisaChartImageExporter.BeamToken;
-                // 缺少的红/蓝线无法用 C2S 表达，仅在图片用 C2S 末尾追加一列，由 MarisaChartImageExporter 识别
-                string missingSuffix = imageColors && slide.Variant == SlideVariant.Normal && slide.MissingColor != SlideMissingColor.None
+                // 缺少的红/蓝线（场地 Slide 为缺少的左/右墙）无法用 C2S 表达，仅在图片用 C2S 末尾追加一列，由 MarisaChartImageExporter 识别
+                string missingSuffix = imageColors && (slide.Variant == SlideVariant.Normal || slide.IsField) && slide.MissingColor != SlideMissingColor.None
                     ? "\t" + Ched.UI.MarisaChartImageExporter.ToMissingColorToken(slide.MissingColor)
                     : "";
                 // 倾斜激光的发射偏移(XUnit)同样写在第 9 列
@@ -240,7 +240,9 @@ namespace Ched.Components.Exporter
                     int endC2sPos = ToC2sPosition(absTick);
                     int durC2s = endC2sPos - startC2sPos;
                     
-                    string tag = step.IsVisible ? (isCharm ? "SXD" : "SLD") : (isCharm ? "SXC" : "SLC");
+                    // 图片用 C2S 不画 Slide 的中继点：只有最后一个可见节点写成 SLD/SXD（终点标记），其余一律写成不可见的 SLC/SXC
+                    bool drawNode = step.IsVisible && (!imageColors || step == steps[steps.Count - 1]);
+                    string tag = drawNode ? (isCharm ? "SXD" : "SLD") : (isCharm ? "SXC" : "SLC");
                     // 末列为中线参数：透明色强制写 NCL；默认色写 SLD；图片可写扩展颜色。
                     string centerlineSuffix = "\t" + centerlineToken + missingSuffix;
                     

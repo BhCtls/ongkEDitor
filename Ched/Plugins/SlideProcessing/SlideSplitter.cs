@@ -39,7 +39,7 @@ namespace Ched.Plugins
                     first.AddStep(p.TickOffset, p.LaneIndex, p.Width, p.IsVisible, p.CurveType);
                 }
                 first.StepNotes[first.StepNotes.Count - 1].IsVisible = true;
-                SlideEditHelper.ClipExSide(first, first.StartTick, cutTick);
+                SlideEditHelper.ClipExSide(slide, first, first.StartTick, cutTick);
 
                 var second = slide.CloneWithoutSteps();
                 second.StartTick = cutTick;
@@ -49,7 +49,7 @@ namespace Ched.Plugins
                 {
                     second.AddStep(p.TickOffset - offset, p.LaneIndex, p.Width, p.IsVisible, p.CurveType);
                 }
-                SlideEditHelper.ClipExSide(second, cutTick, SlideEditHelper.GetEndTick(slide));
+                SlideEditHelper.ClipExSide(slide, second, cutTick, SlideEditHelper.GetEndTick(slide));
 
                 SlideEditHelper.SplitBoundNotes(score, slide, first, second, cutTick);
 

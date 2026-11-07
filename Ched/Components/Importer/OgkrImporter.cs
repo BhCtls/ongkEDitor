@@ -12,11 +12,22 @@ using Ched.Core.Ongeki;
 
 namespace Ched.Components.Importer
 {
+    /// <summary>其他格式（.nyageki）翻译成的一行 OGKR：段名与字段（字段 0 为行名），以及原文件的行号和原文。</summary>
+    internal class OgkrRow
+    {
+        public string Section;
+        public string[] Fields;
+        public int LineNumber;
+        public string SourceText;
+    }
+
     /// <summary>
     /// OGKR (Ongeki) 导入。坐标与各行的字段顺序与 <see cref="Exporter.OgkrExporter"/> 互逆。
     ///
     /// 轨道：同一时间起始（且同一时间结束）的红、绿、蓝线各一条合成一条完整 Slide（绿线取红蓝正中）；
-    /// 其余红/绿/蓝线各自成为缺少另两色的 Slide。左右墙同理合成场地 Slide，落单的墙与彩色线导入为 Line。
+    /// 其余红/绿/蓝线各自成为缺少另两色的 Slide。左右墙同理合成场地 Slide，落单的墙成为宽 1、缺少另一侧墙的场地 Slide，彩色线导入为 Line。
+    /// 曲线：OngekiFumenEditor 的 #[CURVE] 段（LCO_CTRL）。一段一个控制点就是 SLIDE-Curve 的控制点（中心 → 控制点中心 → 中心）；
+    /// 一段有多个控制点时在相邻控制点的中点插入不可见节点，拆成多段；无法表示的（左右线不对应等）按折线采样。
     /// 子弹：先按 BPL 取得速度等参数；同一时间、BPL 只有速度不同的子弹放进同一个 Damage。
     /// 其余：BPM / MET / SFL / EST(BOSS WAVE)、ISF(SLA)、LBK(exside)、激光(BMS/OBS)、BELL、FLICK、TAP/HLD（绑定为 CHIP / LONG）。
     /// </summary>
@@ -30,14 +41,21 @@ namespace Ched.Components.Importer
         private const int SingleColorSlideWidth = 2;
         /// <summary>CHIP / LONG 引用的轨道不存在时，就近绑定的最大距离（lane）。</summary>
         private const float MaxSnapDistance = 1f;
+        /// <summary>无法用控制点表示的曲线段按这个间隔（tick）采样成折线。</summary>
+        private const int CurveSampleInterval = 30;
 
         private Action<string> reportWarning;
         private int tResolution;
         private int xResolution;
         private int roundedPoints;
         private int droppedLaneNodes;
+        private int splitCurveSegments;
+        private int sampledCurveSegments;
+        private int ignoredBeamCurves;
         private readonly Dictionary<int, LineRef> laneHosts = new Dictionary<int, LineRef>();
         private readonly SortedDictionary<string, int> ignoredRows = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        /// <summary>(是否激光, 轨道 id) → 子节点序号 → 控制点（按文件中的顺序）。</summary>
+        private readonly Dictionary<Tuple<bool, int>, Dictionary<int, List<LinePoint>>> curveControls = new Dictionary<Tuple<bool, int>, Dictionary<int, List<LinePoint>>>();
 
         public ScoreBook Import(string path)
         {
@@ -49,15 +67,44 @@ namespace Ched.Components.Importer
 
         public ScoreBook Import(Stream stream, Action<string> reportWarning = null)
         {
+            return Import(SplitSections(ReadLines(stream)), reportWarning);
+        }
+
+        /// <summary>
+        /// 从其他格式翻译成的 OGKR 行导入（<see cref="NyagekiImporter"/>）。警告里显示原文件的行号与原文。
+        /// </summary>
+        internal ScoreBook Import(IEnumerable<OgkrRow> rows, Action<string> reportWarning)
+        {
+            var sections = new Dictionary<string, List<Row>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+            {
+                List<Row> section;
+                if (!sections.TryGetValue(row.Section, out section))
+                    sections[row.Section] = section = new List<Row>();
+                section.Add(new Row
+                {
+                    Source = new SourceLine(row.LineNumber, row.SourceText),
+                    Tag = row.Fields[0].ToUpperInvariant(),
+                    Fields = row.Fields
+                });
+            }
+            return Import(sections, reportWarning);
+        }
+
+        /// <summary>从“段名 → 行”的结构导入。</summary>
+        private ScoreBook Import(Dictionary<string, List<Row>> sections, Action<string> reportWarning)
+        {
             this.reportWarning = reportWarning;
             tResolution = DefaultTResolution;
             xResolution = DefaultXResolution;
             roundedPoints = 0;
             droppedLaneNodes = 0;
+            splitCurveSegments = 0;
+            sampledCurveSegments = 0;
+            ignoredBeamCurves = 0;
             laneHosts.Clear();
             ignoredRows.Clear();
-
-            var sections = SplitSections(ReadLines(stream));
+            curveControls.Clear();
 
             var scoreBook = new ScoreBook();
             var score = scoreBook.Score;
@@ -65,6 +112,7 @@ namespace Ched.Components.Importer
 
             var header = ApplyHeader(scoreBook, sections);
             ImportComposition(sections, score.Events, header);
+            ReadCurveControls(sections);
 
             var notes = new NoteCollection();
             ImportLanes(sections, notes);
@@ -79,6 +127,12 @@ namespace Ched.Components.Importer
 
             if (droppedLaneNodes > 0)
                 Warn(null, string.Format("{0} 个红/绿/蓝线的中间节点 XUnit 为奇数（不在整数 lane 上），已丢弃（不完全导入）。", droppedLaneNodes));
+            if (splitCurveSegments > 0)
+                Warn(null, string.Format("{0} 段曲线有多个控制点，已在相邻控制点的中点插入不可见节点，拆成多段 SLIDE-Curve。", splitCurveSegments));
+            if (sampledCurveSegments > 0)
+                Warn(null, string.Format("{0} 段曲线无法用 SLIDE 的曲线控制点表示（左右线的控制点不对应等），已按折线导入（不可见节点）。", sampledCurveSegments));
+            if (ignoredBeamCurves > 0)
+                Warn(null, string.Format("{0} 段激光曲线无法表示（前后宽度不同等），已按直线导入。", ignoredBeamCurves));
             if (roundedPoints > 0)
                 Warn(null, string.Format("{0} 个坐标不是整数 lane（轨道起点/终点、BELL、FLICK 等），已四舍五入。", roundedPoints));
             foreach (var ignored in ignoredRows)
@@ -116,9 +170,11 @@ namespace Ched.Components.Importer
                 if (trimmed.Length == 0)
                     continue;
 
-                if (trimmed.StartsWith("[", StringComparison.Ordinal) && trimmed.EndsWith("]", StringComparison.Ordinal) && trimmed.Length > 2)
+                // OngekiFumenEditor 把曲线段写成 #[CURVE]（游戏把它当作注释）
+                string sectionHeader = trimmed.StartsWith("#[", StringComparison.Ordinal) ? trimmed.Substring(1) : trimmed;
+                if (sectionHeader.StartsWith("[", StringComparison.Ordinal) && sectionHeader.EndsWith("]", StringComparison.Ordinal) && sectionHeader.Length > 2)
                 {
-                    string name = trimmed.Substring(1, trimmed.Length - 2).Trim();
+                    string name = sectionHeader.Substring(1, sectionHeader.Length - 2).Trim();
                     if (!sections.TryGetValue(name, out current))
                     {
                         current = new List<Row>();
@@ -324,6 +380,107 @@ namespace Ched.Components.Importer
             }
         }
 
+        /// <summary>
+        /// #[CURVE] 段：LCO_CTRL 轨道id 子节点序号 T X 起点种类。子节点序号是起点之后的第几个节点（从 0 起），
+        /// 控制点属于该节点与前一个节点之间的那一段。LCO_PREC（曲线精度）只影响 OngekiFumenEditor 自己的插值，忽略。
+        /// </summary>
+        private void ReadCurveControls(Dictionary<string, List<Row>> sections)
+        {
+            foreach (var row in GetRows(sections, "CURVE"))
+            {
+                if (row.Tag == "LCO_PREC") continue;
+                if (row.Tag != "LCO_CTRL")
+                {
+                    Ignore(row);
+                    continue;
+                }
+
+                int recordId, childIndex, tick;
+                float position;
+                string startTag = Field(row, 7);
+                FlatLaneType unused;
+                bool isBeam = startTag.StartsWith("BM", StringComparison.Ordinal) || startTag.StartsWith("OB", StringComparison.Ordinal);
+                if (!TryGetInt(row, 1, out recordId) || !TryGetInt(row, 2, out childIndex) || childIndex < 0
+                    || !TryGetTick(row, 3, out tick, true) || !TryGetX(row, 5, 6, out position)
+                    || (!isBeam && !TryGetLaneType(startTag, out unused)))
+                {
+                    WarnMalformed(row);
+                    continue;
+                }
+
+                var key = Tuple.Create(isBeam, recordId);
+                Dictionary<int, List<LinePoint>> children;
+                if (!curveControls.TryGetValue(key, out children))
+                    curveControls[key] = children = new Dictionary<int, List<LinePoint>>();
+                List<LinePoint> controls;
+                if (!children.TryGetValue(childIndex, out controls))
+                    children[childIndex] = controls = new List<LinePoint>();
+                controls.Add(new LinePoint(tick, position));
+            }
+        }
+
+        /// <summary>
+        /// 一段有 N ≥ 2 个控制点（OngekiFumenEditor 的 N+1 阶贝塞尔）时，在相邻两个控制点的正中（tick 与位置各取中点）插入节点，
+        /// 拆成 N 段各有一个控制点的二次贝塞尔，即 SLIDE-Curve 的一个控制点。返回 N−1 个中点；
+        /// 控制点与中点在 (t0, t1) 内不按时间严格递增时返回 null（这一段无法这样拆开）。
+        /// </summary>
+        private static List<LinePoint> GetControlMidpoints(int t0, List<LinePoint> controls, int t1)
+        {
+            var mids = new List<LinePoint>();
+            for (int j = 0; j + 1 < controls.Count; j++)
+                mids.Add(new LinePoint((controls[j].Tick + controls[j + 1].Tick) / 2, (controls[j].Position + controls[j + 1].Position) / 2));
+            int last = t0;
+            for (int j = 0; j < controls.Count; j++)
+            {
+                if (controls[j].Tick <= last) return null;
+                last = controls[j].Tick;
+                int next = j < mids.Count ? mids[j].Tick : t1;
+                if (next <= last) return null;
+                last = next;
+            }
+            return mids;
+        }
+
+        /// <summary>
+        /// OngekiFumenEditor 的曲线：[前一节点, 控制点…, 本节点] 的贝塞尔（de Casteljau，(tick, 位置) 坐标）在 tick 处的位置。
+        /// 按参数 t 采样后在相邻采样点间线性插值。
+        /// </summary>
+        private static float EvaluateCurve(LinePoint start, List<LinePoint> controls, LinePoint end, int tick)
+        {
+            const int samples = 256;
+            var points = new List<LinePoint> { start };
+            points.AddRange(controls);
+            points.Add(end);
+            var xs = new double[points.Count];
+            var ys = new double[points.Count];
+            double prevTick = start.Tick, prevPos = start.Position;
+            for (int s = 1; s <= samples; s++)
+            {
+                double t = s / (double)samples;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    ys[i] = points[i].Tick;
+                    xs[i] = points[i].Position;
+                }
+                for (int depth = 1; depth < points.Count; depth++)
+                {
+                    for (int i = 0; i < points.Count - depth; i++)
+                    {
+                        ys[i] += (ys[i + 1] - ys[i]) * t;
+                        xs[i] += (xs[i + 1] - xs[i]) * t;
+                    }
+                }
+                if (ys[0] >= tick)
+                {
+                    if (ys[0] - prevTick < 1e-9) return (float)xs[0];
+                    return (float)(prevPos + (xs[0] - prevPos) * (tick - prevTick) / (ys[0] - prevTick));
+                }
+                prevTick = ys[0];
+                prevPos = xs[0];
+            }
+            return end.Position;
+        }
+
         private List<LaneRecord> ReadLanes(Dictionary<string, List<Row>> sections)
         {
             var records = new Dictionary<int, LaneRecord>();
@@ -363,6 +520,19 @@ namespace Ched.Components.Importer
             var result = new List<LaneRecord>();
             foreach (var record in records.Values)
             {
+                // 曲线控制点按子节点序号（文件中起点之后的第几个点）挂到该节点上，以节点的 tick 为键
+                Dictionary<int, List<LinePoint>> children;
+                if (curveControls.TryGetValue(Tuple.Create(false, record.RecordId), out children))
+                {
+                    foreach (var child in children)
+                    {
+                        if (child.Key + 1 < record.Points.Count)
+                            record.Controls[record.Points[child.Key + 1].Tick] = child.Value;
+                        else
+                            Warn(record.Source, string.Format("轨道 {0} 没有第 {1} 个子节点，曲线控制点已忽略。", record.RecordId, child.Key));
+                    }
+                }
+
                 // 同一 tick 的点只保留最后一个（OrderBy 是稳定排序，保持文件中的先后）
                 var points = record.Points.OrderBy(p => p.Tick).GroupBy(p => p.Tick).Select(g => g.Last()).ToList();
 
@@ -382,8 +552,9 @@ namespace Ched.Components.Importer
                 }
 
                 // 导入为不完全导入：红绿蓝线的中间节点(Next)不在整数 lane 上（XUnit 为奇数）时直接丢弃，不四舍五入；
-                // 起点与终点保留（仍按四舍五入取整）
-                if (record.Type == FlatLaneType.Left || record.Type == FlatLaneType.Center || record.Type == FlatLaneType.Right)
+                // 起点与终点保留（仍按四舍五入取整）。带曲线控制点的轨道的节点是曲线的端点，丢掉会改变曲线，保留（取整）
+                if ((record.Type == FlatLaneType.Left || record.Type == FlatLaneType.Center || record.Type == FlatLaneType.Right)
+                    && record.Controls.Count == 0)
                 {
                     int lastIndex = points.Count - 1;
                     var kept = points.Where((p, i) => i == 0 || i == lastIndex || Math.Abs(p.Position - Math.Round(p.Position)) < 1e-3f).ToList();
@@ -398,9 +569,35 @@ namespace Ched.Components.Importer
                 }
                 record.Points.Clear();
                 record.Points.AddRange(points);
+                // 起点被截掉（tick 0 之前）时，以新起点为终点的段不再有控制点
+                foreach (int tick in record.Controls.Keys.Where(t => t <= record.StartTick || !record.Points.Any(p => p.Tick == t)).ToList())
+                    record.Controls.Remove(tick);
+                SplitMultiControlSegments(record);
                 result.Add(record);
             }
             return result;
+        }
+
+        /// <summary>有多个控制点的段在相邻控制点的中点插入不可见节点（<see cref="GetControlMidpoints"/>），每段只留一个控制点。</summary>
+        private void SplitMultiControlSegments(LaneRecord record)
+        {
+            for (int i = record.Points.Count - 1; i >= 1; i--)
+            {
+                var controls = record.GetControls(record.Points[i].Tick);
+                if (controls == null || controls.Count < 2) continue;
+                int t1 = record.Points[i].Tick;
+                var mids = GetControlMidpoints(record.Points[i - 1].Tick, controls, t1);
+                if (mids == null) continue;
+
+                record.Points.InsertRange(i, mids);
+                for (int j = 0; j < mids.Count; j++)
+                {
+                    record.HiddenTicks.Add(mids[j].Tick);
+                    record.Controls[mids[j].Tick] = new List<LinePoint> { controls[j] };
+                }
+                record.Controls[t1] = new List<LinePoint> { controls[controls.Count - 1] };
+                splitCurveSegments++;
+            }
         }
 
         private void ImportLanes(Dictionary<string, List<Row>> sections, NoteCollection notes)
@@ -445,15 +642,16 @@ namespace Ched.Components.Importer
             foreach (var record in records.Where(p => !used.Contains(p)).OrderBy(p => p.StartTick).ThenBy(p => p.RecordId))
             {
                 var kind = ToLineKind(record.Type);
+                Slide single = null;
                 if (kind == LineKind.Red || kind == LineKind.Green || kind == LineKind.Blue)
+                    single = TryCreateSingleColorSlide(record, kind);
+                else if (kind == LineKind.LeftSide || kind == LineKind.RightSide)
+                    single = TryCreateSingleWallSlide(record, kind);
+                if (single != null)
                 {
-                    var slide = TryCreateSingleColorSlide(record, kind);
-                    if (slide != null)
-                    {
-                        notes.Slides.Add(slide);
-                        Register(record, slide, kind, used);
-                        continue;
-                    }
+                    notes.Slides.Add(single);
+                    Register(record, single, kind, used);
+                    continue;
                 }
 
                 var line = CreateLine(record, kind);
@@ -486,6 +684,9 @@ namespace Ched.Components.Importer
         /// </summary>
         private Slide TryCreatePairedSlide(LaneRecord left, LaneRecord right, SlideVariant variant)
         {
+            if (left.HasCurves || right.HasCurves)
+                return TryCreateCurvedPairedSlide(left, right, variant);
+
             var ticks = left.Points.Select(p => p.Tick).Union(right.Points.Select(p => p.Tick)).OrderBy(p => p).ToList();
             int rounded = 0;
             var lefts = ticks.Select(t => RoundLane(left.GetPosition(t), ref rounded)).ToList();
@@ -507,27 +708,158 @@ namespace Ched.Components.Importer
             return slide;
         }
 
+        /// <summary>
+        /// 至少一条线带曲线控制点时合成 Slide。两条线的节点合并后逐段处理（每段至多一个控制点，见 <see cref="SplitMultiControlSegments"/>）：
+        /// 左右的控制点在同一 tick、平移关系（宽度不变）→ SLIDE-Curve；以轨道中心左右对称 → Symmetry；
+        /// 只有一侧弯曲 → Edge（另一侧走直线）；其余（控制点不对应、曲线段被另一条线的节点切开等）按折线采样。
+        /// </summary>
+        private Slide TryCreateCurvedPairedSlide(LaneRecord left, LaneRecord right, SlideVariant variant)
+        {
+            var ticks = left.Points.Select(p => p.Tick).Union(right.Points.Select(p => p.Tick)).OrderBy(p => p).ToList();
+            int rounded = 0, unused = 0;
+            int lanes = Constants.LanesCount;
+
+            var slide = new Slide { StartTick = ticks[0], Variant = variant };
+            try
+            {
+                int prevLeft = RoundLane(left.GetPosition(ticks[0]), ref rounded);
+                int prevRight = RoundLane(right.GetPosition(ticks[0]), ref rounded);
+                slide.SetPosition(prevLeft, prevRight - prevLeft);
+                for (int i = 1; i < ticks.Count; i++)
+                {
+                    int t0 = ticks[i - 1], t1 = ticks[i];
+                    int nextLeft = RoundLane(left.GetPosition(t1), ref rounded);
+                    int nextRight = RoundLane(right.GetPosition(t1), ref rounded);
+                    bool leftSplit, rightSplit;
+                    var lc = left.GetSegmentControls(t0, t1, out leftSplit);
+                    var rc = right.GetSegmentControls(t0, t1, out rightSplit);
+                    bool inSegment(List<LinePoint> c) => c.Count == 1 && c[0].Tick > t0 && c[0].Tick < t1;
+
+                    bool handled = false;
+                    if (!leftSplit && !rightSplit)
+                    {
+                        if (lc == null && rc == null)
+                        {
+                            handled = true;
+                        }
+                        else if (lc != null && rc != null && inSegment(lc) && inSegment(rc) && lc[0].Tick == rc[0].Tick)
+                        {
+                            int cl = RoundLane(lc[0].Position, ref unused), cr = RoundLane(rc[0].Position, ref unused);
+                            int width = prevRight - prevLeft;
+                            if (cr - cl == width && nextRight - nextLeft == width)
+                            {
+                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, width, false, SlideCurveType.Curve);
+                                handled = true;
+                            }
+                            else if (cl + cr == lanes && prevLeft + prevRight == lanes && nextLeft + nextRight == lanes)
+                            {
+                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, cr - cl, false, SlideCurveType.Symmetry);
+                                handled = true;
+                            }
+                        }
+                        else if (lc == null ? inSegment(rc) : rc == null && inSegment(lc))
+                        {
+                            // Edge：手柄在起点右侧时弯曲右边，控制点 = 手柄的右缘；在左侧时弯曲左边，控制点 = 手柄的左缘
+                            var c = (lc ?? rc)[0];
+                            int cx = RoundLane(c.Position, ref unused);
+                            if (rc != null)
+                            {
+                                int handleLane = slide.StartLaneIndex + 1;
+                                slide.AddStep(c.Tick - slide.StartTick, handleLane, cx - handleLane, false, SlideCurveType.Edge);
+                                handled = true;
+                            }
+                            else if (cx < slide.StartLaneIndex)
+                            {
+                                slide.AddStep(c.Tick - slide.StartTick, cx, 1, false, SlideCurveType.Edge);
+                                handled = true;
+                            }
+                        }
+                    }
+                    if (!handled)
+                    {
+                        SampleCurveSegment(slide, left.GetPosition, right.GetPosition, t0, t1);
+                        sampledCurveSegments++;
+                    }
+
+                    slide.AddStep(t1 - slide.StartTick, nextLeft, nextRight - nextLeft, left.IsVisibleNode(t1) || right.IsVisibleNode(t1));
+                    prevLeft = nextLeft;
+                    prevRight = nextRight;
+                }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return null;
+            }
+
+            roundedPoints += rounded;
+            return slide;
+        }
+
+        /// <summary>
+        /// 无法用控制点表示的曲线段：在 (t0, t1) 内每隔 <see cref="CurveSampleInterval"/> tick 采样一次，
+        /// 左右缘取整后与上一个采样点不同时加一个不可见节点（宽度不足 1 的采样点跳过）。
+        /// </summary>
+        private static void SampleCurveSegment(Slide slide, Func<int, float> leftAt, Func<int, float> rightAt, int t0, int t1)
+        {
+            int unused = 0, lastLeft = int.MinValue, lastRight = int.MinValue;
+            for (int t = t0 + CurveSampleInterval; t < t1; t += CurveSampleInterval)
+            {
+                int left = RoundLane(leftAt(t), ref unused), right = RoundLane(rightAt(t), ref unused);
+                if (right - left < 1 || (left == lastLeft && right == lastRight)) continue;
+                slide.AddStep(t - slide.StartTick, left, right - left, false);
+                lastLeft = left;
+                lastRight = right;
+            }
+        }
+
         /// <summary>只有 kind 一色的 Slide（缺少另两色），宽度固定为 <see cref="SingleColorSlideWidth"/>。</summary>
         private Slide TryCreateSingleColorSlide(LaneRecord record, LineKind kind)
         {
-            int offset;
-            SlideMissingColor missing;
             switch (kind)
             {
-                case LineKind.Red: offset = 0; missing = SlideMissingColor.GreenBlue; break;
-                case LineKind.Green: offset = SingleColorSlideWidth / 2; missing = SlideMissingColor.RedBlue; break;
-                default: offset = SingleColorSlideWidth; missing = SlideMissingColor.RedGreen; break;
+                case LineKind.Red: return TryCreateSingleLineSlide(record, 0, SingleColorSlideWidth, SlideVariant.Normal, SlideMissingColor.GreenBlue);
+                case LineKind.Green: return TryCreateSingleLineSlide(record, SingleColorSlideWidth / 2, SingleColorSlideWidth, SlideVariant.Normal, SlideMissingColor.RedBlue);
+                default: return TryCreateSingleLineSlide(record, SingleColorSlideWidth, SingleColorSlideWidth, SlideVariant.Normal, SlideMissingColor.RedGreen);
             }
+        }
 
-            int rounded = 0;
-            var lanes = record.Points.Select(p => RoundLane(p.Position, ref rounded) - offset).ToList();
+        /// <summary>落单的墙：宽 1 的场地 Slide，缺少另一侧的墙（场地 Slide 用 Red / Blue 表示缺少左 / 右墙）。</summary>
+        private Slide TryCreateSingleWallSlide(LaneRecord record, LineKind kind)
+        {
+            return kind == LineKind.RightSide
+                ? TryCreateSingleLineSlide(record, 1, 1, SlideVariant.Field, SlideMissingColor.Red)
+                : TryCreateSingleLineSlide(record, 0, 1, SlideVariant.Field, SlideMissingColor.Blue);
+        }
 
-            var slide = new Slide { StartTick = record.StartTick, MissingColor = missing };
+        /// <summary>
+        /// 只有一条线的 Slide：线在 Slide 左缘 + offset 处，宽度固定为 width。
+        /// 一段一个控制点时写成 SLIDE-Curve 的控制点（宽度不变，就是这条线自己的曲线）；其余曲线段按折线采样。
+        /// </summary>
+        private Slide TryCreateSingleLineSlide(LaneRecord record, int offset, int width, SlideVariant variant, SlideMissingColor missing)
+        {
+            int rounded = 0, unused = 0;
+            var slide = new Slide { StartTick = record.StartTick, Variant = variant, MissingColor = missing };
             try
             {
-                slide.SetPosition(lanes[0], SingleColorSlideWidth);
-                for (int i = 1; i < lanes.Count; i++)
-                    AddStep(slide, record.Points[i].Tick, lanes[i], SingleColorSlideWidth);
+                slide.SetPosition(RoundLane(record.Points[0].Position, ref rounded) - offset, width);
+                for (int i = 1; i < record.Points.Count; i++)
+                {
+                    int t0 = record.Points[i - 1].Tick, t1 = record.Points[i].Tick;
+                    var controls = record.GetControls(t1);
+                    if (controls != null)
+                    {
+                        if (controls.Count == 1 && controls[0].Tick > t0 && controls[0].Tick < t1)
+                        {
+                            slide.AddStep(controls[0].Tick - slide.StartTick, RoundLane(controls[0].Position, ref unused) - offset, width, false, SlideCurveType.Curve);
+                        }
+                        else
+                        {
+                            SampleCurveSegment(slide, t => record.GetPosition(t) - offset, t => record.GetPosition(t) - offset + width, t0, t1);
+                            sampledCurveSegments++;
+                        }
+                    }
+                    slide.AddStep(t1 - slide.StartTick, RoundLane(record.Points[i].Position, ref rounded) - offset, width, record.IsVisibleNode(t1));
+                }
             }
             catch (ArgumentOutOfRangeException)
             {
@@ -545,14 +877,23 @@ namespace Ched.Components.Importer
             slide.StepNotes.Add(step);
         }
 
+        /// <summary>彩色线（以及无法合成 Slide 的线）：Line 没有曲线控制点，曲线段按 <see cref="CurveSampleInterval"/> 采样成折线。</summary>
         private static Line CreateLine(LaneRecord record, LineKind kind)
         {
             var start = record.Points[0];
             var line = new Line { StartTick = start.Tick, Position = start.Position, Kind = kind };
             if (kind == LineKind.Other)
                 line.OtherColor = OngekiColors.GetColor(record.ColorId);
-            foreach (var point in record.Points.Skip(1))
+            for (int i = 1; i < record.Points.Count; i++)
+            {
+                var point = record.Points[i];
+                if (record.GetControls(point.Tick) != null)
+                {
+                    for (int t = record.Points[i - 1].Tick + CurveSampleInterval; t < point.Tick; t += CurveSampleInterval)
+                        line.Steps.Add(new LineStep { TickOffset = t - start.Tick, PositionOffset = record.GetPosition(t) - start.Position });
+                }
                 line.Steps.Add(new LineStep { TickOffset = point.Tick - start.Tick, PositionOffset = point.Position - start.Position });
+            }
             return line;
         }
 
@@ -583,7 +924,7 @@ namespace Ched.Components.Importer
                 var host = laneHosts.TryGetValue(laneId, out wall) ? wall.Host as IExSideHost : null;
                 if (host == null || (wall.Color != LineKind.LeftSide && wall.Color != LineKind.RightSide))
                 {
-                    Warn(row.Source, string.Format("LBK 所在的轨道 {0} 没有并入场地 SLIDE（找不到同时起止的另一侧墙），已忽略。", laneId));
+                    Warn(row.Source, string.Format("LBK 所在的轨道 {0} 不是导入为场地 SLIDE 的墙，已忽略。", laneId));
                     continue;
                 }
                 if (!ExSideHelper.Contains(host.GetExSideRanges(wall.Color), startTick, endTick))
@@ -730,6 +1071,15 @@ namespace Ched.Components.Importer
                 points.Add(new BeamPoint { Tick = tick, Center = center, WidthId = widthId, ShootOffset = shootOffset, Source = row.Source });
             }
 
+            // 曲线控制点按子节点序号（文件中起点之后的第几个点）挂到该点上
+            foreach (var beam in beams)
+            {
+                Dictionary<int, List<LinePoint>> children;
+                if (!curveControls.TryGetValue(Tuple.Create(true, beam.Key), out children)) continue;
+                foreach (var child in children.Where(p => p.Key + 1 < beam.Value.Count))
+                    beam.Value[child.Key + 1].Controls = child.Value;
+            }
+
             foreach (var beam in beams.OrderBy(p => p.Key))
             {
                 var points = beam.Value.OrderBy(p => p.Tick).GroupBy(p => p.Tick).Select(g => g.Last()).ToList();
@@ -748,7 +1098,11 @@ namespace Ched.Components.Importer
                 {
                     slide.SetPosition(lanes[0], widths[0]);
                     for (int i = 1; i < points.Count; i++)
+                    {
+                        if (points[i].Controls != null)
+                            AddBeamCurve(slide, points[i - 1].Tick, points[i].Tick, points[i].Controls, widths[i - 1], widths[i]);
                         AddStep(slide, points[i].Tick, lanes[i], widths[i]);
+                    }
                 }
                 catch (ArgumentOutOfRangeException)
                 {
@@ -759,6 +1113,28 @@ namespace Ched.Components.Importer
                 roundedPoints += rounded;
                 notes.Slides.Add(slide);
             }
+        }
+
+        /// <summary>
+        /// 激光的曲线：控制点是激光中心的位置。前后宽度相同时写成 SLIDE-Curve 的控制点（多个控制点同样在中点插入不可见节点拆开）；
+        /// 宽度不同或控制点不在这一段内时忽略，按直线导入。
+        /// </summary>
+        private void AddBeamCurve(Slide slide, int t0, int t1, List<LinePoint> controls, int width, int nextWidth)
+        {
+            var mids = GetControlMidpoints(t0, controls, t1);
+            if (width != nextWidth || mids == null)
+            {
+                ignoredBeamCurves++;
+                return;
+            }
+            int unused = 0;
+            for (int j = 0; j < controls.Count; j++)
+            {
+                slide.AddStep(controls[j].Tick - slide.StartTick, RoundLane(controls[j].Position - width / 2f, ref unused), width, false, SlideCurveType.Curve);
+                if (j < mids.Count)
+                    slide.AddStep(mids[j].Tick - slide.StartTick, RoundLane(mids[j].Position - width / 2f, ref unused), width, false);
+            }
+            if (mids.Count > 0) splitCurveSegments++;
         }
 
         #endregion
@@ -1063,7 +1439,7 @@ namespace Ched.Components.Importer
             public string[] Fields;
         }
 
-        /// <summary>一条 OGKR 轨道（按 tick 升序、tick 不重复的折线）。</summary>
+        /// <summary>一条 OGKR 轨道（按 tick 升序、tick 不重复的折线，可带曲线控制点）。</summary>
         private class LaneRecord
         {
             public int RecordId;
@@ -1071,12 +1447,48 @@ namespace Ched.Components.Importer
             public int ColorId;
             public SourceLine Source;
             public List<LinePoint> Points = new List<LinePoint>();
+            /// <summary>段终点的 tick → 该段的曲线控制点（拆分后每段至多一个，无法拆分的保持原样）。</summary>
+            public Dictionary<int, List<LinePoint>> Controls = new Dictionary<int, List<LinePoint>>();
+            /// <summary>拆分多控制点的段时插入的中点（导入为不可见节点）。</summary>
+            public HashSet<int> HiddenTicks = new HashSet<int>();
 
             public int StartTick { get { return Points[0].Tick; } }
             public int EndTick { get { return Points[Points.Count - 1].Tick; } }
             public float StartPosition { get { return Points[0].Position; } }
+            public bool HasCurves { get { return Controls.Count > 0; } }
 
-            /// <summary>tick 处的位置（线性插值，tick 须在首尾之间）。</summary>
+            /// <summary>以 endTick 为终点的段的控制点；直线段为 null。</summary>
+            public List<LinePoint> GetControls(int endTick)
+            {
+                List<LinePoint> controls;
+                return Controls.TryGetValue(endTick, out controls) ? controls : null;
+            }
+
+            /// <summary>tick 处有这条轨道自己的（不是拆分时插入的）节点。</summary>
+            public bool IsVisibleNode(int tick)
+            {
+                return !HiddenTicks.Contains(tick) && Points.Any(p => p.Tick == tick);
+            }
+
+            /// <summary>
+            /// [t0, t1] 所在的那一段的控制点。[t0, t1] 正好是这条轨道的一段时返回它的控制点（直线段为 null）；
+            /// 只是曲线段的一部分（被另一条线的节点切开）时 split 为 true，返回 null。
+            /// </summary>
+            public List<LinePoint> GetSegmentControls(int t0, int t1, out bool split)
+            {
+                split = false;
+                for (int i = 1; i < Points.Count; i++)
+                {
+                    if (t1 > Points[i].Tick) continue;
+                    var controls = GetControls(Points[i].Tick);
+                    if (controls == null) return null;
+                    split = Points[i - 1].Tick != t0 || Points[i].Tick != t1;
+                    return split ? null : controls;
+                }
+                return null;
+            }
+
+            /// <summary>tick 处的位置（tick 须在首尾之间）：直线段线性插值，曲线段按贝塞尔求值。</summary>
             public float GetPosition(int tick)
             {
                 for (int i = 1; i < Points.Count; i++)
@@ -1084,6 +1496,8 @@ namespace Ched.Components.Importer
                     if (tick > Points[i].Tick) continue;
                     var a = Points[i - 1];
                     var b = Points[i];
+                    var controls = GetControls(b.Tick);
+                    if (controls != null) return EvaluateCurve(a, controls, b, tick);
                     return a.Position + (b.Position - a.Position) * (tick - a.Tick) / (b.Tick - a.Tick);
                 }
                 return Points[Points.Count - 1].Position;
@@ -1122,6 +1536,8 @@ namespace Ched.Components.Importer
             public int WidthId;
             public int ShootOffset;
             public SourceLine Source;
+            /// <summary>这个点与前一个点之间那一段的曲线控制点（激光中心的位置）；直线段为 null。</summary>
+            public List<LinePoint> Controls;
         }
 
         #endregion

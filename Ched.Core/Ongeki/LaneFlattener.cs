@@ -27,7 +27,19 @@ namespace Ched.Core.Ongeki
         public int Brightness { get; internal set; }
         public List<LinePoint> Points { get; } = new List<LinePoint>();
 
+        /// <summary>保留曲线时：段终点的 tick → 该段的贝塞尔控制点（tick, lane 位置）。没有控制点的段是直线。</summary>
+        public Dictionary<int, LinePoint> Controls { get; } = new Dictionary<int, LinePoint>();
+
         internal List<Tuple<ILineHost, LineKind, int>> Keys { get; } = new List<Tuple<ILineHost, LineKind, int>>();
+    }
+
+    /// <summary>保留曲线时一条线上的节点：位置、所在 Slide 节点的宽度，以及以它为终点的那一段的控制点（直线段为 null）。</summary>
+    public struct CurveNode
+    {
+        public int Tick;
+        public float Position;
+        public int Width;
+        public LinePoint? Control;
     }
 
     public class LaneFlattenResult
@@ -53,7 +65,7 @@ namespace Ched.Core.Ongeki
 
     /// <summary>
     /// 把谱面里所有“线的来源”（Slide / PATTERN HOLD / Line / Crush）压平成折线，并把首尾相接的同种线合并成一条轨道。
-    /// 曲线 / Fit 的 Slide 应当在调用前已经烘焙（它们不能作为线的宿主）。
+    /// Fit 的 Slide 应当在调用前已经烘焙（它不能作为线的宿主）；未烘焙的曲线 Slide 按烘焙后的折线压平。
     /// </summary>
     public static class LaneFlattener
     {
@@ -66,6 +78,7 @@ namespace Ched.Core.Ongeki
             public int ColorId;
             public int Brightness;
             public List<LinePoint> Points = new List<LinePoint>();
+            public Dictionary<int, LinePoint> Controls = new Dictionary<int, LinePoint>();
             public List<Tuple<ILineHost, LineKind, int>> Keys = new List<Tuple<ILineHost, LineKind, int>>();
         }
 
@@ -82,10 +95,15 @@ namespace Ched.Core.Ongeki
             }
         }
 
-        public static LaneFlattenResult Flatten(NoteCollection notes)
+        /// <param name="keepCurves">
+        /// 为 true 时（OngekiFumenEditor 格式）未烘焙的曲线 Slide 只写非曲线节点，并给能用一个控制点精确表示的段记下控制点（<see cref="FlatLane.Controls"/>）；
+        /// 为 false 时曲线 Slide 按烘焙后的折线压平。
+        /// </param>
+        public static LaneFlattenResult Flatten(NoteCollection notes, bool keepCurves = false)
         {
             var result = new LaneFlattenResult();
             var pieces = new List<Piece>();
+            int bakedSegments = 0;
 
             // Slide
             foreach (var slide in notes.Slides)
@@ -93,13 +111,20 @@ namespace Ched.Core.Ongeki
                 if (slide.StepNotes.Count == 0) continue;
                 if (slide.IsBindingDisabled)
                 {
-                    result.Warnings.Add(string.Format("曲线 / Fit 的 SLIDE 没有被烘焙，已忽略（tick {0}）", slide.StartTick));
+                    result.Warnings.Add(string.Format("Fit 的 SLIDE 没有被烘焙，已忽略（tick {0}）", slide.StartTick));
                     continue;
                 }
                 // 缺少的颜色（MissingColor）不导出
                 foreach (var kind in new[] { LineKind.LeftSide, LineKind.RightSide, LineKind.Red, LineKind.Green, LineKind.Blue }.Where(slide.HasLine))
-                    AddHostLine(pieces, slide, kind, 0);
+                {
+                    if (keepCurves && slide.HasCurveHandles)
+                        AddCurvedSlideLine(pieces, slide, kind, ref bakedSegments);
+                    else
+                        AddHostLine(pieces, slide, kind, 0);
+                }
             }
+            if (bakedSegments > 0)
+                result.Warnings.Add(string.Format("{0} 段曲线无法用一个控制点精确表示（前后节点宽度不同、一段内有多个控制点等），已按烘焙后的折线导出。", bakedSegments));
 
             // PATTERN HOLD（Ongeki Check 没有替换的）
             foreach (var hold in notes.Holds.Where(p => p.Variant != HoldVariant.Normal))
@@ -152,6 +177,8 @@ namespace Ched.Core.Ongeki
             {
                 var lane = new FlatLane { RecordId = id++, Type = piece.Type, ColorId = piece.ColorId, Brightness = piece.Brightness };
                 lane.Points.AddRange(piece.Points);
+                foreach (var control in piece.Controls)
+                    lane.Controls[control.Key] = control.Value;
                 lane.Keys.AddRange(piece.Keys);
                 result.Lanes.Add(lane);
                 foreach (var key in piece.Keys)
@@ -173,6 +200,108 @@ namespace Ched.Core.Ongeki
             piece.Keys.Add(Tuple.Create(host, kind, ordinal));
             pieces.Add(piece);
             return true;
+        }
+
+        private static void AddCurvedSlideLine(List<Piece> pieces, Slide slide, LineKind kind, ref int bakedSegments)
+        {
+            int baked;
+            var nodes = GetCurveNodes(slide, kind, out baked);
+            bakedSegments += baked;
+            if (nodes.Count < 2) return;
+            var piece = new Piece { Type = ToType(kind) };
+            foreach (var node in nodes)
+            {
+                piece.Points.Add(new LinePoint(node.Tick, node.Position));
+                if (node.Control.HasValue) piece.Controls[node.Tick] = node.Control.Value;
+            }
+            piece.Keys.Add(Tuple.Create((ILineHost)slide, kind, 0));
+            pieces.Add(piece);
+        }
+
+        /// <summary>
+        /// 保留曲线时 slide 上 kind 这条线的节点：起点与非曲线节点（可见与否均可），按 tick 升序。
+        /// 两个节点之间的曲线控制点能用一个贝塞尔控制点精确表示时记在段终点上（<see cref="CurveNode.Control"/>）；
+        /// 不能时（前后节点宽度不同、一段内有多个控制点、Edge 的中线等）插入烘焙后的折线点，并计入 bakedSegments。
+        /// kind 为 Green 时就是 Slide 的水平中心（激光也用它）。
+        /// </summary>
+        public static List<CurveNode> GetCurveNodes(Slide slide, LineKind kind, out int bakedSegments)
+        {
+            bakedSegments = 0;
+            var nodes = new List<CurveNode> { CreateNode(slide.StartTick, kind, slide.StartLaneIndex, slide.StartWidth, null) };
+            var baked = slide.GetBakedSteps();
+            Slide.TapBase prev = slide.StartNote;
+            var handles = new List<Slide.StepTap>();
+            foreach (var step in slide.StepNotes.OrderBy(p => p.TickOffset))
+            {
+                // 与 BakeCurves 相同：控制点属于它前后最近的两个非曲线节点之间的那一段
+                if (step.IsCurve)
+                {
+                    handles.Add(step);
+                    continue;
+                }
+                LinePoint? control = null;
+                bool exact = handles.Count == 0 || (handles.Count == 1 && TryGetControl(kind, prev, step, handles[0], out control));
+                if (!exact)
+                {
+                    bakedSegments++;
+                    foreach (var p in baked.Where(p => p.Tick > prev.Tick && p.Tick < step.Tick))
+                        nodes.Add(CreateNode(p.Tick, kind, p.LaneIndex, p.Width, null));
+                }
+                nodes.Add(CreateNode(step.Tick, kind, step.LaneIndex, step.Width, control));
+                prev = step;
+                handles.Clear();
+            }
+            return nodes;
+        }
+
+        private static CurveNode CreateNode(int tick, LineKind kind, int laneIndex, int width, LinePoint? control)
+        {
+            return new CurveNode { Tick = tick, Position = LinePosition(kind, laneIndex, width), Width = width, Control = control };
+        }
+
+        /// <summary>Slide 上 kind 这条线的横向位置：红 / 左墙在左缘，蓝 / 右墙在右缘，绿在中心。</summary>
+        private static float LinePosition(LineKind kind, float laneIndex, float width)
+        {
+            if (kind == LineKind.Red || kind == LineKind.LeftSide) return laneIndex;
+            if (kind == LineKind.Blue || kind == LineKind.RightSide) return laneIndex + width;
+            return laneIndex + width / 2f;
+        }
+
+        /// <summary>
+        /// prev 与 next 之间只有一个控制点 handle 时，kind 这条线能否写成一个贝塞尔控制点（与 BakeCurves 的结果一致）。
+        /// 能时返回 true，control 为控制点（这条线在这一段是直线时为 null）。
+        /// </summary>
+        private static bool TryGetControl(LineKind kind, Slide.TapBase prev, Slide.TapBase next, Slide.StepTap handle, out LinePoint? control)
+        {
+            control = null;
+            bool isLeft = kind == LineKind.Red || kind == LineKind.LeftSide;
+            bool isRight = kind == LineKind.Blue || kind == LineKind.RightSide;
+            switch (handle.CurveType)
+            {
+                case SlideCurveType.Edge when handle.LaneIndexOffset != 0:
+                    // 只弯曲一条边（手柄在起点右侧为右边），另一条边在前后节点间走直线，中线两者都不是
+                    bool rightSide = handle.LaneIndexOffset > 0;
+                    if (rightSide ? isRight : isLeft)
+                    {
+                        control = new LinePoint(handle.Tick, rightSide ? handle.LaneIndex + handle.Width : handle.LaneIndex);
+                        return true;
+                    }
+                    return rightSide ? isLeft : isRight;
+
+                case SlideCurveType.Symmetry:
+                    // 右缘 = 2 × 中心 − 左缘：前后节点本身也对称时，蓝线是左缘曲线的镜像，绿线在中心不动
+                    int lanes = Constants.LanesCount;
+                    if (2 * prev.LaneIndex + prev.Width != lanes || 2 * next.LaneIndex + next.Width != lanes) return false;
+                    if (isLeft) control = new LinePoint(handle.Tick, handle.LaneIndex);
+                    else if (isRight) control = new LinePoint(handle.Tick, lanes - handle.LaneIndex);
+                    return true;
+
+                default:
+                    // Curve / Function：左缘按贝塞尔、宽度固定为前一节点的宽度，所以前后宽度相同时三条线都是平移的同一条曲线
+                    if (prev.Width != next.Width) return false;
+                    control = new LinePoint(handle.Tick, LinePosition(kind, handle.LaneIndex, prev.Width));
+                    return true;
+            }
         }
 
         private static void AddCrush(List<Piece> pieces, Crush crush)
@@ -227,6 +356,8 @@ namespace Ched.Core.Ongeki
                     if (otherEnds || otherStarts) continue;
 
                     a.Points.AddRange(b.Points.Skip(1));
+                    foreach (var control in b.Controls)
+                        a.Controls[control.Key] = control.Value;
                     a.Keys.AddRange(b.Keys);
                     pieces.Remove(b);
                     merged = true;

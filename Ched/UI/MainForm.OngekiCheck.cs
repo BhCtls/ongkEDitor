@@ -57,12 +57,13 @@ namespace Ched.UI
 
         /// <summary>
         /// 检查场地（变体 Slide）：同一时间内只能有一个场地。时间区间相交时返回 warning 文本。
+        /// 只有一侧墙的场地 Slide 不构成场地，不参与检查。
         /// </summary>
         public List<string> CheckFieldOverlap()
         {
             var warnings = new List<string>();
             var fields = NoteView.Notes.Slides
-                .Where(s => s.IsField && s.StepNotes.Count > 0)
+                .Where(s => s.IsField && !s.IsSingleWall && s.StepNotes.Count > 0)
                 .Select(s => new { Slide = s, Start = s.StartTick, End = s.StartTick + s.GetDuration() })
                 .OrderBy(p => p.Start)
                 .ToList();
@@ -85,17 +86,11 @@ namespace Ched.UI
             var operations = new List<Operations.IOperation>();
             int removedChip = 0, removedLong = 0;
 
+            // 曲线 Slide 的线位置取自烘焙后的曲线（与烘焙结果相同），按普通宿主判断即可
             bool isOnLine(LineBoundNote note, int tick)
             {
                 if (note.Host == null || !hosts.Contains(note.Host)) return false;
-                if (note.TryGetPosition(tick, out _)) return true;
-                // 曲线 Slide 在烘焙前不提供线的位置（禁止绑定），但烘焙后的折线覆盖同一时间段、同样的线，
-                // 这里按时间范围判断，否则烘焙前就会把它上面的音符全删掉
-                if (note.Host is Slide slide && !slide.IsFit && slide.StepNotes.Any(p => p.IsCurve))
-                    return note.Ordinal == 0
-                        && slide.HasLine(note.Color)
-                        && tick >= slide.StartTick && tick <= slide.StartTick + slide.GetDuration();
-                return false;
+                return note.TryGetPosition(tick, out _);
             }
 
             foreach (var chip in notes.LineChips.ToList())
@@ -119,6 +114,44 @@ namespace Ched.UI
                 CommitChanges();
                 messages.Insert(0, string.Format("Removed {0} CHIP/LONG off their lines (CHIP:{1}, LONG:{2}).",
                     operations.Count, removedChip, removedLong));
+            }
+            return messages;
+        }
+
+        /// <summary>
+        /// 把 exside 区间裁剪到宿主（场地 Slide / Pattern）的时间范围内，去掉完全落在外面的区间并合并相接的区间（可撤销）。
+        /// v2.3 以前区间以绝对 tick 保存，移动 / 粘贴宿主后会留在原处，导出时被忽略且无法用 EX 工具点掉。
+        /// </summary>
+        private List<string> CleanExSideRanges()
+        {
+            var messages = new List<string>();
+            var notes = NoteView.Notes;
+            var operations = new List<Operations.IOperation>();
+            int changed = 0;
+
+            var hosts = notes.Slides.Where(s => s.StepNotes.Count > 0)
+                .Select(s => Tuple.Create((IExSideHost)s, s.StartTick + s.GetDuration()))
+                .Concat(notes.Holds.Select(h => Tuple.Create((IExSideHost)h, h.StartTick + h.Duration)));
+            foreach (var item in hosts)
+            {
+                var host = item.Item1;
+                foreach (var side in ExSideHelper.Walls)
+                {
+                    var before = host.GetExSideRanges(side);
+                    if (before.Count == 0) continue;
+                    var after = ExSideHelper.Clip(before, host.StartTick, item.Item2);
+                    int stale = before.Count(r => !after.Any(p => p.StartTick == r.StartTick && p.EndTick == r.EndTick));
+                    if (stale == 0 && after.Count == before.Count) continue;
+                    changed += stale;
+                    operations.Add(new Operations.ChangeExSideOperation(host, side, before, after, "清理失效的 EX 墙"));
+                }
+            }
+
+            if (operations.Count > 0)
+            {
+                OperationManager.InvokeAndPush(new Operations.CompositeOperation("清理失效的 EX 墙", operations));
+                CommitChanges();
+                messages.Add(string.Format("清理了 {0} 段失效的 EX 墙（超出所在墙的时间范围）。", changed));
             }
             return messages;
         }
@@ -158,9 +191,8 @@ namespace Ched.UI
 
                 // Pattern 墙上的 exside 原样带到生成的场地 Slide 上（同样是 LeftSide/RightSide 两侧墙）。
                 // result.Field 是刚创建、尚未加入谱面的新对象，这里直接赋值不需要可撤销操作。
-                foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
-                    foreach (var range in hold.GetExSideRanges(side))
-                        result.Field.ToggleExSide(side, range.StartTick, range.EndTick);
+                foreach (var side in ExSideHelper.Walls)
+                    result.Field.SetExSideRanges(side, hold.GetExSideRanges(side));
 
                 // 绑定在 PATTERN 上的 chip / long 改绑到生成的场地(墙)与 Slide(红绿蓝)上。
                 // 必须排在删除 HOLD 之前，否则会被当作 HOLD 的附属音符一起移走。
@@ -216,7 +248,9 @@ namespace Ched.UI
         /// </summary>
         public bool C2SCheck()
         {
-            // 先替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
+            // 先清理失效的 exside 区间（排在 HOLD 替换之前：替换会把 Pattern 的区间原样带到场地 Slide 上）
+            var exSideMessages = CleanExSideRanges();
+            // 再替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
             var variantMessages = ReplaceHoldVariants();
             // 没有子弹的 DAMAGE 补一颗默认子弹（不产生提示消息）
             GenerateDefaultBullets();
@@ -259,6 +293,7 @@ namespace Ched.UI
 
             messages.InsertRange(0, lineBoundMessages);
             messages.InsertRange(0, variantMessages);
+            messages.InsertRange(0, exSideMessages);
 
             // 场地重叠仅为 warning，不阻止检查通过
             messages.AddRange(CheckFieldOverlap());

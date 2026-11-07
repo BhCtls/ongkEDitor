@@ -88,6 +88,7 @@ namespace Ched.UI
 
             AddEnumItem(menu, "(&T) Type", targets, p => p.ExTapType, (p, v) => p.ExTapType = v,
                 Enum.GetValues(typeof(ExTapType)).Cast<ExTapType>(), v => v.ToString(), "修改 BELL Type");
+            AddMirrorItem(menu, targets, (n, t) => n.ExTaps.AddRange(t));
             return true;
         }
 
@@ -99,6 +100,7 @@ namespace Ched.UI
 
             AddEnumItem(menu, "(&D) 方向", targets, p => p.Direction, (p, v) => p.Direction = v,
                 Enum.GetValues(typeof(FlickDirection)).Cast<FlickDirection>(), v => v.ToString(), "修改 FLICK 方向");
+            AddMirrorItem(menu, targets, (n, t) => n.Flicks.AddRange(t));
             return true;
         }
 
@@ -118,6 +120,7 @@ namespace Ched.UI
                 v => ApplyProperty("修改 DAMAGE PlaceOffset", targets, p => p.PlaceOffset, (p, x) => p.PlaceOffset = x, (int)Math.Round(v)));
             AddNumberItem(menu, "(&R) RandomOffset", targets, p => p.RandomOffset,
                 v => ApplyProperty("修改 DAMAGE RandomOffset", targets, p => p.RandomOffset, (p, x) => p.RandomOffset = x, (int)Math.Round(v)));
+            AddMirrorItem(menu, targets, (n, t) => n.Damages.AddRange(t));
             return true;
         }
 
@@ -135,6 +138,7 @@ namespace Ched.UI
                 v => ApplyBulletChange("修改 BULLET Speed", targets, p => p.Speed = v));
             AddNumberItem(menu, "(&O) Offset", targets, p => p.LaneOffset,
                 v => ApplyBulletChange("修改 BULLET Offset", targets, p => p.LaneOffset = (int)Math.Round(v)));
+            AddMirrorItem(menu, targets, (n, t) => n.Bullets.AddRange(t));
             return true;
         }
 
@@ -181,6 +185,11 @@ namespace Ched.UI
 
             AddEnumItem(menu, "(&X) EX化", targets, p => p.IsEx, (p, v) => p.IsEx = v,
                 new[] { true, false }, v => v ? "开" : "关", "修改 EX化");
+            AddMirrorItem(menu, targets, (n, t) =>
+            {
+                n.LineChips.AddRange(t.OfType<LineChip>());
+                n.LineLongs.AddRange(t.OfType<LineLong>());
+            });
             return true;
         }
 
@@ -206,6 +215,7 @@ namespace Ched.UI
                 parent.DropDownItems.Add(item);
             }
             menu.Items.Add(parent);
+            AddMirrorItem(menu, targets, (n, t) => n.Lines.AddRange(t));
             return true;
         }
 
@@ -264,6 +274,7 @@ namespace Ched.UI
 
             AddEnumItem(menu, "(&V) 段落", targets, p => p.Variant, (p, v) => p.Variant = v,
                 Enum.GetValues(typeof(HoldVariant)).Cast<HoldVariant>(), HoldVariants.DisplayName, "修改 HOLD 段落", isEnabled);
+            AddMirrorItem(menu, targets, (n, t) => n.Holds.AddRange(t));
             return true;
         }
 
@@ -282,11 +293,21 @@ namespace Ched.UI
                     SlideMissingColors.All, SlideMissingColors.DisplayName, "修改 SLIDE 缺少颜色", isEnabled,
                     v => CreatePropertyMenuMissingColorIcon(v));
             }
+            if (variant == SlideVariant.Field)
+            {
+                // 墙上有 CHIP / LONG 或 EX 墙区间时不能去掉这面墙
+                bool isEnabled(SlideMissingColor v) => targets.All(p =>
+                    !Notes.GetBoundNotes(p).Any(q => SlideMissingColors.Lacks(v, q.Color))
+                    && ExSideHelper.Walls.All(side => !SlideMissingColors.Lacks(v, side) || p.GetExSideRanges(side).Count == 0));
+                AddEnumItem(menu, "(&M) 缺少墙", targets, p => p.MissingColor, (p, v) => p.MissingColor = v,
+                    SlideMissingColors.FieldValues, SlideMissingColors.WallDisplayName, "修改场地 SLIDE 缺少墙", isEnabled);
+            }
             if (variant == SlideVariant.Beam)
             {
                 AddNumberItem(menu, "(&O) ShootOffset", targets, p => p.BeamShootOffset,
                     v => ApplyProperty("修改 BEAM ShootOffset", targets, p => p.BeamShootOffset, (p, x) => p.BeamShootOffset = x, (int)Math.Round(v)));
             }
+            AddMirrorItem(menu, targets, (n, t) => n.Slides.AddRange(t));
             if (variant == SlideVariant.Normal || variant == SlideVariant.Field)
             {
                 AddPluginItem(menu, SlideProcessingTarget.Slide, note, targets, GetSelectedNotes().Slides,
@@ -435,6 +456,27 @@ namespace Ched.UI
                 }));
             }
             menu.Items.Add(parent);
+        }
+
+        /// <summary>
+        /// 一级菜单项「镜像」：与 Ctrl+M（<see cref="FlipSelectedNotes"/>）相同，按手上的种类执行。
+        /// 物件（CHIP / LONG / BULLET）只做配置镜像、宿主不动；轨道则完整镜像，宿主上的 CHIP / LONG、子弹一起镜像。
+        /// fill 把 targets 放进 NoteCollection 里对应的集合。
+        /// </summary>
+        private void AddMirrorItem<TNote>(ContextMenuStrip menu, IList<TNote> targets, Action<Core.NoteCollection, IList<TNote>> fill)
+        {
+            menu.Items.Add(new ToolStripMenuItem("(&F) 镜像", null, (s, e) =>
+            {
+                var notes = new Core.NoteCollection();
+                fill(notes, targets);
+                bool isObject = CurrentHand == HandKind.Object;
+                if (!isObject) AddRiders(notes);
+                // FlipNotes / MirrorObjects 会立即修改音符，返回的操作只入栈、不再执行一次
+                var op = isObject ? MirrorObjects(notes) : FlipNotes(notes);
+                if (op == null) return;
+                OperationManager.Push(op);
+                Invalidate();
+            }));
         }
 
         private static bool TryParseNumber(string text, out decimal value)

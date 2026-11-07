@@ -5,28 +5,60 @@ using System.Linq;
 namespace Ched.Core.Notes
 {
     /// <summary>
-    /// 墙壁被标记为 exside（导出为 LBK）的一段时间区间，覆盖 [StartTick, EndTick]。
-    /// 以绝对 tick 保存，因此曲线烘焙(BakeCurves)等不触碰宿主自身字段的操作不会影响它。
+    /// 墙壁被标记为 exside（导出为 LBK）的一段时间区间，覆盖 [StartTick, EndTick]（绝对 tick）。
+    /// 宿主内部以 <see cref="ExSideSpan"/>（相对宿主起点）保存，这里只是取出/写入时的值。
     /// </summary>
-    [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
     public class ExSideRange
     {
-        [Newtonsoft.Json.JsonProperty]
-        private int startTick;
-        [Newtonsoft.Json.JsonProperty]
-        private int endTick;
-
-        public int StartTick { get { return startTick; } set { startTick = value; } }
-        public int EndTick { get { return endTick; } set { endTick = value; } }
-
-        public ExSideRange()
-        {
-        }
+        public int StartTick { get; }
+        public int EndTick { get; }
 
         public ExSideRange(int startTick, int endTick)
         {
-            this.startTick = startTick;
-            this.endTick = endTick;
+            StartTick = startTick;
+            EndTick = endTick;
+        }
+    }
+
+    /// <summary>
+    /// 宿主内保存的 exside 区间：相对宿主 StartTick 的偏移，与 CHIP / LONG 一样随宿主移动、粘贴。
+    /// v2.3 以前以绝对 tick（startTick / endTick）保存，读入后由宿主换算（<see cref="ResolveLegacy"/>）。
+    /// </summary>
+    [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
+    public class ExSideSpan
+    {
+        [Newtonsoft.Json.JsonProperty]
+        private int startOffset;
+        [Newtonsoft.Json.JsonProperty]
+        private int endOffset;
+        [Newtonsoft.Json.JsonProperty("startTick", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        private int? legacyStartTick;
+        [Newtonsoft.Json.JsonProperty("endTick", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        private int? legacyEndTick;
+
+        public int StartOffset { get { return startOffset; } }
+        public int EndOffset { get { return endOffset; } }
+
+        public ExSideSpan()
+        {
+        }
+
+        public ExSideSpan(int startOffset, int endOffset)
+        {
+            this.startOffset = startOffset;
+            this.endOffset = endOffset;
+        }
+
+        /// <summary>旧格式（绝对 tick）读入后换算成相对 hostStartTick 的偏移。</summary>
+        public void ResolveLegacy(int hostStartTick)
+        {
+            if (legacyStartTick.HasValue && legacyEndTick.HasValue)
+            {
+                startOffset = legacyStartTick.Value - hostStartTick;
+                endOffset = legacyEndTick.Value - hostStartTick;
+            }
+            legacyStartTick = null;
+            legacyEndTick = null;
         }
     }
 
@@ -36,53 +68,109 @@ namespace Ched.Core.Notes
     /// </summary>
     public interface IExSideHost : ILineHost
     {
-        /// <summary>指定墙(LeftSide/RightSide)上标记为 exside 的区间（按 StartTick 升序，互不重叠）。</summary>
+        int StartTick { get; }
+
+        /// <summary>EX 工具按段切换 exside 时的分段点（升序）。</summary>
+        IEnumerable<int> GetExSideSegmentTicks();
+
+        /// <summary>指定墙(LeftSide/RightSide)上标记为 exside 的区间（绝对 tick，按 StartTick 升序，互不重叠）。</summary>
         IReadOnlyList<ExSideRange> GetExSideRanges(LineKind side);
 
+        /// <summary>用 ranges（绝对 tick）整体替换指定墙上的 exside 区间（会合并重叠、去掉空区间）。</summary>
+        void SetExSideRanges(LineKind side, IEnumerable<ExSideRange> ranges);
+
         /// <summary>
-        /// 切换 [startTick, endTick] 区间的 exside 状态：与现有区间完全相同就移除，否则添加。
+        /// 切换 [startTick, endTick] 区间的 exside 状态：已被现有区间完全覆盖就挖掉这一段，否则并入。
         /// </summary>
         void ToggleExSide(LineKind side, int startTick, int endTick);
     }
 
     public static class ExSideHelper
     {
-        /// <summary>list 是否已经存在与 [startTick,endTick] 完全相同的区间（即该段是否已是 exside）。</summary>
+        public static readonly LineKind[] Walls = { LineKind.LeftSide, LineKind.RightSide };
+
+        /// <summary>[startTick,endTick] 是否被 ranges 完全覆盖（即该段是否已是 exside）。</summary>
         public static bool Contains(IReadOnlyList<ExSideRange> ranges, int startTick, int endTick)
         {
-            return ranges.Any(p => p.StartTick == startTick && p.EndTick == endTick);
+            return Normalize(ranges).Any(p => p.StartTick <= startTick && p.EndTick >= endTick);
         }
 
-        /// <summary>切换：存在与 [startTick,endTick] 完全相同的区间就移除，不存在就按 StartTick 顺序插入。</summary>
-        public static void Toggle(List<ExSideRange> ranges, int startTick, int endTick)
+        /// <summary>按 StartTick 排序，合并重叠或首尾相接的区间，去掉长度不为正的区间。</summary>
+        public static List<ExSideRange> Normalize(IEnumerable<ExSideRange> ranges)
         {
-            int index = ranges.FindIndex(p => p.StartTick == startTick && p.EndTick == endTick);
-            if (index >= 0)
+            var result = new List<ExSideRange>();
+            foreach (var r in ranges.Where(p => p.StartTick < p.EndTick).OrderBy(p => p.StartTick))
             {
-                ranges.RemoveAt(index);
-                return;
+                var last = result.Count > 0 ? result[result.Count - 1] : null;
+                if (last != null && r.StartTick <= last.EndTick)
+                    result[result.Count - 1] = new ExSideRange(last.StartTick, Math.Max(last.EndTick, r.EndTick));
+                else
+                    result.Add(r);
             }
-            int insertAt = ranges.FindIndex(p => p.StartTick > startTick);
-            ranges.Insert(insertAt < 0 ? ranges.Count : insertAt, new ExSideRange(startTick, endTick));
+            return result;
         }
 
-        /// <summary>按比例整体缩放区间的 tick（TicksPerBeat 变化时）。</summary>
+        /// <summary>切换：[startTick,endTick] 已被完全覆盖就从 ranges 中挖掉，否则并入。</summary>
+        public static List<ExSideRange> Toggle(IReadOnlyList<ExSideRange> ranges, int startTick, int endTick)
+        {
+            if (startTick >= endTick) return Normalize(ranges);
+            if (Contains(ranges, startTick, endTick)) return Subtract(ranges, startTick, endTick);
+            return Normalize(ranges.Concat(new[] { new ExSideRange(startTick, endTick) }));
+        }
+
+        /// <summary>从 ranges 中挖掉 [startTick,endTick]。</summary>
+        public static List<ExSideRange> Subtract(IEnumerable<ExSideRange> ranges, int startTick, int endTick)
+        {
+            var result = new List<ExSideRange>();
+            foreach (var r in ranges)
+            {
+                if (r.EndTick <= startTick || r.StartTick >= endTick)
+                {
+                    result.Add(r);
+                    continue;
+                }
+                if (r.StartTick < startTick) result.Add(new ExSideRange(r.StartTick, startTick));
+                if (r.EndTick > endTick) result.Add(new ExSideRange(endTick, r.EndTick));
+            }
+            return Normalize(result);
+        }
+
+        /// <summary>把 ranges 裁剪到 [fromTick, toTick]，完全落在外面的区间去掉。</summary>
+        public static List<ExSideRange> Clip(IEnumerable<ExSideRange> ranges, int fromTick, int toTick)
+        {
+            return Normalize(ranges.Select(r => new ExSideRange(Math.Max(r.StartTick, fromTick), Math.Min(r.EndTick, toTick))));
+        }
+
+        /// <summary>保存的偏移区间 → 绝对 tick。</summary>
+        public static IReadOnlyList<ExSideRange> ToRanges(IEnumerable<ExSideSpan> spans, int hostStartTick)
+        {
+            return spans.Select(p => new ExSideRange(hostStartTick + p.StartOffset, hostStartTick + p.EndOffset)).ToList();
+        }
+
+        /// <summary>绝对 tick → 保存用的偏移区间（合并重叠、去掉空区间）。</summary>
+        public static List<ExSideSpan> ToSpans(IEnumerable<ExSideRange> ranges, int hostStartTick)
+        {
+            return Normalize(ranges).Select(p => new ExSideSpan(p.StartTick - hostStartTick, p.EndTick - hostStartTick)).ToList();
+        }
+
+        /// <summary>按比例整体缩放区间的 tick（TicksPerBeat 变化时）。须在宿主 StartTick 缩放之后调用：只缩放相对偏移。</summary>
         public static void ScaleTicks(IExSideHost host, double factor)
         {
-            foreach (var side in new[] { LineKind.LeftSide, LineKind.RightSide })
+            foreach (var side in Walls)
             {
-                var ranges = host.GetExSideRanges(side).ToList();
+                var ranges = host.GetExSideRanges(side);
                 if (ranges.Count == 0) continue;
-                // Toggle 是自身的逆操作：先把旧区间（一定存在）逐个移除，再按缩放后的 tick 加回
-                foreach (var r in ranges) host.ToggleExSide(side, r.StartTick, r.EndTick);
-                foreach (var r in ranges) host.ToggleExSide(side, (int)(r.StartTick * factor), (int)(r.EndTick * factor));
+                int start = host.StartTick;
+                host.SetExSideRanges(side, ranges.Select(r => new ExSideRange(
+                    start + (int)((r.StartTick - start) * factor),
+                    start + (int)((r.EndTick - start) * factor))).ToList());
             }
         }
 
-        /// <summary>原样复制一份区间列表（深拷贝 ExSideRange）。</summary>
-        public static List<ExSideRange> Clone(IReadOnlyList<ExSideRange> ranges)
+        /// <summary>原样复制一份保存的区间列表（深拷贝 ExSideSpan）。</summary>
+        public static List<ExSideSpan> Clone(IEnumerable<ExSideSpan> spans)
         {
-            return ranges.Select(p => new ExSideRange(p.StartTick, p.EndTick)).ToList();
+            return spans.Select(p => new ExSideSpan(p.StartOffset, p.EndOffset)).ToList();
         }
     }
 }

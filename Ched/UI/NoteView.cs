@@ -543,41 +543,12 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// ベジェ曲線の補間点をセグメントごとに計算します。
-        /// 各非曲線端点（可視・不可視を問わない）間で、その間に配置された IsCurve 制御点を用いて
-        /// De Casteljau アルゴリズムによりベジェ補間を行います。
-        /// </summary>
-        /// <param name="allStepTaps">スライドの全 StepTap リスト</param>
-        /// <returns>全セグメントのベジェ補間点を連結したリスト（オフセット座標）</returns>
-        public List<SlideStepElement> CalculateBezierPoints(List<Slide.StepTap> allStepTaps, int startLaneIndex, int startWidth)
-        {
-            // 再利用：Slide.BakeCurves と同じベジェ補間＋簡略化パイプラインを使う
-            var slide = new Slide();
-            slide.SetPosition(startLaneIndex, startWidth);
-            foreach (var s in allStepTaps)
-            {
-                // StepTap 自体は他と共有しないので、一時的に親を変えても問題ない
-                var step = new Slide.StepTap(slide);
-                step.TickOffset = s.TickOffset;
-                step.IsVisible = s.IsVisible;
-                step.CurveType = s.CurveType;
-                step.SetPosition(s.LaneIndexOffset, s.WidthChange);
-                slide.StepNotes.Add(step);
-            }
-            var baked = slide.BakeCurves();
-            return baked.Select(p => new SlideStepElement
-            {
-                Point = new PointF(p.LaneIndexOffset, p.TickOffset),
-                Width = p.WidthChange
-            }).ToList();
-        }
-
-        /// <summary>
         /// Slide の曲線をベイクした結果（絶対Tick/Lane/Width、Tick昇順）。スクロール・ズームでは無効化されない。
+        /// ベイク自体は <see cref="Slide.GetBakedSteps"/> がキャッシュしている（バインド音符の位置・エクスポートと同じ結果）。
         /// </summary>
         private sealed class BakedCurve
         {
-            public long Signature;
+            public IReadOnlyList<Slide.StepTap> Source;
             public int[] Ticks;
             public float[] Lanes;
             public float[] Widths;
@@ -585,46 +556,22 @@ namespace Ched.UI
 
         private readonly ConditionalWeakTable<Slide, BakedCurve> bakedCurves = new ConditionalWeakTable<Slide, BakedCurve>();
 
-        private static long GetCurveSignature(Slide slide)
-        {
-            unchecked
-            {
-                long h = 17;
-                h = h * 31 + slide.StartTick;
-                h = h * 31 + slide.StartLaneIndex;
-                h = h * 31 + slide.StartWidth;
-                foreach (var s in slide.StepNotes)
-                {
-                    h = h * 31 + s.TickOffset;
-                    h = h * 31 + s.LaneIndexOffset;
-                    h = h * 31 + s.WidthChange;
-                    h = h * 31 + (int)s.CurveType;
-                    h = h * 31 + (s.IsVisible ? 1 : 0);
-                }
-                return h;
-            }
-        }
-
         private BakedCurve GetBakedCurve(Slide slide)
         {
-            long sig = GetCurveSignature(slide);
+            var steps = slide.GetBakedSteps();
             BakedCurve c;
-            if (bakedCurves.TryGetValue(slide, out c) && c.Signature == sig) return c;
+            if (bakedCurves.TryGetValue(slide, out c) && c.Source == steps) return c;
 
-            // BakeCurves の出力は Tick 順ではないため、ここで一度だけ整列する
-            var pts = CalculateBezierPoints(slide.StepNotes.OrderBy(p => p.TickOffset).ToList(), slide.StartLaneIndex, slide.StartWidth)
-                .OrderBy(p => p.Point.Y)
-                .ToList();
-            int n = pts.Count + 1;
-            c = new BakedCurve { Signature = sig, Ticks = new int[n], Lanes = new float[n], Widths = new float[n] };
+            int n = steps.Count + 1;
+            c = new BakedCurve { Source = steps, Ticks = new int[n], Lanes = new float[n], Widths = new float[n] };
             c.Ticks[0] = slide.StartTick;
             c.Lanes[0] = slide.StartLaneIndex;
             c.Widths[0] = slide.StartWidth;
-            for (int i = 0; i < pts.Count; i++)
+            for (int i = 0; i < steps.Count; i++)
             {
-                c.Ticks[i + 1] = slide.StartTick + (int)pts[i].Point.Y;
-                c.Lanes[i + 1] = slide.StartLaneIndex + pts[i].Point.X;
-                c.Widths[i + 1] = slide.StartWidth + pts[i].Width;
+                c.Ticks[i + 1] = steps[i].Tick;
+                c.Lanes[i + 1] = steps[i].LaneIndex;
+                c.Widths[i + 1] = steps[i].Width;
             }
             bakedCurves.Remove(slide);
             bakedCurves.Add(slide, c);
@@ -1957,8 +1904,7 @@ namespace Ched.UI
                             int segStart, segEnd;
                             if (TryGetSegmentAt(wallHost, exTick, out segStart, out segEnd))
                             {
-                                wallHost.ToggleExSide(wallSide, segStart, segEnd);
-                                OperationManager.Push(new ToggleExSideOperation(wallHost, wallSide, segStart, segEnd));
+                                OperationManager.Push(ChangeExSideOperation.Toggle(wallHost, wallSide, segStart, segEnd));
                                 Invalidate();
                             }
                         }
@@ -2734,7 +2680,7 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 场地 Slide / Pattern 的墙上标记为 exside 的区间：半透明金色粗线，上面叠一条墙本身颜色的细线。
+        /// 场地 Slide / Pattern 的墙上标记为 exside 的区间：在墙壁线的位置盖一条更亮、更宽 1px 的线（<see cref="NoteGraphics.DrawExWall"/>）。
         /// </summary>
         private void DrawExSideOverlays(DrawingContext dc, int tailTick)
         {
@@ -2764,13 +2710,7 @@ namespace Ched.UI
                         }
                         if (points.Count < 2) continue;
 
-                        var line = points.ToArray();
-                        using (var exPen = new Pen(NoteGraphics.ExEdgeColor, Math.Max(2.5f, ShortNoteHeight * 0.5f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        using (var wallPen = new Pen(GetLineKindColor(side, Color.White), Math.Max(1f, ShortNoteHeight * 0.25f)) { LineJoin = LineJoin.Round })
-                        {
-                            g.DrawLines(exPen, line);
-                            g.DrawLines(wallPen, line);
-                        }
+                        dc.DrawExWall(points.ToArray(), side == LineKind.RightSide, ShortNoteHeight, BorderThickness);
                     }
                 }
             }
@@ -3511,7 +3451,7 @@ namespace Ched.UI
             g.DrawXorRectangle(PenStyles.Dot, g.Transform.TransformPoint(selectedRect.Location), g.Transform.TransformPoint(selectedRect.Location + selectedRect.Size));
         }
 
-        /// <summary>chip / long 可以绑定的宿主：Slide（曲线除外）、PATTERN、Line。</summary>
+        /// <summary>chip / long 可以绑定的宿主：Slide（Fit 除外，曲线 Slide 沿烘焙后的曲线）、PATTERN、Line。</summary>
         private IEnumerable<ILineHost> GetLineHosts()
         {
             return Notes.Slides.Where(p => !p.IsBindingDisabled).Cast<ILineHost>()
@@ -3525,7 +3465,7 @@ namespace Ched.UI
             return LineHostHelper.TryFindNearestLine(GetLineHosts(), tick, scorePos.X / (UnitLaneWidth + BorderThickness), 1.5f, out line);
         }
 
-        /// <summary>可以有 exside 标记的墙的宿主：场地 Slide（曲线除外）与 Pattern(变体 HOLD)。LINE 的墙暂不支持。</summary>
+        /// <summary>可以有 exside 标记的墙的宿主：场地 Slide（Fit 除外）与 Pattern(变体 HOLD)。LINE 的墙暂不支持。</summary>
         private IEnumerable<IExSideHost> GetExSideHosts()
         {
             return Notes.Slides.Where(p => p.IsField && !p.IsBindingDisabled).Cast<IExSideHost>()
@@ -3558,12 +3498,12 @@ namespace Ched.UI
         }
 
         /// <summary>
-        /// 宿主 host 上，tick 落在相邻哪两个 break tick 之间（Pattern 只有起止两个节点，即整段长度）。
+        /// 宿主 host 上，tick 落在相邻哪两个分段点之间（Pattern 只有起止两个节点，即整段长度；曲线 Slide 按非曲线节点分段）。
         /// 没有落在任何一段里（tick 超出宿主的时间范围）时返回 false。
         /// </summary>
-        private static bool TryGetSegmentAt(ILineHost host, int tick, out int startTick, out int endTick)
+        private static bool TryGetSegmentAt(IExSideHost host, int tick, out int startTick, out int endTick)
         {
-            var ticks = host.GetLineBreakTicks().Distinct().OrderBy(t => t).ToList();
+            var ticks = host.GetExSideSegmentTicks().Distinct().OrderBy(t => t).ToList();
             for (int i = 0; i < ticks.Count - 1; i++)
             {
                 if (tick >= ticks[i] && tick <= ticks[i + 1])
@@ -4426,7 +4366,7 @@ namespace Ched.UI
             var wallSegments = new List<Tuple<IExSideHost, LineKind, int, int>>();
             foreach (var host in GetExSideHosts())
             {
-                var ticks = host.GetLineBreakTicks().Distinct().OrderBy(t => t).ToList();
+                var ticks = host.GetExSideSegmentTicks().Distinct().OrderBy(t => t).ToList();
                 for (int i = 0; i < ticks.Count - 1; i++)
                 {
                     int segStart = ticks[i], segEnd = ticks[i + 1];
@@ -4458,8 +4398,7 @@ namespace Ched.UI
             {
                 bool isOn = ExSideHelper.Contains(seg.Item1.GetExSideRanges(seg.Item2), seg.Item3, seg.Item4);
                 if (isOn == targetOn) continue;
-                seg.Item1.ToggleExSide(seg.Item2, seg.Item3, seg.Item4);
-                ops.Add(new ToggleExSideOperation(seg.Item1, seg.Item2, seg.Item3, seg.Item4));
+                ops.Add(ChangeExSideOperation.Toggle(seg.Item1, seg.Item2, seg.Item3, seg.Item4));
             }
 
             if (ops.Count == 0) return;
