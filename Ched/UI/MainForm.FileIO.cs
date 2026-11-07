@@ -227,6 +227,9 @@ namespace Ched.UI
             {
                 var book = plugin.Import(args);
                 LoadBook(book);
+                // 工程文件里带的音乐（LoadBook 会把音源重置为空）
+                if (!string.IsNullOrEmpty(args.MusicFilePath))
+                    CurrentMusicSource = new SoundSource(args.MusicFilePath, 0);
                 message = ErrorStrings.ImportComplete;
                 hasError = false;
             }

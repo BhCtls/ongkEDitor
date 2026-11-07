@@ -32,7 +32,7 @@ namespace Ched.UI
 
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read))
                 {
-                    var args = new ScoreBookImportPluginArgs(stream);
+                    var args = new ScoreBookImportPluginArgs(stream, path);
                     HandleImport(p, args);
                 }
             })).ToArray();

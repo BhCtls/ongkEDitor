@@ -393,7 +393,7 @@ namespace Ched.Core.Notes
         private List<Tuple<int, float, float>> GetLineGeometry()
         {
             var points = new List<Tuple<int, float, float>> { Tuple.Create(StartTick, (float)StartLaneIndex, (float)StartWidth) };
-            IEnumerable<StepTap> steps = HasCurveHandles && !IsFit ? GetBakedSteps() : StepNotes.OrderBy(p => p.TickOffset);
+            IEnumerable<StepTap> steps = HasCurveHandles && !IsFit ? (IEnumerable<StepTap>)GetBakedSteps() : StepNotes.OrderBy(p => p.TickOffset);
             points.AddRange(steps.Select(p => Tuple.Create(p.Tick, (float)p.LaneIndex, (float)p.Width)));
             return points;
         }

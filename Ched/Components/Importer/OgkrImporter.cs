@@ -748,12 +748,12 @@ namespace Ched.Components.Importer
                             int width = prevRight - prevLeft;
                             if (cr - cl == width && nextRight - nextLeft == width)
                             {
-                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, width, false, SlideCurveType.Curve);
+                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, width, true, SlideCurveType.Curve);
                                 handled = true;
                             }
                             else if (cl + cr == lanes && prevLeft + prevRight == lanes && nextLeft + nextRight == lanes)
                             {
-                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, cr - cl, false, SlideCurveType.Symmetry);
+                                slide.AddStep(lc[0].Tick - slide.StartTick, cl, cr - cl, true, SlideCurveType.Symmetry);
                                 handled = true;
                             }
                         }
@@ -765,12 +765,12 @@ namespace Ched.Components.Importer
                             if (rc != null)
                             {
                                 int handleLane = slide.StartLaneIndex + 1;
-                                slide.AddStep(c.Tick - slide.StartTick, handleLane, cx - handleLane, false, SlideCurveType.Edge);
+                                slide.AddStep(c.Tick - slide.StartTick, handleLane, cx - handleLane, true, SlideCurveType.Edge);
                                 handled = true;
                             }
                             else if (cx < slide.StartLaneIndex)
                             {
-                                slide.AddStep(c.Tick - slide.StartTick, cx, 1, false, SlideCurveType.Edge);
+                                slide.AddStep(c.Tick - slide.StartTick, cx, 1, true, SlideCurveType.Edge);
                                 handled = true;
                             }
                         }
@@ -850,7 +850,7 @@ namespace Ched.Components.Importer
                     {
                         if (controls.Count == 1 && controls[0].Tick > t0 && controls[0].Tick < t1)
                         {
-                            slide.AddStep(controls[0].Tick - slide.StartTick, RoundLane(controls[0].Position, ref unused) - offset, width, false, SlideCurveType.Curve);
+                            slide.AddStep(controls[0].Tick - slide.StartTick, RoundLane(controls[0].Position, ref unused) - offset, width, true, SlideCurveType.Curve);
                         }
                         else
                         {
@@ -1130,7 +1130,7 @@ namespace Ched.Components.Importer
             int unused = 0;
             for (int j = 0; j < controls.Count; j++)
             {
-                slide.AddStep(controls[j].Tick - slide.StartTick, RoundLane(controls[j].Position - width / 2f, ref unused), width, false, SlideCurveType.Curve);
+                slide.AddStep(controls[j].Tick - slide.StartTick, RoundLane(controls[j].Position - width / 2f, ref unused), width, true, SlideCurveType.Curve);
                 if (j < mids.Count)
                     slide.AddStep(mids[j].Tick - slide.StartTick, RoundLane(mids[j].Position - width / 2f, ref unused), width, false);
             }
@@ -1145,7 +1145,8 @@ namespace Ched.Components.Importer
         {
             foreach (var row in GetRows(sections, "BELL"))
             {
-                if (row.Tag != "BEL")
+                // OngekiFumenEditor 把带自定义子弹参数的 BELL 写成 [CUSTOM_BEL] T X 参数…，时间与位置的字段与 BEL 相同（参数不导入）
+                if (row.Tag != "BEL" && row.Tag != "[CUSTOM_BEL]" && row.Tag != "CUSTOM_BEL")
                 {
                     Ignore(row);
                     continue;

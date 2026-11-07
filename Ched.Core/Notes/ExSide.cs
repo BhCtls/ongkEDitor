@@ -68,8 +68,6 @@ namespace Ched.Core.Notes
     /// </summary>
     public interface IExSideHost : ILineHost
     {
-        int StartTick { get; }
-
         /// <summary>EX 工具按段切换 exside 时的分段点（升序）。</summary>
         IEnumerable<int> GetExSideSegmentTicks();
 
