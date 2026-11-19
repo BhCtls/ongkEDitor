@@ -206,6 +206,8 @@ namespace Ched.Components.Exporter
             {
                 // 激光不是 C2S 的 Slide：只写入图片用 C2S，由 MarisaChartImageExporter 识别
                 if (slide.IsBeam && !imageColors) continue;
+                // 彩色线（CLS）不是 C2S 的 Slide
+                if (slide.IsColorful) continue;
                 var steps = slide.StepNotes.OrderBy(s => s.TickOffset).ToList();
                 int tempTick = slide.StartTick;
                 int tempLaneIndex = slide.StartLaneIndex;

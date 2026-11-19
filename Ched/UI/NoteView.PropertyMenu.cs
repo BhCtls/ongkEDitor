@@ -8,6 +8,7 @@ using System.Windows.Forms;
 
 using Ched.Core;
 using Ched.Core.Notes;
+using Ched.Core.Ongeki;
 using Ched.Drawing;
 using Ched.Plugins;
 using Ched.UI.Operations;
@@ -190,6 +191,21 @@ namespace Ched.UI
                 n.LineChips.AddRange(t.OfType<LineChip>());
                 n.LineLongs.AddRange(t.OfType<LineLong>());
             });
+            // 插件（静音等）处理这些 CHIP / LONG 所在的 Slide
+            IEnumerable<(int Tick, int LaneIndex, int Width)> boundNodes(LineBoundNote q)
+            {
+                var ticks = q is LineLong l ? new[] { l.StartTick, l.EndTick } : new[] { ((LineChip)q).Tick };
+                foreach (int t in ticks)
+                {
+                    float position;
+                    if (q.TryGetPosition(t, out position)) yield return (t, (int)Math.Floor(position), 1);
+                }
+            }
+            if (targets.All(q => boundNodes(q).Any()))
+            {
+                AddPluginItem(menu, SlideProcessingTarget.LineBound, note, targets, selectedSameKind, boundNodes,
+                    GetTickFromYPosition(scorePos.Y), t => t.Select(q => q.Host).OfType<Slide>().Distinct().ToList());
+            }
             return true;
         }
 
@@ -207,30 +223,42 @@ namespace Ched.UI
             foreach (LineKind kind in Enum.GetValues(typeof(LineKind)))
             {
                 var value = kind;
-                string name = kind == LineKind.Other ? "Other (自定义颜色…)" : kind.ToString();
-                var item = new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") " + name.Replace("&", "&&"),
+                if (kind == LineKind.Other)
+                {
+                    // 彩色线：颜色只能从 OngekiColors 的 20 色中选（所见即导出）；彩色线不能绑定 CHIP / LONG
+                    var other = new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") Colorful",
+                        CreatePropertyMenuSwatch(GetLineKindColor(kind, targets[0].OtherColor)));
+                    other.Checked = targets.All(p => p.Kind == LineKind.Other);
+                    other.Enabled = targets.All(p => p.Kind == LineKind.Other || !Notes.GetBoundNotes(p).Any());
+                    for (int id = 0; id < OngekiColors.Count; id++)
+                    {
+                        var color = OngekiColors.GetColor(id);
+                        var colorItem = new ToolStripMenuItem(string.Format("{0}. {1}", id, OngekiColors.GetName(id)),
+                            CreatePropertyMenuSwatch(color), (s, e) => OnLineKindSelected(targets, LineKind.Other, color));
+                        colorItem.Checked = targets.All(p => p.Kind == LineKind.Other && OngekiColors.NearestColorId(p.OtherColor) == OngekiColors.NearestColorId(color));
+                        other.DropDownItems.Add(colorItem);
+                    }
+                    parent.DropDownItems.Add(other);
+                    continue;
+                }
+                var item = new ToolStripMenuItem("(&" + GetMnemonic(index++) + ") " + kind.ToString().Replace("&", "&&"),
                     CreatePropertyMenuSwatch(GetLineKindColor(kind, targets[0].OtherColor)),
-                    (s, e) => OnLineKindSelected(targets, value));
+                    (s, e) => OnLineKindSelected(targets, value, null));
                 item.Checked = targets.All(p => p.Kind == kind);
                 parent.DropDownItems.Add(item);
             }
             menu.Items.Add(parent);
+            if (targets.All(p => p.Kind == LineKind.Other))
+            {
+                AddNumberItem(menu, "(&B) 亮度", targets, p => p.Brightness,
+                    v => ApplyProperty("修改彩色线亮度", targets, p => p.Brightness, (p, x) => p.Brightness = x, (int)Math.Round(v)));
+            }
             AddMirrorItem(menu, targets, (n, t) => n.Lines.AddRange(t));
             return true;
         }
 
-        private void OnLineKindSelected(IList<Line> targets, LineKind kind)
+        private void OnLineKindSelected(IList<Line> targets, LineKind kind, Color? color)
         {
-            Color? color = null;
-            if (kind == LineKind.Other)
-            {
-                using (var dialog = new ColorDialog { Color = targets[0].OtherColor, FullOpen = true })
-                {
-                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                    color = dialog.Color;
-                }
-            }
-
             const string description = "修改 LINE 种类";
             var ops = new List<IOperation>();
             foreach (var line in targets)
@@ -307,6 +335,17 @@ namespace Ched.UI
                 AddNumberItem(menu, "(&O) ShootOffset", targets, p => p.BeamShootOffset,
                     v => ApplyProperty("修改 BEAM ShootOffset", targets, p => p.BeamShootOffset, (p, x) => p.BeamShootOffset = x, (int)Math.Round(v)));
             }
+            if (variant == SlideVariant.Colorful)
+            {
+                AddColorfulColorItem(menu, targets);
+                // 亮度只对预设颜色有效（自定义颜色的亮度由 R/G/B 分量决定）
+                if (targets.All(p => !p.IsColorfulCustom))
+                {
+                    AddEnumItem(menu, "(&B) 亮度", targets, p => p.ColorfulBrightness, (p, v) => p.ColorfulBrightness = v,
+                        Enumerable.Range(OngekiColors.MinBrightness, OngekiColors.MaxBrightness - OngekiColors.MinBrightness + 1),
+                        v => v.ToString(CultureInfo.InvariantCulture), "修改彩色线亮度");
+                }
+            }
             AddMirrorItem(menu, targets, (n, t) => n.Slides.AddRange(t));
             if (variant == SlideVariant.Normal || variant == SlideVariant.Field)
             {
@@ -315,6 +354,53 @@ namespace Ched.UI
                     GetTickFromYPosition(scorePos.Y));
             }
             return true;
+        }
+
+        /// <summary>彩色线的「颜色」：彩色（预设 20 色）/ 自定义颜色（任意颜色，导出时用 R/G/B 三条线混合）。</summary>
+        private void AddColorfulColorItem(ContextMenuStrip menu, IList<Slide> targets)
+        {
+            var parent = new ToolStripMenuItem("(&C) 颜色", CreatePropertyMenuSwatch(targets[0].ColorfulDisplayColor));
+
+            var presets = new ToolStripMenuItem("(&0) 彩色 (Colorful)");
+            presets.Checked = targets.All(p => !p.IsColorfulCustom);
+            for (int id = 0; id < OngekiColors.Count; id++)
+            {
+                int colorId = id;
+                var item = new ToolStripMenuItem(string.Format("{0}. {1}", id, OngekiColors.GetName(id)),
+                    CreatePropertyMenuSwatch(OngekiColors.GetColor(id)), (s, e) => OnColorfulColorSelected(targets, colorId, null));
+                item.Checked = targets.All(p => !p.IsColorfulCustom && p.ColorfulColorId == colorId);
+                presets.DropDownItems.Add(item);
+            }
+            parent.DropDownItems.Add(presets);
+
+            var custom = new ToolStripMenuItem("(&1) 自定义颜色 (Custom)...",
+                targets[0].IsColorfulCustom ? CreatePropertyMenuSwatch(targets[0].ColorfulCustomColor) : null, (s, e) =>
+                {
+                    using (var dialog = new ColorDialog { Color = targets[0].IsColorfulCustom ? targets[0].ColorfulCustomColor : targets[0].ColorfulDisplayColor, FullOpen = true })
+                    {
+                        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                        OnColorfulColorSelected(targets, OngekiColors.CustomColorId, dialog.Color);
+                    }
+                });
+            custom.Checked = targets.All(p => p.IsColorfulCustom);
+            parent.DropDownItems.Add(custom);
+
+            menu.Items.Add(parent);
+        }
+
+        private void OnColorfulColorSelected(IList<Slide> targets, int colorId, Color? customColor)
+        {
+            const string description = "修改彩色线颜色";
+            var ops = new List<IOperation>();
+            foreach (var slide in targets)
+            {
+                var target = slide;
+                if (customColor.HasValue && target.ColorfulCustomColor.ToArgb() != Color.FromArgb(255, customColor.Value).ToArgb())
+                    ops.Add(new ChangeNotePropertyOperation<Color>(description, target.ColorfulCustomColor, customColor.Value, v => target.ColorfulCustomColor = v));
+                if (target.ColorfulColorId != colorId)
+                    ops.Add(new ChangeNotePropertyOperation<int>(description, target.ColorfulColorId, colorId, v => target.ColorfulColorId = v));
+            }
+            CommitPropertyOperations(description, ops);
         }
 
         /// <summary>起点、可见节点矩形，再测本体（同擦除/加中继点的判定）。</summary>
@@ -424,7 +510,8 @@ namespace Ched.UI
         /// 切点类插件（分割）切在被右键的 note 上离点击位置最近的节点。
         /// </summary>
         private void AddPluginItem<TNote>(ContextMenuStrip menu, SlideProcessingTarget target, TNote note, IList<TNote> targets,
-            IEnumerable<TNote> selectedNotes, Func<TNote, IEnumerable<(int Tick, int LaneIndex, int Width)>> nodes, int clickTick)
+            IEnumerable<TNote> selectedNotes, Func<TNote, IEnumerable<(int Tick, int LaneIndex, int Width)>> nodes, int clickTick,
+            Func<IList<TNote>, IList<Slide>> contextSlides = null)
         {
             if (RunContextPlugin == null) return;
             var plugins = ContextPlugins.Where(p => ScorePluginCategories.GetContextTarget(p) == target).ToList();
@@ -452,7 +539,7 @@ namespace Ched.UI
                         range = SelectedRange;
                     else
                         range = new SelectionRange { StartTick = minTick, Duration = maxTick - minTick, StartLaneIndex = minLane, SelectedLanesCount = maxLane - minLane };
-                    RunContextPlugin(p, range, targets.OfType<Slide>().ToList());
+                    RunContextPlugin(p, range, contextSlides != null ? contextSlides(targets) : targets.OfType<Slide>().ToList());
                 }));
             }
             menu.Items.Add(parent);

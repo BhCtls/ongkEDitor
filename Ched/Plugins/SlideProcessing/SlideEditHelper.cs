@@ -106,6 +106,67 @@ namespace Ched.Plugins
         }
 
         /// <summary>
+        /// 按原路径与宽度截出 slide 在 [fromTick, toTick] 内的一段，返回新 Slide（属性同原 Slide，exside 裁剪到该段）。
+        /// 有曲线控制点的 Slide 沿烘焙后的折线截取（结果不再有控制点）。
+        /// 截点落在斜段中间时位置 / 宽度按插值四舍五入到整数 lane；toTick 超过原终点时按终点的位置竖直延长。
+        /// fromTick 早于起点、或 toTick &lt;= fromTick 时返回 null。
+        /// </summary>
+        public static Slide TrimToRange(Slide slide, int fromTick, int toTick)
+        {
+            if (toTick <= fromTick || fromTick < slide.StartTick) return null;
+
+            var points = new List<(int Tick, float Lane, float Width, bool Visible)> { (slide.StartTick, slide.StartLaneIndex, slide.StartWidth, true) };
+            IEnumerable<Slide.StepTap> steps = slide.HasCurveHandles && !slide.IsFit
+                ? (IEnumerable<Slide.StepTap>)slide.GetBakedSteps()
+                : slide.StepNotes.OrderBy(p => p.TickOffset);
+            points.AddRange(steps.Select(p => (p.Tick, (float)p.LaneIndex, (float)p.Width, p.IsVisible && !p.IsCurve)));
+
+            (int Lane, int Width) at(int tick)
+            {
+                if (tick >= points[points.Count - 1].Tick)
+                    return ((int)Math.Round(points[points.Count - 1].Lane), (int)Math.Round(points[points.Count - 1].Width));
+                for (int i = 0; i < points.Count - 1; i++)
+                {
+                    var a = points[i];
+                    var b = points[i + 1];
+                    if (tick < a.Tick || tick > b.Tick) continue;
+                    float rate = b.Tick == a.Tick ? 1f : (tick - a.Tick) / (float)(b.Tick - a.Tick);
+                    return ((int)Math.Round(a.Lane + (b.Lane - a.Lane) * rate), (int)Math.Round(a.Width + (b.Width - a.Width) * rate));
+                }
+                return ((int)Math.Round(points[0].Lane), (int)Math.Round(points[0].Width));
+            }
+
+            var start = at(fromTick);
+            if (start.Width < 1) return null;
+            var copy = slide.CloneWithoutSteps();
+            copy.StartTick = fromTick;
+            copy.SetPosition(start.Lane, start.Width);
+            if (fromTick != slide.StartTick) copy.IsExStart = false;
+
+            foreach (var p in points.Where(p => p.Tick > fromTick && p.Tick < toTick))
+                copy.AddStep(p.Tick - fromTick, (int)Math.Round(p.Lane), Math.Max(1, (int)Math.Round(p.Width)), p.Visible);
+            var end = at(toTick);
+            copy.AddStep(toTick - fromTick, end.Lane, Math.Max(1, end.Width), true);
+
+            ClipExSide(slide, copy, fromTick, toTick);
+            return copy;
+        }
+
+        /// <summary>只保留 kept 中颜色（红 / 绿 / 蓝）的缺色值；三色都保留（或为空）时为 None。</summary>
+        public static SlideMissingColor MissingColorKeeping(ICollection<LineKind> kept)
+        {
+            bool r = kept.Contains(LineKind.Red), g = kept.Contains(LineKind.Green), b = kept.Contains(LineKind.Blue);
+            if (r && g && b) return SlideMissingColor.None;
+            if (r && g) return SlideMissingColor.Blue;
+            if (r && b) return SlideMissingColor.Green;
+            if (g && b) return SlideMissingColor.Red;
+            if (r) return SlideMissingColor.GreenBlue;
+            if (g) return SlideMissingColor.RedBlue;
+            if (b) return SlideMissingColor.RedGreen;
+            return SlideMissingColor.None;
+        }
+
+        /// <summary>
         /// 取得要处理的 Slide：从右键菜单运行时就是被右键（或选中）的那几条，
         /// 从主菜单运行时为 score 中满足 rangeFilter（按选区筛选）的 Slide。
         /// score 须为本次 GetCurrentScore() 返回、尚未增删 Slide 的副本。

@@ -196,8 +196,8 @@ namespace Ched.UI
             commandSource.RegisterCommand(Commands.SelectSla, "SLA", () => NoteView.NewNoteType = NoteType.SlaNote);
             commandSource.RegisterCommand(Commands.SelectLineChip, "CHIP", () => NoteView.NewNoteType = NoteType.LineChip);
             commandSource.RegisterCommand(Commands.SelectLineLong, "LONG", () => NoteView.NewNoteType = NoteType.LineLong);
-            // ColorfulLine：沿用上次选择的线种类（NewLineKind 不随 NewNoteType 重置）
-            commandSource.RegisterCommand(Commands.SelectLine, "ColorfulLine", () => NoteView.NewNoteType = NoteType.Line);
+            // ColorfulLine：沿用上次选择的颜色（NewColorfulColorId 不随 NewNoteType 重置）
+            commandSource.RegisterCommand(Commands.SelectLine, "ColorfulLine", () => SelectColorfulLineTool());
             commandSource.RegisterCommand(Commands.SelectHoldKey3, "3key", () => SelectHoldVariant(HoldVariant.Key3));
             commandSource.RegisterCommand(Commands.SelectHoldKey4, "4key", () => SelectHoldVariant(HoldVariant.Key4));
             commandSource.RegisterCommand(Commands.SelectHoldKey5, "5key", () => SelectHoldVariant(HoldVariant.Key5));
@@ -225,6 +225,12 @@ namespace Ched.UI
         {
             // 曲線制御点の追加状態は保持する
             NoteView.SelectSlideTool(NoteView.IsNewSlideStepCurve ? SlideStepMode.Curve : SlideStepMode.Visible, variant);
+        }
+
+        /// <summary>彩色线（Colorful 变体的 Slide），颜色沿用上次选择的。工具栏与快捷键共用。</summary>
+        private void SelectColorfulLineTool()
+        {
+            SelectSlideVariant(SlideVariant.Colorful);
         }
 
         private UserShortcutKeySource LoadUserShortcutKeySource()

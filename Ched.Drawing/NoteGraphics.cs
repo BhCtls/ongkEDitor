@@ -231,7 +231,7 @@ namespace Ched.Drawing
         /// <param name="steps">全ての中継点位置からなるリスト</param>
         /// <param name="visibleSteps">可視中継点のY座標からなるリスト</param>
         /// <param name="noteHeight">ノート描画高さ</param>
-        /// <param name="centerlineColor">中央線の色。Color.Transparent で非表示、Color.Empty で既定色。</param>
+        /// <param name="centerlineColor">中央線の色。Color.Transparent で非表示、Color.Empty で既定色。彩色线（Colorful）では線の色。</param>
         /// <param name="missingColor">通常Slideで描画しない色の線。</param>
         /// <param name="laneUnit">1 レーン分の幅(px)。激光の芯の幅(widthDraw)をレーン幅から求めるのに使う。0 なら判定幅の半分。</param>
         public static void DrawSlideBackground(this DrawingContext dc, IEnumerable<SlideStepElement> steps, IEnumerable<float> visibleSteps, float noteHeight, Color centerlineColor = default(Color), SlideVariant variant = SlideVariant.Normal, SlideMissingColor missingColor = SlideMissingColor.None, float laneUnit = 0)
@@ -291,6 +291,17 @@ namespace Ched.Drawing
                 using (var brush = new SolidBrush(dc.ColorProfile.BeamCoreColor))
                 {
                     dc.Graphics.FillPolygon(brush, coreLeft.Concat(coreRight.Reverse()).ToArray());
+                }
+                dc.Graphics.SmoothingMode = prevMode;
+                return;
+            }
+
+            if (variant == SlideVariant.Colorful)
+            {
+                // 彩色线: centerlineColor が線の色。腹部は塗らず、中央に線だけを描く
+                using (var pen = new Pen(Color.FromArgb(255, centerlineColor), noteHeight * 0.5f))
+                {
+                    dc.Graphics.DrawLines(pen, orderedSteps.Select(p => new PointF(p.Point.X + p.Width / 2, p.Point.Y)).ToArray());
                 }
                 dc.Graphics.SmoothingMode = prevMode;
                 return;

@@ -10,7 +10,9 @@ namespace Ched.Plugins
         /// <summary>不出现在右键菜单（仍在主菜单）。</summary>
         None,
         /// <summary>SLIDE（普通 / 场地）。</summary>
-        Slide
+        Slide,
+        /// <summary>CHIP / LONG（插件处理它们所在的 Slide）。</summary>
+        LineBound
     }
 
     /// <summary>

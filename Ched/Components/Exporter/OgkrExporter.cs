@@ -208,6 +208,7 @@ namespace Ched.Components.Exporter
 
             // SFL：每个 Group 内，每个事件持续到同组下一个事件（最后一个持续到谱面末尾，至少一小节）
             int lastTick = Math.Max(score.Notes.GetLastTick(), 0);
+            var writtenGroups = new HashSet<int>();
             foreach (var group in score.Events.HighSpeedChangeEvents.GroupBy(p => p.Group))
             {
                 var events = group.OrderBy(p => p.Tick).ToList();
@@ -217,8 +218,15 @@ namespace Ched.Components.Exporter
                     int endTick = i + 1 < events.Count ? events[i + 1].Tick : Math.Max(lastTick, events[i].Tick + ticksPerBar);
                     int length = Math.Max(1, ToGrid(endTick) - ToGrid(events[i].Tick));
                     sb.AppendFormat("SFL\t{0}\t{1}\t{2:0.000000}\t{3}\n", T(events[i].Tick), length, events[i].SpeedRatio, events[i].Group);
+                    writtenGroups.Add(events[i].Group);
                 }
             }
+
+            // 游戏只把写了 SFL 的变速组（外加固定的 0 组）放进字典，ISF 引用了没有 SFL 的组时会 KeyNotFoundException。
+            // ISF 引用的组一行 SFL 都没写出（只有 ISF，或组内只有 1.00x）时，补一行从 0 到谱面末尾的 1.00x。
+            int fullLength = Math.Max(1, ToGrid(Math.Max(lastTick, ticksPerBar)));
+            foreach (int channel in score.Notes.Slas.Select(p => p.Channel).Where(p => p != 0 && !writtenGroups.Contains(p)).Distinct().OrderBy(p => p))
+                sb.AppendFormat("SFL\t{0}\t{1}\t{2:0.000000}\t{3}\n", T(0), fullLength, 1m, channel);
 
             // ISF（SLA 区域变速）：ISF T 中心X 时长(grid) 宽度(XGrid) 变速组。区域内物件强制使用该变速组（与 SFL 的组号对应）
             foreach (var sla in score.Notes.Slas.OrderBy(p => p.StartTick))

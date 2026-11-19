@@ -29,6 +29,7 @@
   <data name="NoteLaneNormalizer" xml:space="preserve"><value>选区删除出界</value></data>
   <data name="SlideAirSlideLaneNormalizer" xml:space="preserve"><value>SLIDE 删除出界</value></data>
   <data name="SlideColorDispersion" xml:space="preserve"><value>slide 色散</value></data>
+  <data name="SlideMute" xml:space="preserve"><value>静音（非通知设定）</value></data>
   <data name="ShiftTimeTitle" xml:space="preserve">
     <value>时间平移</value>
   </data>

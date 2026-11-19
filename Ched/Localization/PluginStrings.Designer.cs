@@ -284,6 +284,15 @@ namespace Ched.Localization {
                 return ResourceManager.GetString("SlideColorDispersion", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 静音（非通知设定）.
+        /// </summary>
+        public static string SlideMute {
+            get {
+                return ResourceManager.GetString("SlideMute", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to 時間挿入.

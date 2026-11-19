@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -493,7 +494,7 @@ namespace Ched.Components.Importer
                     continue;
                 }
 
-                int recordId, tick, colorId = 0;
+                int recordId, tick, colorId = 0, brightness = Line.DefaultBrightness;
                 float position;
                 if (!TryGetInt(row, 1, out recordId) || !TryGetTick(row, 2, out tick, true) || !TryGetX(row, 4, -1, out position))
                 {
@@ -502,11 +503,14 @@ namespace Ched.Components.Importer
                 }
                 if (type == FlatLaneType.Colorful && row.Fields.Length > 5)
                     TryGetInt(row, 5, out colorId);
+                // CLS 的 brightness 列（tag recordId T T X colorId brightness …）
+                if (type == FlatLaneType.Colorful && row.Fields.Length > 6 && !TryGetInt(row, 6, out brightness))
+                    brightness = Line.DefaultBrightness;
 
                 LaneRecord record;
                 if (!records.TryGetValue(recordId, out record))
                 {
-                    record = new LaneRecord { RecordId = recordId, Type = type, ColorId = colorId, Source = row.Source };
+                    record = new LaneRecord { RecordId = recordId, Type = type, ColorId = colorId, Brightness = brightness, Source = row.Source };
                     records.Add(recordId, record);
                 }
                 else if (record.Type != type)
@@ -637,6 +641,34 @@ namespace Ched.Components.Importer
                 notes.Slides.Add(slide);
                 Register(left, slide, LineKind.LeftSide, used);
                 Register(right, slide, LineKind.RightSide, used);
+            }
+
+            // 彩色线 → Colorful 变体的 Slide。同一路径上的 R/G/B（colorId 17/18/19）几条合成一条自定义颜色，其余每条一个预设颜色
+            var colorfulGroups = records
+                .Where(p => p.Type == FlatLaneType.Colorful && !used.Contains(p))
+                .OrderBy(p => p.StartTick).ThenBy(p => p.RecordId)
+                .GroupBy(GetPathKey);
+            foreach (var group in colorfulGroups)
+            {
+                var members = group.ToList();
+                Color custom;
+                if (OngekiColors.TryComposeCustomColor(members.Select(p => Tuple.Create(p.ColorId, p.Brightness)).ToList(), out custom))
+                {
+                    var mixed = TryCreateColorfulSlide(members[0], OngekiColors.CustomColorId, OngekiColors.DefaultBrightness, custom);
+                    if (mixed != null)
+                    {
+                        notes.Slides.Add(mixed);
+                        foreach (var member in members) Register(member, mixed, LineKind.Other, used);
+                        continue;
+                    }
+                }
+                foreach (var member in members)
+                {
+                    var slide = TryCreateColorfulSlide(member, member.ColorId, member.Brightness, Color.White);
+                    if (slide == null) continue; // 超出范围的退回旧的 Line
+                    notes.Slides.Add(slide);
+                    Register(member, slide, LineKind.Other, used);
+                }
             }
 
             foreach (var record in records.Where(p => !used.Contains(p)).OrderBy(p => p.StartTick).ThenBy(p => p.RecordId))
@@ -870,6 +902,28 @@ namespace Ched.Components.Importer
             return slide;
         }
 
+        /// <summary>彩色线：宽 <see cref="SingleColorSlideWidth"/> 的 Colorful Slide，线在中心。超出轨道范围时返回 null。</summary>
+        private Slide TryCreateColorfulSlide(LaneRecord record, int colorId, int brightness, Color customColor)
+        {
+            var slide = TryCreateSingleLineSlide(record, SingleColorSlideWidth / 2, SingleColorSlideWidth, SlideVariant.Colorful, SlideMissingColor.None);
+            if (slide == null) return null;
+            slide.ColorfulColorId = colorId;
+            slide.ColorfulBrightness = brightness;
+            slide.ColorfulCustomColor = customColor;
+            return slide;
+        }
+
+        /// <summary>轨道的路径（节点与控制点）。路径相同的彩色线才可能是同一条自定义颜色拆出来的。</summary>
+        private static string GetPathKey(LaneRecord record)
+        {
+            string format(LinePoint p) => p.Tick.ToString(CultureInfo.InvariantCulture) + ":" + p.Position.ToString("R", CultureInfo.InvariantCulture);
+            return string.Join(";", record.Points.Select(p =>
+            {
+                var controls = record.GetControls(p.Tick);
+                return format(p) + (controls == null ? "" : "[" + string.Join(",", controls.Select(format)) + "]");
+            }));
+        }
+
         private static void AddStep(Slide slide, int tick, int lane, int width)
         {
             var step = new Slide.StepTap(slide) { TickOffset = tick - slide.StartTick, IsVisible = true };
@@ -883,7 +937,10 @@ namespace Ched.Components.Importer
             var start = record.Points[0];
             var line = new Line { StartTick = start.Tick, Position = start.Position, Kind = kind };
             if (kind == LineKind.Other)
+            {
                 line.OtherColor = OngekiColors.GetColor(record.ColorId);
+                line.Brightness = record.Brightness;
+            }
             for (int i = 1; i < record.Points.Count; i++)
             {
                 var point = record.Points[i];
@@ -1446,6 +1503,8 @@ namespace Ched.Components.Importer
             public int RecordId;
             public FlatLaneType Type;
             public int ColorId;
+            /// <summary>彩色线（CLS）起点行的 brightness 列。</summary>
+            public int Brightness = Line.DefaultBrightness;
             public SourceLine Source;
             public List<LinePoint> Points = new List<LinePoint>();
             /// <summary>段终点的 tick → 该段的曲线控制点（拆分后每段至多一个，无法拆分的保持原样）。</summary>

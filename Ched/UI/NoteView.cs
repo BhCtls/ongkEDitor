@@ -438,7 +438,7 @@ namespace Ched.UI
         }
 
         private LineKind newLineKind = LineKind.Red;
-        private Color newLineColor = Color.White;
+        private Color newLineColor = Core.Ongeki.OngekiColors.GetColor(0);
 
         /// <summary>
         /// 新たに追加するLineの種類を設定します。
@@ -460,6 +460,34 @@ namespace Ched.UI
         {
             get { return newLineColor; }
             set { newLineColor = value; }
+        }
+
+        private int newColorfulColorId = 0;
+        private Color newColorfulCustomColor = Color.White;
+
+        /// <summary>
+        /// 新たに追加する彩色线(SlideVariant.Colorful)の颜色 ID。<see cref="Core.Ongeki.OngekiColors.CustomColorId"/> で自定义颜色
+        /// （<see cref="NewColorfulCustomColor"/>）。
+        /// </summary>
+        public int NewColorfulColorId
+        {
+            get { return newColorfulColorId; }
+            set
+            {
+                newColorfulColorId = value;
+                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>新たに追加する彩色线の自定义颜色。</summary>
+        public Color NewColorfulCustomColor
+        {
+            get { return newColorfulCustomColor; }
+            set
+            {
+                newColorfulCustomColor = value;
+                NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         /// <summary>
@@ -2201,6 +2229,11 @@ namespace Ched.UI
                                     // 激光的发射偏移默认为 0（普通激光），在 Note Property Manager 中修改
                                     Variant = NewSlideVariant
                                 };
+                                if (slide.IsColorful)
+                                {
+                                    slide.ColorfulColorId = NewColorfulColorId;
+                                    slide.ColorfulCustomColor = NewColorfulCustomColor;
+                                }
                                 // 宽度与位置一起设置：单独先设宽度时起点仍在 lane 0，宽度超过 LaneMaxExclusive 会抛异常
                                 slide.SetPosition(GetNewNoteLaneIndex(scorePos.X, slideWidth), slideWidth);
                                 var step = new Slide.StepTap(slide) { TickOffset = (int)QuantizeTick };
@@ -2851,7 +2884,7 @@ namespace Ched.UI
                             strandSteps,
                             strandVisibleStepPos,
                             ShortNoteHeight,
-                            slide.CenterlineColor,
+                            slide.IsColorful ? slide.ColorfulDisplayColor : slide.CenterlineColor,
                             slide.Variant,
                             slide.MissingColor,
                             UnitLaneWidth + BorderThickness);
@@ -2901,7 +2934,9 @@ namespace Ched.UI
                         });
                 }
 
-                dc.DrawSlideBackground(steps, visibleStepPos, ShortNoteHeight, slide.CenterlineColor, slide.Variant, slide.MissingColor, UnitLaneWidth + BorderThickness);
+                dc.DrawSlideBackground(steps, visibleStepPos, ShortNoteHeight,
+                    slide.IsColorful ? slide.ColorfulDisplayColor : slide.CenterlineColor,
+                    slide.Variant, slide.MissingColor, UnitLaneWidth + BorderThickness);
 
                 if (slide.IsBeam && slide.BeamShootOffset != 0 && slide.StartTick >= HeadTick && slide.StartTick <= tailTick)
                 {
@@ -3066,6 +3101,8 @@ namespace Ched.UI
 
             // SLIDE (場地Slideは最下層で描画済み)
             DrawSlideBackgrounds(dc, slides, tailTick, p => p.Variant == SlideVariant.Normal);
+            // 彩色线画在 Slide 之上
+            DrawSlideBackgrounds(dc, slides, tailTick, p => p.IsColorful);
             // 激光（半透明）画在 Slide 之上
             DrawSlideBackgrounds(dc, slides, tailTick, p => p.IsBeam);
             DrawLineNotes(dc, tailTick);

@@ -88,42 +88,61 @@ namespace Ched.UI
             var slideButton = shortcutItemBuilder.BuildItem(Commands.SelectSlide, "SLIDE", Resources.SlideIcon);
             var slideStepButton = shortcutItemBuilder.BuildItem(Commands.SelectSlideStep, MainFormStrings.SlideStep, Resources.SlideStepIcon);
             var slideCurveButton = shortcutItemBuilder.BuildItem(Commands.SelectSlideCurve, "SLIDE-Curve", Resources.SlideCurveIcon);
-            // LINE(場地境界・赤/緑/青の線など)。CRUSHの位置に置く。ドロップダウンから種類を選んで作成する
+            // 彩色线（CLS）= Colorful 变体的 Slide（中心即线）。下拉：预设 20 色 / 自定义颜色（导出时用 R/G/B 三条线混合）
             var ColorfulLineButton = new CheckableToolStripSplitButton()
             {
-                DisplayStyle = ToolStripItemDisplayStyle.Image
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                Image = Resources.SlideIcon
+            };
+            Func<Color, Bitmap> createSwatch = color =>
+            {
+                var swatch = new Bitmap(16, 16);
+                using (var g = Graphics.FromImage(swatch))
+                using (var brush = new SolidBrush(color))
+                using (var pen = new Pen(Color.FromArgb(120, 120, 120)))
+                {
+                    g.FillRectangle(brush, 2, 2, 12, 12);
+                    g.DrawRectangle(pen, 2, 2, 12, 12);
+                }
+                return swatch;
             };
             Action updateLineButtonText = () =>
-                ColorfulLineButton.Text = "ColorfulLine-" + noteView.NewLineKind
+            {
+                string name = noteView.NewColorfulColorId == Core.Ongeki.OngekiColors.CustomColorId
+                    ? "Custom #" + (noteView.NewColorfulCustomColor.ToArgb() & 0xFFFFFF).ToString("X6")
+                    : Core.Ongeki.OngekiColors.GetName(noteView.NewColorfulColorId);
+                ColorfulLineButton.Text = "ColorfulLine-" + name
                     + (ShortcutManager.ResolveShortcutKey(Commands.SelectLine, out Keys key) ? $" ({key.ToShortcutChar()})" : "");
-            ShortcutManager.ShortcutUpdated += (s, e) => updateLineButtonText();
-            Action<LineKind, Color?> selectLine = (kind, color) =>
-            {
-                noteView.NewNoteType = NoteType.Line;
-                noteView.NewLineKind = kind;
-                if (color.HasValue) noteView.NewLineColor = color.Value;
-                updateLineButtonText();
             };
-            var lastLineKind = LineKind.Red;
-            ColorfulLineButton.Text = "ColorfulLine-Red";
-            ColorfulLineButton.Image = Resources.SlideIcon;
-            ColorfulLineButton.Click += (s, e) => selectLine(lastLineKind, null);
-            Action<string, LineKind> addLineItem = (title, kind) =>
-                ColorfulLineButton.DropDown.Items.Add(new ToolStripMenuItem(title, Resources.SlideIcon, (s, e) =>
-                {
-                    lastLineKind = kind;
-                    selectLine(kind, null);
-                }));
-            addLineItem("ColorfulLine-Blue (蓝)", LineKind.Blue);
-            ColorfulLineButton.DropDown.Items.Add(new ToolStripMenuItem("ColorfulLine-Other (自定义颜色)...", Resources.SlideIcon, (s, e) =>
+            ShortcutManager.ShortcutUpdated += (s, e) => updateLineButtonText();
+            Action<int, Color?> selectColorful = (colorId, custom) =>
             {
-                using (var dialog = new ColorDialog { Color = noteView.NewLineColor, FullOpen = true })
+                if (custom.HasValue) noteView.NewColorfulCustomColor = custom.Value;
+                noteView.NewColorfulColorId = colorId;
+                SelectColorfulLineTool();
+            };
+            ColorfulLineButton.Click += (s, e) => SelectColorfulLineTool();
+            // 彩色：OngekiColors 的预设 20 色（所见即导出，一条 CLS）
+            var colorfulItem = new ToolStripMenuItem("彩色 (Colorful)", Resources.SlideIcon);
+            for (int id = 0; id < Core.Ongeki.OngekiColors.Count; id++)
+            {
+                int colorId = id;
+                colorfulItem.DropDownItems.Add(new ToolStripMenuItem(
+                    string.Format("{0}. {1}", id, Core.Ongeki.OngekiColors.GetName(id)),
+                    createSwatch(Core.Ongeki.OngekiColors.GetColor(id)),
+                    (s, e) => selectColorful(colorId, null)));
+            }
+            // 自定义颜色：任意颜色，导出时拆成 R/G/B（colorId 17/18/19）+ 亮度的多条线
+            var customItem = new ToolStripMenuItem("自定义颜色 (Custom)...", Resources.SlideIcon, (s, e) =>
+            {
+                using (var dialog = new ColorDialog { Color = noteView.NewColorfulCustomColor, FullOpen = true })
                 {
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                    lastLineKind = LineKind.Other;
-                    selectLine(LineKind.Other, dialog.Color);
+                    selectColorful(Core.Ongeki.OngekiColors.CustomColorId, dialog.Color);
                 }
-            }));
+            });
+            ColorfulLineButton.DropDown.Items.AddRange(new ToolStripItem[] { colorfulItem, customItem });
+            updateLineButtonText();
 
             // CHIP / LONG（绑定在 Slide / PATTERN / LINE 的线上的音符）
             var lineChipButton = shortcutItemBuilder.BuildItem(Commands.SelectLineChip, "CHIP", Resources.ChipIcon);
@@ -316,14 +335,16 @@ namespace Ched.UI
                 bool isNormalSlide = isSlide && noteView.NewSlideVariant == SlideVariant.Normal;
                 slideButton.Checked = isNormalSlide && noteView.NewSlideStepMode == SlideStepMode.Hidden;
                 slideStepButton.Checked = isNormalSlide && noteView.NewSlideStepMode == SlideStepMode.Visible;
-                slideVariantKind.Checked = isSlide && noteView.NewSlideVariant != SlideVariant.Normal;
+                bool isColorfulLine = isSlide && noteView.NewSlideVariant == SlideVariant.Colorful;
+                slideVariantKind.Checked = isSlide && noteView.NewSlideVariant != SlideVariant.Normal && !isColorfulLine;
                 slideCurveButton.Checked = isSlide && noteView.NewSlideStepMode == SlideStepMode.Curve;
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
                 bulletButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Bullet);
                 bulletButton.Image = bulletIcons[noteView.NewBulletVariant];
-                ColorfulLineButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Line);
+                ColorfulLineButton.Checked = isColorfulLine;
+                updateLineButtonText();
                 lineChipButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineChip);
                 lineLongButton.Checked = noteView.NewNoteType.HasFlag(NoteType.LineLong);
                 exToolButton.Checked = noteView.NewNoteType.HasFlag(NoteType.ExTool);
@@ -335,7 +356,7 @@ namespace Ched.UI
                     lastHoldVariant = noteView.NewHoldVariant;
                     holdVariantKind.Text = HoldVariants.DisplayName(lastHoldVariant);
                 }
-                if (noteView.NewSlideVariant != SlideVariant.Normal)
+                if (noteView.NewSlideVariant != SlideVariant.Normal && !isColorfulLine)
                 {
                     lastSlideVariant = noteView.NewSlideVariant;
                     slideVariantKind.Text = lastSlideVariant == SlideVariant.Beam ? "BEAM" : "SLIDE-" + lastSlideVariant;

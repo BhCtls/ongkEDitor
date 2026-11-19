@@ -74,6 +74,8 @@ namespace Ched.Core.Notes
         [Newtonsoft.Json.JsonProperty]
         private int otherColorArgb = Color.White.ToArgb();
         [Newtonsoft.Json.JsonProperty]
+        private int brightness = DefaultBrightness;
+        [Newtonsoft.Json.JsonProperty]
         private List<LineStep> steps = new List<LineStep>();
 
         public int StartTick
@@ -107,6 +109,18 @@ namespace Ched.Core.Notes
             set { otherColorArgb = value.ToArgb(); }
         }
 
+        /// <summary>彩色线（<see cref="LineKind.Other"/>）亮度的默认值（旧谱面没有该字段时也取此值，与以前导出的 1 相同）。</summary>
+        public const int DefaultBrightness = 1;
+
+        /// <summary>
+        /// 彩色线（<see cref="LineKind.Other"/>）的亮度，导出为 CLS 的 brightness 列。其他种类不使用。
+        /// </summary>
+        public int Brightness
+        {
+            get { return brightness; }
+            set { brightness = value; }
+        }
+
         public List<LineStep> Steps { get { return steps; } }
 
         public int GetDuration()
@@ -114,10 +128,14 @@ namespace Ched.Core.Notes
             return steps.Count == 0 ? 0 : steps.Max(p => p.TickOffset);
         }
 
-        /// <summary>Line 自身就是一条线：只有与自己种类相同的线（序号 0）。</summary>
+        /// <summary>
+        /// Line 自身就是一条线：只有与自己种类相同的线（序号 0）。
+        /// 彩色线（<see cref="LineKind.Other"/>）不能绑定 CHIP / LONG（游戏的 CLS 不承载音符），总是返回 false。
+        /// </summary>
         public bool TryGetLinePosition(LineKind kind, int ordinal, int tick, out float position)
         {
             position = 0;
+            if (Kind == LineKind.Other) return false;
             if (kind != Kind || ordinal != 0) return false;
             float pos, unused;
             if (!LineHostHelper.Interpolate(GetPoints().Select(p => Tuple.Create(p.Tick, p.Position, 0f)).ToList(), tick, out pos, out unused)) return false;

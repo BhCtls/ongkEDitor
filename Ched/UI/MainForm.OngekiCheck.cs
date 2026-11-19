@@ -55,23 +55,153 @@ namespace Ched.UI
             return errors.Count > 0 ? string.Join("\n", errors) : null;
         }
 
+        /// <summary>一面墙（场地 Slide 的一侧，或种类为左 / 右墙的 LINE）的折线，position 为 lane 坐标。</summary>
+        private sealed class WallPath
+        {
+            public int Start;
+            public int End;
+            public List<Tuple<int, float>> Points = new List<Tuple<int, float>>();
+
+            /// <summary>tick 处的位置（tick 须在 [Start, End] 内）。</summary>
+            public float At(int tick)
+            {
+                for (int i = 0; i < Points.Count - 1; i++)
+                {
+                    var a = Points[i];
+                    var b = Points[i + 1];
+                    if (tick < a.Item1 || tick > b.Item1) continue;
+                    if (b.Item1 == a.Item1) return b.Item2;
+                    return a.Item2 + (b.Item2 - a.Item2) * (tick - a.Item1) / (float)(b.Item1 - a.Item1);
+                }
+                return Points[Points.Count - 1].Item2;
+            }
+        }
+
         /// <summary>
-        /// 检查场地（变体 Slide）：同一时间内只能有一个场地。时间区间相交时返回 warning 文本。
-        /// 只有一侧墙的场地 Slide 不构成场地，不参与检查。
+        /// 收集左墙 / 右墙：场地 Slide 的左右边界（缺少的那一侧除外）与种类为 LeftSide / RightSide 的 LINE。
+        /// 应在曲线烘焙、段落 HOLD 替换之后调用。
         /// </summary>
-        public List<string> CheckFieldOverlap()
+        private Dictionary<LineKind, List<WallPath>> CollectWalls()
+        {
+            var walls = new Dictionary<LineKind, List<WallPath>>
+            {
+                { LineKind.LeftSide, new List<WallPath>() },
+                { LineKind.RightSide, new List<WallPath>() }
+            };
+            var notes = NoteView.Notes;
+            foreach (var slide in notes.Slides.Where(s => s.IsField && s.StepNotes.Count > 0))
+            {
+                foreach (var side in walls.Keys)
+                {
+                    if (!slide.HasLine(side)) continue;
+                    var path = new WallPath();
+                    foreach (int tick in slide.GetLineBreakTicks().Distinct().OrderBy(p => p))
+                    {
+                        float x;
+                        if (slide.TryGetLinePosition(side, 0, tick, out x)) path.Points.Add(Tuple.Create(tick, x));
+                    }
+                    if (path.Points.Count < 2) continue;
+                    path.Start = path.Points[0].Item1;
+                    path.End = path.Points[path.Points.Count - 1].Item1;
+                    walls[side].Add(path);
+                }
+            }
+            foreach (var line in notes.Lines.Where(l => l.Kind == LineKind.LeftSide || l.Kind == LineKind.RightSide))
+            {
+                var path = new WallPath();
+                path.Points.AddRange(line.GetPoints().Select(p => Tuple.Create(p.Tick, p.Position)));
+                if (path.Points.Count < 2) continue;
+                path.Start = path.Points[0].Item1;
+                path.End = path.Points[path.Points.Count - 1].Item1;
+                walls[line.Kind].Add(path);
+            }
+            foreach (var list in walls.Values) list.Sort((a, b) => a.Start.CompareTo(b.Start));
+            return walls;
+        }
+
+        /// <summary>tick 的显示位置：小节号（与编辑器左侧相同，从 001 起）+ 小节内 tick。</summary>
+        private string FormatTickPosition(int tick)
+        {
+            var score = ScoreBook.Score;
+            try
+            {
+                var position = new Core.BarIndexCalculator(score.TicksPerBeat, score.Events.TimeSignatureChangeEvents).GetBarPositionFromTick(tick);
+                return string.Format("tick {0}（小节 {1:000} + {2}）", tick, position.BarIndex + 1, position.TickOffset);
+            }
+            catch (InvalidOperationException)
+            {
+                // 0 tick 处没有拍子事件时取不到小节位置
+                return string.Format("tick {0}", tick);
+            }
+        }
+
+        /// <summary>条数过多时只保留前 limit 条，末尾注明省略了几条。</summary>
+        private static List<string> Truncate(List<string> messages, int limit = 20)
+        {
+            if (messages.Count <= limit) return messages;
+            var res = messages.Take(limit).ToList();
+            res.Add(string.Format("……另有 {0} 处同类警告未列出。", messages.Count - limit));
+            return res;
+        }
+
+        /// <summary>
+        /// 场地重叠：同一侧的两面墙时间区间相交（只差 1 tick 也算）。
+        /// 渲染器只在“前一面墙的尾与后一面墙的头严格在同一时刻”时才能正确接上场地，
+        /// 重叠时黑色场地区域会偏离墙（墙画对了，场地没跟上）。返回 warning 文本，含位置与重叠 tick 数。
+        /// </summary>
+        private List<string> CheckFieldOverlap(Dictionary<LineKind, List<WallPath>> walls)
         {
             var warnings = new List<string>();
-            var fields = NoteView.Notes.Slides
-                .Where(s => s.IsField && !s.IsSingleWall && s.StepNotes.Count > 0)
-                .Select(s => new { Slide = s, Start = s.StartTick, End = s.StartTick + s.GetDuration() })
-                .OrderBy(p => p.Start)
-                .ToList();
-            for (int i = 0; i < fields.Count; i++)
-                for (int j = i + 1; j < fields.Count && fields[j].Start < fields[i].End; j++)
-                    warnings.Add(string.Format("场地重叠：tick {0}-{1} 与 tick {2}-{3}",
-                        fields[i].Start, fields[i].End, fields[j].Start, fields[j].End));
-            return warnings;
+            foreach (var pair in walls)
+            {
+                string side = pair.Key == LineKind.LeftSide ? "左墙" : "右墙";
+                var list = pair.Value;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    for (int j = i + 1; j < list.Count && list[j].Start < list[i].End; j++)
+                    {
+                        int overlapEnd = Math.Min(list[i].End, list[j].End);
+                        warnings.Add(string.Format("场地重叠：{0} tick {1}-{2} 与 tick {3}-{4} 重叠 {5} tick，从 {6} 起（重叠处位置 {7:0.##} / {8:0.##} lane）",
+                            side, list[i].Start, list[i].End, list[j].Start, list[j].End,
+                            overlapEnd - list[j].Start, FormatTickPosition(list[j].Start),
+                            list[i].At(list[j].Start), list[j].At(list[j].Start)));
+                    }
+                }
+            }
+            return Truncate(warnings);
+        }
+
+        /// <summary>
+        /// 场地与渲染不符：左右墙在某一段的中间交叉（右墙 − 左墙 在段内由正变负或由负变正）。
+        /// 渲染器把每一段场地画成一个四边形并按固定对角线切成两个三角形，交叉不在节点上时会多画出一块楔形。
+        /// 段由左右两侧全部墙节点的时刻划分；没有墙的一侧按默认边缘（lane 0 / LanesCount）计算，与渲染器一致。
+        /// 交叉恰好落在节点上（该处左右 X 相同）时不报。
+        /// </summary>
+        private List<string> CheckFieldCrossing(Dictionary<LineKind, List<WallPath>> walls)
+        {
+            var warnings = new List<string>();
+            var ticks = walls.Values.SelectMany(p => p).SelectMany(p => p.Points.Select(q => q.Item1)).Distinct().OrderBy(p => p).ToList();
+
+            // 段 (t0, t1) 内覆盖该侧的墙；没有则为 null（取默认边缘）
+            WallPath covering(LineKind side, int t0, int t1) => walls[side].LastOrDefault(p => p.Start <= t0 && p.End >= t1);
+
+            for (int i = 0; i < ticks.Count - 1; i++)
+            {
+                int t0 = ticks[i], t1 = ticks[i + 1];
+                var left = covering(LineKind.LeftSide, t0, t1);
+                var right = covering(LineKind.RightSide, t0, t1);
+                if (left == null && right == null) continue;
+
+                float l0 = left == null ? 0 : left.At(t0), l1 = left == null ? 0 : left.At(t1);
+                float r0 = right == null ? Core.Constants.LanesCount : right.At(t0), r1 = right == null ? Core.Constants.LanesCount : right.At(t1);
+                float d0 = r0 - l0, d1 = r1 - l1;
+                if (Math.Abs(d0) < 1e-4 || Math.Abs(d1) < 1e-4 || (d0 > 0) == (d1 > 0)) continue;
+
+                int cross = t0 + (int)Math.Round((t1 - t0) * d0 / (d0 - d1));
+                warnings.Add(string.Format("场地与渲染不符：tick {0}-{1} 。请在大约{2}处为墙壁slide增加0宽中继点",
+                    t0, t1, FormatTickPosition(cross)));
+            }
+            return Truncate(warnings);
         }
 
         /// <summary>
@@ -295,8 +425,10 @@ namespace Ched.UI
             messages.InsertRange(0, variantMessages);
             messages.InsertRange(0, exSideMessages);
 
-            // 场地重叠仅为 warning，不阻止检查通过
-            messages.AddRange(CheckFieldOverlap());
+            // 场地重叠 / 场地与渲染不符仅为 warning，不阻止检查通过
+            var walls = CollectWalls();
+            messages.AddRange(CheckFieldOverlap(walls));
+            messages.AddRange(CheckFieldCrossing(walls));
 
             if (messages.Count > 0)
             {

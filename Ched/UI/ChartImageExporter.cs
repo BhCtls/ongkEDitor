@@ -71,6 +71,8 @@ namespace Ched.UI
                     nv.Initialize(score);
                     nv.Editable = false;
                     nv.HideDamageNotes = true;
+                    // 谱面预览图不画 Slide 的中继点与曲线控制点（只留起点与最后的终点），同编辑器的「不绘制中继点与DAMAGE」
+                    nv.HideSlideJointsAndDamages = true;
                     nv.BackColor = NoteView.FieldBackColor;
                     if (options.LaneWidth > 0) nv.UnitLaneWidth = options.LaneWidth;
                     nv.UnitBeatHeight = options.PixelsPerBeat;

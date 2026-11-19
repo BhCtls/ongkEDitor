@@ -192,6 +192,9 @@
   <data name="SlideColorDispersion" xml:space="preserve">
     <value>Slide Color Dispersion</value>
   </data>
+  <data name="SlideMute" xml:space="preserve">
+    <value>Mute (Silent Notification)</value>
+  </data>
   <data name="ShiftTimeTitle" xml:space="preserve">
     <value>Shift Time</value>
   </data>

@@ -114,6 +114,11 @@ namespace Ched.Core.Ongeki
                     result.Warnings.Add(string.Format("Fit 的 SLIDE 没有被烘焙，已忽略（tick {0}）", slide.StartTick));
                     continue;
                 }
+                if (slide.IsColorful)
+                {
+                    AddColorfulSlide(pieces, slide, keepCurves, ref bakedSegments);
+                    continue;
+                }
                 // 缺少的颜色（MissingColor）不导出
                 foreach (var kind in new[] { LineKind.LeftSide, LineKind.RightSide, LineKind.Red, LineKind.Green, LineKind.Blue }.Where(slide.HasLine))
                 {
@@ -145,7 +150,7 @@ namespace Ched.Core.Ongeki
                 if (line.Kind == LineKind.Other)
                 {
                     piece.ColorId = OngekiColors.NearestColorId(line.OtherColor);
-                    piece.Brightness = 1;
+                    piece.Brightness = line.Brightness;
                 }
                 piece.Points.AddRange(line.GetPoints());
                 piece.Keys.Add(Tuple.Create((ILineHost)line, line.Kind, 0));
@@ -216,6 +221,47 @@ namespace Ched.Core.Ongeki
             }
             piece.Keys.Add(Tuple.Create((ILineHost)slide, kind, 0));
             pieces.Add(piece);
+        }
+
+        /// <summary>
+        /// 彩色线 Slide：中心线写成 CLS。预设颜色一条，自定义颜色按 R / G / B 拆成至多三条重合的线（见 <see cref="OngekiColors.GetExportLanes"/>）。
+        /// 宿主键为 (slide, Other, 第几条)。
+        /// </summary>
+        private static void AddColorfulSlide(List<Piece> pieces, Slide slide, bool keepCurves, ref int bakedSegments)
+        {
+            var points = new List<LinePoint>();
+            var controls = new Dictionary<int, LinePoint>();
+            if (keepCurves && slide.HasCurveHandles)
+            {
+                int baked;
+                foreach (var node in GetCurveNodes(slide, LineKind.Green, out baked))
+                {
+                    points.Add(new LinePoint(node.Tick, node.Position));
+                    if (node.Control.HasValue) controls[node.Tick] = node.Control.Value;
+                }
+                bakedSegments += baked;
+            }
+            else
+            {
+                foreach (int tick in slide.GetLineBreakTicks().Distinct().OrderBy(p => p))
+                {
+                    float position;
+                    if (slide.TryGetCenterPosition(tick, out position))
+                        points.Add(new LinePoint(tick, position));
+                }
+            }
+            if (points.Count < 2) return;
+
+            var lanes = slide.GetColorfulExportLanes();
+            for (int i = 0; i < lanes.Count; i++)
+            {
+                var piece = new Piece { Type = FlatLaneType.Colorful, ColorId = lanes[i].Item1, Brightness = lanes[i].Item2 };
+                piece.Points.AddRange(points);
+                foreach (var control in controls)
+                    piece.Controls[control.Key] = control.Value;
+                piece.Keys.Add(Tuple.Create((ILineHost)slide, LineKind.Other, i));
+                pieces.Add(piece);
+            }
         }
 
         /// <summary>
@@ -335,8 +381,14 @@ namespace Ched.Core.Ongeki
             return a.Tick == b.Tick && Math.Abs(a.Position - b.Position) < Epsilon;
         }
 
+        /// <summary>同一种线：类型相同，彩色线还要颜色与亮度都相同。</summary>
+        private static bool SameKind(Piece a, Piece b)
+        {
+            return a.Type == b.Type && (a.Type != FlatLaneType.Colorful || (a.ColorId == b.ColorId && a.Brightness == b.Brightness));
+        }
+
         /// <summary>
-        /// 同类型的折线 A 的终点恰好是折线 B 的起点，且双方在该点上都是唯一的，就把 B 接到 A 后面。
+        /// 同一种线的折线 A 的终点恰好是折线 B 的起点，且双方在该点上都是唯一的，就把 B 接到 A 后面。
         /// </summary>
         private static void Merge(List<Piece> pieces)
         {
@@ -347,12 +399,12 @@ namespace Ched.Core.Ongeki
                 foreach (var a in pieces)
                 {
                     var end = a.Points[a.Points.Count - 1];
-                    var followers = pieces.Where(p => p != a && p.Type == a.Type && Same(p.Points[0], end)).ToList();
+                    var followers = pieces.Where(p => p != a && SameKind(p, a) && Same(p.Points[0], end)).ToList();
                     if (followers.Count != 1) continue;
                     var b = followers[0];
                     // 起点相同的其他折线、终点相同的其他折线都会让对应关系含混
-                    bool otherEnds = pieces.Any(p => p != a && p != b && p.Type == a.Type && Same(p.Points[p.Points.Count - 1], end));
-                    bool otherStarts = pieces.Any(p => p != a && p != b && p.Type == a.Type && Same(p.Points[0], b.Points[0]));
+                    bool otherEnds = pieces.Any(p => p != a && p != b && SameKind(p, a) && Same(p.Points[p.Points.Count - 1], end));
+                    bool otherStarts = pieces.Any(p => p != a && p != b && SameKind(p, a) && Same(p.Points[0], b.Points[0]));
                     if (otherEnds || otherStarts) continue;
 
                     a.Points.AddRange(b.Points.Skip(1));

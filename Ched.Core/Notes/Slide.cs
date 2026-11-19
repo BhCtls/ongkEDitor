@@ -22,7 +22,12 @@ namespace Ched.Core.Notes
         /// 各点宽度对应 widthID，见 <see cref="BeamWidths"/>。
         /// <see cref="Slide.BeamShootOffset"/> 不为 0 的即倾斜激光（OBS/OBN/OBE）。
         /// </summary>
-        Beam = 2
+        Beam = 2,
+        /// <summary>
+        /// 彩色线（CLS）：Slide 的水平中心就是这条线，宽度只是编辑时的抓取范围。没有可绑定的线（不能放 CHIP / LONG）。
+        /// 颜色见 <see cref="Slide.ColorfulColorId"/>（预设 20 色）或 <see cref="Slide.ColorfulCustomColor"/>（自定义颜色，导出时拆成 R / G / B 三条线）。
+        /// </summary>
+        Colorful = 3
     }
 
     /// <summary>
@@ -225,6 +230,12 @@ namespace Ched.Core.Notes
         private List<ExSideSpan> exSideLeftRanges = new List<ExSideSpan>();
         [Newtonsoft.Json.JsonProperty]
         private List<ExSideSpan> exSideRightRanges = new List<ExSideSpan>();
+        [Newtonsoft.Json.JsonProperty]
+        private int colorfulColorId;
+        [Newtonsoft.Json.JsonProperty]
+        private int colorfulBrightness = Ongeki.OngekiColors.DefaultBrightness;
+        [Newtonsoft.Json.JsonProperty]
+        private int colorfulCustomArgb = Color.White.ToArgb();
 
         #endregion
 
@@ -306,6 +317,65 @@ namespace Ched.Core.Notes
             set { beamShootOffset = value; }
         }
 
+        /// <summary>是否为彩色线。彩色线没有可绑定的线，单独导出为 CLS。</summary>
+        public bool IsColorful
+        {
+            get { return Variant == SlideVariant.Colorful; }
+        }
+
+        /// <summary>
+        /// 彩色线的颜色 ID（OngekiColors 的 0〜19），<see cref="Ongeki.OngekiColors.CustomColorId"/> 为自定义颜色。仅对 Colorful 有效。
+        /// </summary>
+        public int ColorfulColorId
+        {
+            get { return colorfulColorId; }
+            set { colorfulColorId = value == Ongeki.OngekiColors.CustomColorId || (value >= 0 && value < Ongeki.OngekiColors.Count) ? value : 0; }
+        }
+
+        /// <summary>预设颜色彩色线的亮度（CLS 的 brightness 列，−3〜3）。自定义颜色的亮度由颜色分量决定，不使用此值。</summary>
+        public int ColorfulBrightness
+        {
+            get { return colorfulBrightness; }
+            set { colorfulBrightness = Ongeki.OngekiColors.ClampBrightness(value); }
+        }
+
+        /// <summary>自定义颜色（<see cref="ColorfulColorId"/> 为 CustomColorId 时使用）。不透明。</summary>
+        public Color ColorfulCustomColor
+        {
+            get { return Color.FromArgb(255, Color.FromArgb(colorfulCustomArgb)); }
+            set { colorfulCustomArgb = Color.FromArgb(255, value).ToArgb(); }
+        }
+
+        /// <summary>彩色线是否为自定义颜色。</summary>
+        public bool IsColorfulCustom
+        {
+            get { return colorfulColorId == Ongeki.OngekiColors.CustomColorId; }
+        }
+
+        /// <summary>编辑器里显示的彩色线颜色：预设色或自定义颜色本身。</summary>
+        public Color ColorfulDisplayColor
+        {
+            get { return IsColorfulCustom ? ColorfulCustomColor : Ongeki.OngekiColors.GetColor(colorfulColorId); }
+        }
+
+        /// <summary>彩色线导出的 CLS 线（colorId, brightness），见 <see cref="Ongeki.OngekiColors.GetExportLanes"/>。</summary>
+        public List<Tuple<int, int>> GetColorfulExportLanes()
+        {
+            return Ongeki.OngekiColors.GetExportLanes(colorfulColorId, colorfulBrightness, ColorfulCustomColor);
+        }
+
+        /// <summary>
+        /// Slide 的水平中心在 tick 处的位置（不论变体与缺色；彩色线就是这条线）。曲线 Slide 沿烘焙后的曲线。
+        /// </summary>
+        public bool TryGetCenterPosition(int tick, out float position)
+        {
+            position = 0;
+            float lane, width;
+            if (!LineHostHelper.Interpolate(GetLineGeometry(), tick, out lane, out width)) return false;
+            position = lane + width / 2f;
+            return true;
+        }
+
         /// <summary>只有一侧墙的场地 Slide（缺少左墙或右墙）：没有场地腹部，只是一面单独的墙。</summary>
         public bool IsSingleWall
         {
@@ -313,11 +383,11 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙（缺少的墙除外），激光没有线，普通 Slide 为红绿蓝中未缺少的线。
+        /// 此 Slide 是否具有 kind 这条线。场地 Slide 只有左右墙（缺少的墙除外），激光、彩色线没有可绑定的线，普通 Slide 为红绿蓝中未缺少的线。
         /// </summary>
         public bool HasLine(LineKind kind)
         {
-            if (IsBeam) return false;
+            if (IsBeam || IsColorful) return false;
             if (IsField) return (kind == LineKind.LeftSide || kind == LineKind.RightSide) && !SlideMissingColors.Lacks(MissingColor, kind);
             if (kind != LineKind.Red && kind != LineKind.Green && kind != LineKind.Blue) return false;
             return !SlideMissingColors.Lacks(MissingColor, kind);
@@ -705,7 +775,7 @@ namespace Ched.Core.Notes
         #region 复制
 
         /// <summary>
-        /// 复制起点位置与全部属性（EX 起点、中线色、变体、缺色、激光偏移、exside 区间），不含台阶点。
+        /// 复制起点位置与全部属性（EX 起点、中线色、变体、缺色、激光偏移、彩色线颜色、exside 区间），不含台阶点。
         /// 绑定在线上的音符不随之复制。
         /// </summary>
         public Slide CloneWithoutSteps()
@@ -718,6 +788,9 @@ namespace Ched.Core.Notes
                 Variant = Variant,
                 MissingColor = MissingColor,
                 BeamShootOffset = BeamShootOffset,
+                colorfulColorId = colorfulColorId,
+                colorfulBrightness = colorfulBrightness,
+                colorfulCustomArgb = colorfulCustomArgb,
                 exSideLeftRanges = ExSideHelper.Clone(exSideLeftRanges),
                 exSideRightRanges = ExSideHelper.Clone(exSideRightRanges)
             };
@@ -873,6 +946,8 @@ namespace Ched.Core.Notes
                         {
                             // 右端 = 2 × 中心 − lane，lane 在轨道范围内时右端也在范围内（宽度可为 0 或负数）
                             int pointWidth = isSymmetry ? 2 * (Constants.LanesCount / 2 - rp.LaneIndex) : rp.Width;
+                            // 烘焙在绘制中调用，越界的插值点直接丢弃，不能抛异常
+                            if (!StepTap.IsWithinLanes(rp.LaneIndex, pointWidth)) continue;
                             var step = new StepTap(this)
                             {
                                 IsVisible = false,
@@ -966,35 +1041,59 @@ namespace Ched.Core.Notes
                 double laneIndex = Math.Round(tuple.Item1, 2);
                 int tick = (int)Math.Round(tuple.Item2 / (double)BaseTick) * BaseTick;
 
-                // 边界钳制：laneIndex < LaneMin 则左移 + 收缩宽度
-                if (laneIndex < Constants.LaneMin)
+                // 整数 lane 与换道判断都用钳制前的曲线位置：钳制后 laneIndex 恒为边界值，
+                // 非整数点会混进来、换道也检测不到，未被钳制的那条边就成了阶梯状
+                double curveLane = laneIndex;
+                if (curveLane != Math.Floor(curveLane)) continue;
+
+                if (startWidth >= 0)
                 {
-                    int newWidth = (int)laneIndex + startWidth;
-                    if (newWidth < 1) continue;
-                    width = newWidth;
-                    laneIndex = Constants.LaneMin;
+                    // 边界钳制：laneIndex < LaneMin 则左移 + 收缩宽度（右端不动）
+                    if (laneIndex < Constants.LaneMin)
+                    {
+                        int newWidth = (int)laneIndex + startWidth - Constants.LaneMin;
+                        if (newWidth < 1) continue;
+                        width = newWidth;
+                        laneIndex = Constants.LaneMin;
+                    }
+                    // 右边界钳制
+                    if (laneIndex + width > Constants.LaneMaxExclusive)
+                    {
+                        int newWidth = Constants.LaneMaxExclusive - (int)laneIndex;
+                        if (newWidth < 1) continue;
+                        width = newWidth;
+                    }
                 }
-                // 右边界钳制
-                if (laneIndex + width > Constants.LaneMaxExclusive)
+                else
                 {
-                    int newWidth = Constants.LaneMaxExclusive - (int)laneIndex;
-                    if (newWidth < 1) continue;
-                    width = newWidth;
+                    // 负宽度：laneIndex 是右端，laneIndex + width 是左端，镜像处理
+                    if (laneIndex > Constants.LaneMaxExclusive)
+                    {
+                        int newWidth = (int)laneIndex + startWidth - Constants.LaneMaxExclusive;
+                        if (newWidth > -1) continue;
+                        width = newWidth;
+                        laneIndex = Constants.LaneMaxExclusive;
+                    }
+                    if (laneIndex + width < Constants.LaneMin)
+                    {
+                        int newWidth = Constants.LaneMin - (int)laneIndex;
+                        if (newWidth > -1) continue;
+                        width = newWidth;
+                    }
                 }
 
                 // 核心简化条件
                 bool keep = laneIndex >= Constants.LaneMin && laneIndex <= Constants.LaneMaxExclusive
-                    && laneIndex == Math.Floor(laneIndex) // 整数 lane
                     && !tickSet.Contains(tick)
                     && tick != 0
                     && LastTick - tick > TickThreshold
                     && tick > FirstTick
-                    && (laneIndex != prevLaneIndex || tick >= prevTick + TickThreshold);
+                    && (curveLane != prevLaneIndex || tick >= prevTick + TickThreshold);
 
                 if (keep)
                 {
                     tickSet.Add(tick);
-                    prevLaneIndex = laneIndex;
+                    prevLaneIndex = curveLane;
                     prevTick = tick;
                     resList.Add(new NotePosition
                     {
