@@ -87,6 +87,7 @@
   <data name="SlowDownPreview" xml:space="preserve"><value>慢速预览</value></data>
   <data name="FilterOperationsByHandTip" xml:space="preserve">
     <value>开启后，拖动/移动音符时只操作与手上种类一致的音符（物件或轨道）。
+手持 SLIDE 时不能拖动场地 Slide 的点，手持 SLIDE-Field 时不能拖动其他 Slide 的点。
 剪切/粘贴/镜像始终按手上的种类执行（复制总是复制全部），不受此开关影响。</value>
   </data>
   <data name="NewChartImageMode" xml:space="preserve">

@@ -743,7 +743,7 @@ namespace Ched.Components.Importer
         /// <summary>
         /// 至少一条线带曲线控制点时合成 Slide。两条线的节点合并后逐段处理（每段至多一个控制点，见 <see cref="SplitMultiControlSegments"/>）：
         /// 左右的控制点在同一 tick、平移关系（宽度不变）→ SLIDE-Curve；以轨道中心左右对称 → Symmetry；
-        /// 只有一侧弯曲 → Edge（另一侧走直线）；其余（控制点不对应、曲线段被另一条线的节点切开等）按折线采样。
+        /// 只有一侧弯曲 → RGB 手柄 RgbR / RgbB（另一侧走直线；普通 Slide 的绿线也走直线）；其余（控制点不对应、曲线段被另一条线的节点切开等）按折线采样。
         /// </summary>
         private Slide TryCreateCurvedPairedSlide(LaneRecord left, LaneRecord right, SlideVariant variant)
         {
@@ -791,20 +791,14 @@ namespace Ched.Components.Importer
                         }
                         else if (lc == null ? inSegment(rc) : rc == null && inSegment(lc))
                         {
-                            // Edge：手柄在起点右侧时弯曲右边，控制点 = 手柄的右缘；在左侧时弯曲左边，控制点 = 手柄的左缘
+                            // 只有一侧弯曲 → RGB 手柄：RgbB 弯曲右边（控制点 = 手柄右缘），RgbR 弯曲左边（控制点 = 手柄左缘），另一侧走直线
                             var c = (lc ?? rc)[0];
                             int cx = RoundLane(c.Position, ref unused);
                             if (rc != null)
-                            {
-                                int handleLane = slide.StartLaneIndex + 1;
-                                slide.AddStep(c.Tick - slide.StartTick, handleLane, cx - handleLane, true, SlideCurveType.Edge);
-                                handled = true;
-                            }
-                            else if (cx < slide.StartLaneIndex)
-                            {
-                                slide.AddStep(c.Tick - slide.StartTick, cx, 1, true, SlideCurveType.Edge);
-                                handled = true;
-                            }
+                                slide.AddStep(c.Tick - slide.StartTick, cx - 1, 1, true, SlideCurveType.RgbB);
+                            else
+                                slide.AddStep(c.Tick - slide.StartTick, cx, 1, true, SlideCurveType.RgbR);
+                            handled = true;
                         }
                     }
                     if (!handled)

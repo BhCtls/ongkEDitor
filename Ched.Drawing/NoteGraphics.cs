@@ -155,12 +155,42 @@ namespace Ched.Drawing
         }
 
         /// <summary>
-        /// Edge（単辺）曲線制御点を描画します（茶色）。
+        /// RGB 手柄：SlideCurve 的粉色手柄左右三等分，弯曲的颜色那一份换成该色（左 = 红，中 = 绿，右 = 蓝）。
+        /// 例如 RgbGB 为 粉 / 绿 / 蓝，RgbG 为 粉 / 绿 / 粉。Rgb（无，三条线都弯曲）全粉。
         /// </summary>
-        public static void DrawSlideEdge(this DrawingContext dc, RectangleF rect)
+        public static void DrawSlideRgb(this DrawingContext dc, RectangleF rect, SlideCurveType type)
         {
-            var color = dc.ColorProfile.SlideEdgeColor ?? new GradientColor(Color.FromArgb(139, 90, 43), Color.FromArgb(200, 150, 90));
-            dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
+            var pink = dc.ColorProfile.SlideCurveColor ?? new GradientColor(Color.Magenta, Color.Purple);
+            if (type == SlideCurveType.Rgb)
+            {
+                dc.Graphics.DrawNote(rect, pink, dc.ColorProfile.BorderColor);
+                return;
+            }
+            var red = ToGradient(dc.ColorProfile.SlideLeftEdgeColor);
+            var green = ToGradient(dc.ColorProfile.SlideLineColor.IsEmpty ? Color.FromArgb(0, 200, 0) : dc.ColorProfile.SlideLineColor);
+            var blue = ToGradient(dc.ColorProfile.SlideRightEdgeColor);
+            var thirds = new[]
+            {
+                SlideCurveTypes.BendsRed(type) ? red : pink,
+                SlideCurveTypes.BendsGreen(type) ? green : pink,
+                SlideCurveTypes.BendsBlue(type) ? blue : pink
+            };
+
+            // 宽度为负的手柄也按画面上的左 / 中 / 右三分
+            float left = Math.Min(rect.Left, rect.Right), width = Math.Abs(rect.Width);
+            var state = dc.Graphics.Save();
+            for (int i = 0; i < 3; i++)
+            {
+                dc.Graphics.SetClip(new RectangleF(left + width * i / 3f, rect.Top - 1, width / 3f, rect.Height + 2));
+                dc.Graphics.DrawNote(rect, thirds[i], dc.ColorProfile.BorderColor);
+            }
+            dc.Graphics.Restore(state);
+        }
+
+        /// <summary>单色 → 手柄用的渐变（暗端为原色的 75%）。</summary>
+        private static GradientColor ToGradient(Color color)
+        {
+            return new GradientColor(Color.FromArgb(color.A, color.R * 3 / 4, color.G * 3 / 4, color.B * 3 / 4), color);
         }
 
         /// <summary>

@@ -267,7 +267,8 @@ namespace Ched.Core.Ongeki
         /// <summary>
         /// 保留曲线时 slide 上 kind 这条线的节点：起点与非曲线节点（可见与否均可），按 tick 升序。
         /// 两个节点之间的曲线控制点能用一个贝塞尔控制点精确表示时记在段终点上（<see cref="CurveNode.Control"/>）；
-        /// 不能时（前后节点宽度不同、一段内有多个控制点、Edge 的中线等）插入烘焙后的折线点，并计入 bakedSegments。
+        /// 不能时（前后节点宽度不同、一段内有多个控制点等）插入烘焙后的折线点，并计入 bakedSegments。
+        /// RGB 手柄：弯曲这条线的手柄就是控制点（红 = 手柄左缘、绿 = 中心、蓝 = 右缘；场地左墙按红、右墙按蓝），不弯曲时为直线。
         /// kind 为 Green 时就是 Slide 的水平中心（激光也用它）。
         /// </summary>
         public static List<CurveNode> GetCurveNodes(Slide slide, LineKind kind, out int bakedSegments)
@@ -286,11 +287,30 @@ namespace Ched.Core.Ongeki
                     continue;
                 }
                 LinePoint? control = null;
-                bool exact = handles.Count == 0 || (handles.Count == 1 && TryGetControl(kind, prev, step, handles[0], out control));
+                bool exact;
+                var rgb = handles.Where(p => SlideCurveTypes.IsRgb(p.CurveType)).ToList();
+                if (rgb.Count > 0 && (slide.Variant == SlideVariant.Normal || slide.IsField))
+                {
+                    // RGB 手柄（与 BakeRgbStrands / BakeFieldRgbSegment 相同）：这一段只看 RGB 手柄，
+                    // 弯曲这条线的手柄就是它的控制点（手柄矩形上这条线的位置），没有就是直线；多于一个时按烘焙后的折线
+                    var active = rgb.Where(p => SlideCurveTypes.Bends(p.CurveType, kind)).ToList();
+                    exact = active.Count <= 1;
+                    if (active.Count == 1)
+                        control = new LinePoint(active[0].Tick, LinePosition(kind, active[0].LaneIndex, active[0].Width));
+                }
+                else
+                {
+                    exact = handles.Count == 0 || (handles.Count == 1 && TryGetControl(kind, prev, step, handles[0], out control));
+                }
                 if (!exact)
                 {
                     bakedSegments++;
-                    foreach (var p in baked.Where(p => p.Tick > prev.Tick && p.Tick < step.Tick))
+                    // 红绿蓝各自弯曲的普通 Slide 按这种颜色的单色 Slide 取折线
+                    Slide strand;
+                    var source = slide.IsRgbSplit && slide.GetRgbStrands().TryGetValue(kind, out strand)
+                        ? (IEnumerable<Slide.StepTap>)strand.StepNotes
+                        : baked;
+                    foreach (var p in source.Where(p => p.Tick > prev.Tick && p.Tick < step.Tick))
                         nodes.Add(CreateNode(p.Tick, kind, p.LaneIndex, p.Width, null));
                 }
                 nodes.Add(CreateNode(step.Tick, kind, step.LaneIndex, step.Width, control));
@@ -322,18 +342,13 @@ namespace Ched.Core.Ongeki
             control = null;
             bool isLeft = kind == LineKind.Red || kind == LineKind.LeftSide;
             bool isRight = kind == LineKind.Blue || kind == LineKind.RightSide;
+            if (SlideCurveTypes.IsRgb(handle.CurveType))
+            {
+                // 激光 / 彩色线上的 RGB 手柄烘焙时当作直线
+                return true;
+            }
             switch (handle.CurveType)
             {
-                case SlideCurveType.Edge when handle.LaneIndexOffset != 0:
-                    // 只弯曲一条边（手柄在起点右侧为右边），另一条边在前后节点间走直线，中线两者都不是
-                    bool rightSide = handle.LaneIndexOffset > 0;
-                    if (rightSide ? isRight : isLeft)
-                    {
-                        control = new LinePoint(handle.Tick, rightSide ? handle.LaneIndex + handle.Width : handle.LaneIndex);
-                        return true;
-                    }
-                    return rightSide ? isLeft : isRight;
-
                 case SlideCurveType.Symmetry:
                     // 右缘 = 2 × 中心 − 左缘：前后节点本身也对称时，蓝线是左缘曲线的镜像，绿线在中心不动
                     int lanes = Constants.LanesCount;

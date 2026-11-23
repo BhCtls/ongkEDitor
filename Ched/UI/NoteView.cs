@@ -390,6 +390,17 @@ namespace Ched.UI
         private bool CanMoveByHand(HandKind kind) => !IsHandFilterActive || CurrentHand == kind;
 
         /// <summary>
+        /// 手持过滤开启时，是否允许拖动指定 Slide 的点：在 <see cref="CanMoveByHand"/> 之上，
+        /// 手持 SLIDE-Field 时只能动场地 Slide，手持其他 SLIDE（普通 / 激光 / 彩色线，含 Step / Curve）时不能动场地 Slide。
+        /// </summary>
+        private bool CanMoveSlideByHand(Slide slide)
+        {
+            if (!CanMoveByHand(HandKind.Track)) return false;
+            if (!FilterOperationsByHand || NewNoteType != NoteType.Slide) return true;
+            return slide.IsField == (NewSlideVariant == SlideVariant.Field);
+        }
+
+        /// <summary>
         /// 当前手上（NewNoteType）的种类。
         /// 物件：CHIP / LONG / BULLET；轨道：HOLD(含段落) / SLIDE(含场地、激光) / SLIDE-Curve / LINE / DAMAGE / BELL(ExTAP) / FLICK。
         /// </summary>
@@ -554,20 +565,29 @@ namespace Ched.UI
             NewNoteTypeChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <summary>新たに追加するSlideのStepノートが RGB 手柄かどうか（SLIDE-RGB）。</summary>
+        public bool IsNewSlideStepRgb => newSlideStepMode == SlideStepMode.Rgb;
+
         /// <summary>
-        /// 新たに追加するStepノートの曲線タイプ。Curve 以外（Symmetry / Fit / Edge / Function）は制御点クリックで切り替えます。
+        /// 新たに追加するStepノートの曲線タイプ。SLIDE-Curve は Curve（Symmetry / Fit / Function は制御点クリックで切り替え）、
+        /// SLIDE-RGB は Rgb（无：三本とも別々に弯曲；クリックで 红 / 绿 / 蓝 / 红绿 / 绿蓝 / 红蓝 に切り替え）。
         /// </summary>
         private SlideCurveType NewSlideStepCurveType
         {
-            get { return IsNewSlideStepCurve ? SlideCurveType.Curve : SlideCurveType.None; }
+            get
+            {
+                if (IsNewSlideStepCurve) return SlideCurveType.Curve;
+                if (IsNewSlideStepRgb) return SlideCurveType.Rgb;
+                return SlideCurveType.None;
+            }
         }
 
         /// <summary>
-        /// SLIDE-Curve ツールが選択されているかどうか（ツールバーの選択状態と同じ判定）。
+        /// SLIDE-Curve / SLIDE-RGB ツールが選択されているかどうか（ツールバーの選択状態と同じ判定）。
         /// </summary>
         private bool IsSlideCurveToolActive
         {
-            get { return NewNoteType.HasFlag(NoteType.Slide) && IsNewSlideStepCurve; }
+            get { return NewNoteType.HasFlag(NoteType.Slide) && (IsNewSlideStepCurve || IsNewSlideStepRgb); }
         }
 
         /// <summary>
@@ -806,7 +826,7 @@ namespace Ched.UI
                     }
 
                     var slides = CanMoveByHand(HandKind.Track)
-                        ? Notes.Slides.Reverse()
+                        ? Notes.Slides.Reverse().Where(CanMoveSlideByHand)
                             .SelectMany(q => q.StepNotes.Where(r => !IsHiddenJoint(r)).OrderByDescending(r => r.TickOffset).Concat(new LongNoteTapBase[] { q.StartNote }))
                             .Where(q => visibleTick(q.Tick))
                             .Select(q => GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width))
@@ -1158,7 +1178,8 @@ namespace Ched.UI
                             });
                     }
 
-                    // SLIDE-Curve 工具下单击（未移动）曲线手柄：按 Curve → Symmetry → Fit → Edge → Function 切换曲线类型
+                    // SLIDE-Curve / SLIDE-RGB 工具下单击（未移动）曲线手柄：Curve 系按 Curve → Symmetry → Fit → Function 切换，
+                    // RGB 系按 无 → 红 → 绿 → 蓝 → 红绿 → 绿蓝 → 红蓝 切换（场地 Slide：无 → 左墙 → 右墙）
                     IObservable<MouseEventArgs> withCurveTypeCycle(IObservable<MouseEventArgs> handler, Slide.StepTap step)
                     {
                         if (!IsSlideCurveToolActive || !step.IsCurve) return handler;
@@ -1167,7 +1188,7 @@ namespace Ched.UI
                         {
                             var afterPos = new MoveSlideStepNoteOperation.NotePosition(step.TickOffset, step.LaneIndexOffset, step.WidthChange);
                             if (beforeStepPos != afterPos) return;
-                            OperationManager.InvokeAndPush(new ChangeSlideStepCurveTypeOperation(step, step.CurveType, SlideCurveTypes.Next(step.CurveType)));
+                            OperationManager.InvokeAndPush(new ChangeSlideStepCurveTypeOperation(step, step.CurveType, SlideCurveTypes.Next(step.CurveType, step.ParentNote.IsField)));
                             Invalidate();
                         });
                     }
@@ -1725,7 +1746,7 @@ namespace Ched.UI
 
                         if (CanMoveByHand(HandKind.Track))
                         {
-                            foreach (var note in Notes.Slides.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick))
+                            foreach (var note in Notes.Slides.Reverse().Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick && CanMoveSlideByHand(q)))
                             {
                                 var subscription = slideHandler(note);
                                 if (subscription != null) return subscription;
@@ -2854,10 +2875,12 @@ namespace Ched.UI
                     .Where(p => p.Tick >= visibleHead && p.Tick <= visibleTail)
                     .Select(p => GetYPositionFromTick(p.Tick));
 
-                if (slide.IsFit)
+                if (slide.IsFit || slide.IsRgbSplit)
                 {
                     // Slide-Fit 预览：源 Slide 作为编辑用模板，实际背景绘制为两条交叉编织路径。
-                    foreach (var strand in slide.BakeFitZigzag())
+                    // RGB 手柄的普通 Slide：红绿蓝各自弯曲，按烘焙后的单色 Slide 绘制（已缓存）。
+                    var strands = slide.IsFit ? slide.BakeFitZigzag() : slide.GetRgbStrands().Values.ToList();
+                    foreach (var strand in strands)
                     {
                         var strandPoints = new Slide.TapBase[] { strand.StartNote }
                             .Concat(strand.StepNotes.OrderBy(p => p.Tick))
@@ -2886,7 +2909,7 @@ namespace Ched.UI
                             ShortNoteHeight,
                             slide.IsColorful ? slide.ColorfulDisplayColor : slide.CenterlineColor,
                             slide.Variant,
-                            slide.MissingColor,
+                            strand.MissingColor,
                             UnitLaneWidth + BorderThickness);
                     }
                     continue;
@@ -3135,9 +3158,11 @@ namespace Ched.UI
                         case SlideCurveType.Curve: dc.DrawSlideCurve(rect); break;
                         case SlideCurveType.Symmetry: dc.DrawSlideSymmetry(rect); break;
                         case SlideCurveType.Fit: dc.DrawSlideFitCurve(rect); break;
-                        case SlideCurveType.Edge: dc.DrawSlideEdge(rect); break;
                         case SlideCurveType.Function: dc.DrawSlideFunction(rect); break;
-                        default: dc.DrawSlideStep(rect); break;
+                        default:
+                            if (SlideCurveTypes.IsRgb(step.CurveType)) dc.DrawSlideRgb(rect, step.CurveType);
+                            else dc.DrawSlideStep(rect);
+                            break;
                     }
                 }
             }
@@ -5022,7 +5047,9 @@ namespace Ched.UI
         /// <summary>SLIDE-Step：可視の中継点。</summary>
         Visible,
         /// <summary>SLIDE-Curve：ベジェ制御点（Ongeki Check で烘焙されて曲線になる）。</summary>
-        Curve
+        Curve,
+        /// <summary>SLIDE-RGB：RGB 手柄（红绿蓝 / 左右墙各自弯曲，单击切换弯曲的颜色）。</summary>
+        Rgb
     }
 
     [Serializable]

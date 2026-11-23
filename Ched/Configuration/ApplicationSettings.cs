@@ -81,5 +81,17 @@ namespace Ched.Configuration
             get { return ((bool)(this["FilterOperationsByHand"])); }
             set { this["FilterOperationsByHand"] = value; }
         }
+
+        /// <summary>
+        /// Ongeki Check 中被关闭的步骤（<see cref="UI.OngekiCheckSteps"/> 的位标志）。
+        /// 记录“关闭”而不是“开启”：默认 0 即全部执行，以后新增的步骤也默认执行。
+        /// </summary>
+        [UserScopedSetting]
+        [DefaultSettingValue("0")]
+        public int DisabledOngekiCheckSteps
+        {
+            get { return (int)this[nameof(DisabledOngekiCheckSteps)]; }
+            set { this[nameof(DisabledOngekiCheckSteps)] = value; }
+        }
     }
 }

@@ -326,6 +326,7 @@ namespace Ched.UI
                         ApplicationSettings.Default.ShowSelectionTips = value;
                         if (!value) HideSelectionTip();
                     }),
+                CreateOngekiCheckPreferenceMenu(),
                 new ToolStripMenuItem(MainFormStrings.VersionInfo, null, (s, e) =>
                 {
                     using (var form = new VersionInfoForm()) form.ShowDialog(this);

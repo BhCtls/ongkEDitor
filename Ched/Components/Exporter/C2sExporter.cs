@@ -482,6 +482,15 @@ namespace Ched.Components.Exporter
                 {
                     BakeFitZigzag(book.Score.Notes.Slides, slide);
                 }
+                else if (slide.IsRgbSplit)
+                {
+                    // RGB 手柄：拆成红 / 绿 / 蓝单色 Slide，绑定音符随之改绑
+                    var generated = slide.BakeRgbStrands();
+                    if (generated.Count == 0) continue;
+                    var op = new ConvertRgbSlideOperation(book.Score.Notes, slide, generated);
+                    if (operationManager != null) operationManager.InvokeAndPush(op);
+                    else op.Redo();
+                }
                 else if (slide.StepNotes.Any(p => p.IsCurve))
                 {
                     BakeSlideCurves(slide);

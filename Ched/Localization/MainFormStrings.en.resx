@@ -359,6 +359,7 @@
   </data>
   <data name="FilterOperationsByHandTip" xml:space="preserve">
     <value>When enabled, dragging/moving only affects notes of the same kind as the current tool (objects or lanes).
+With SLIDE in hand, field slide points can't be dragged; with SLIDE-Field in hand, other slide points can't be dragged.
 Cut/paste/flip always use the current tool's kind (copy always copies everything) regardless of this setting.</value>
   </data>
   <data name="NewChartImageMode" xml:space="preserve">

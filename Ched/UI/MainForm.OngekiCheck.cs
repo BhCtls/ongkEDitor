@@ -3,15 +3,72 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 
+using Ched.Configuration;
 using Ched.Core.Notes;
 
 namespace Ched.UI
 {
+    /// <summary>Ongeki Check 可单独开关的步骤（帮助 → Ongeki Check 偏好）。</summary>
+    [Flags]
+    internal enum OngekiCheckSteps
+    {
+        None = 0,
+        CleanExSide = 1 << 0,
+        ReplaceHoldVariants = 1 << 1,
+        DefaultBullets = 1 << 2,
+        RemoveOffLineNotes = 1 << 3,
+        BakeCurves = 1 << 4,
+        RemoveDuplicates = 1 << 5,
+        CheckBeamWidths = 1 << 6,
+        FieldOverlapWarning = 1 << 7,
+        FieldCrossingWarning = 1 << 8
+    }
+
     /// <summary>
     /// Ongeki 检查。
     /// </summary>
     public partial class MainForm : Form
     {
+        /// <summary>偏好菜单中的步骤（按执行顺序）：步骤、显示名、说明。</summary>
+        private static readonly Tuple<OngekiCheckSteps, string, string>[] OngekiCheckStepItems =
+        {
+            Tuple.Create(OngekiCheckSteps.CleanExSide, "清理失效的 EX 墙", "把 exside 区间裁剪到所在墙的时间范围内，去掉落在墙外的区间。"),
+            Tuple.Create(OngekiCheckSteps.ReplaceHoldVariants, "替换段落 HOLD", "把变体 HOLD 替换为场地 Slide + 红绿蓝 Slide。"),
+            Tuple.Create(OngekiCheckSteps.DefaultBullets, "为空弹幕组生成默认子弹", "没有子弹的 DAMAGE 在自身位置补一颗默认子弹。"),
+            Tuple.Create(OngekiCheckSteps.RemoveOffLineNotes, "删除不在线上的 CHIP/LONG", "宿主已不存在、或时间超出宿主的 CHIP/LONG 会被删除。"),
+            Tuple.Create(OngekiCheckSteps.BakeCurves, "烘焙曲线 / Slide-Fit", "把 Slide 的贝塞尔控制点烘焙为折线。"),
+            Tuple.Create(OngekiCheckSteps.RemoveDuplicates, "去除重复的短音符", "删除位置完全相同的重复 Tap / BELL / Flick。"),
+            Tuple.Create(OngekiCheckSteps.CheckBeamWidths, "检查激光宽度", "激光各节点宽度不一致或不是 widthID 档位时报错（报错时检查不通过）。"),
+            Tuple.Create(OngekiCheckSteps.FieldOverlapWarning, "场地重叠警告", "同一侧的两面墙时间区间相交时给出警告。"),
+            Tuple.Create(OngekiCheckSteps.FieldCrossingWarning, "场地与渲染不符警告", "左右墙在一段中间交叉时给出警告。")
+        };
+
+        private static bool IsOngekiCheckStepEnabled(OngekiCheckSteps step)
+            => (ApplicationSettings.Default.DisabledOngekiCheckSteps & (int)step) == 0;
+
+        private static void SetOngekiCheckStepEnabled(OngekiCheckSteps step, bool enabled)
+        {
+            int disabled = ApplicationSettings.Default.DisabledOngekiCheckSteps;
+            ApplicationSettings.Default.DisabledOngekiCheckSteps = enabled ? disabled & ~(int)step : disabled | (int)step;
+        }
+
+        /// <summary>帮助菜单中的“Ongeki Check 偏好”：逐项勾选 Ongeki Check 执行哪些步骤。勾选时菜单不关闭，方便连续设置。</summary>
+        private ToolStripMenuItem CreateOngekiCheckPreferenceMenu()
+        {
+            var items = OngekiCheckStepItems.Select(p =>
+            {
+                var item = CreateSettingToggle(p.Item2, () => IsOngekiCheckStepEnabled(p.Item1), value => SetOngekiCheckStepEnabled(p.Item1, value));
+                item.ToolTipText = p.Item3;
+                return (ToolStripItem)item;
+            }).ToArray();
+            var menu = new ToolStripMenuItem("Ongeki Check 偏好", null, items);
+            menu.DropDown.Closing += (s, e) =>
+            {
+                if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
+            };
+            return menu;
+        }
+
         /// <summary>
         /// 检查音符宽度的合法性。
         /// </summary>
@@ -375,50 +432,59 @@ namespace Ched.UI
 
         /// <summary>
         /// Ongeki 检查：包括曲线烘焙、重复去除，以及场地重叠 / 绑定音符 warning。
+        /// 各步骤可在“帮助 → Ongeki Check 偏好”中单独关闭（见 <see cref="OngekiCheckSteps"/>）。
         /// </summary>
         public bool C2SCheck()
         {
+            var none = new List<string>();
             // 先清理失效的 exside 区间（排在 HOLD 替换之前：替换会把 Pattern 的区间原样带到场地 Slide 上）
-            var exSideMessages = CleanExSideRanges();
+            var exSideMessages = IsOngekiCheckStepEnabled(OngekiCheckSteps.CleanExSide) ? CleanExSideRanges() : none;
             // 再替换段落 HOLD（经由视图操作，可撤销），再同步到 ScoreBook
-            var variantMessages = ReplaceHoldVariants();
+            var variantMessages = IsOngekiCheckStepEnabled(OngekiCheckSteps.ReplaceHoldVariants) ? ReplaceHoldVariants() : none;
             // 没有子弹的 DAMAGE 补一颗默认子弹（不产生提示消息）
-            GenerateDefaultBullets();
+            if (IsOngekiCheckStepEnabled(OngekiCheckSteps.DefaultBullets))
+                GenerateDefaultBullets();
             // 删除不在线上的 chip / long（排在 HOLD 替换之后：替换会先把它们改绑到新 Slide 上）
-            var lineBoundMessages = RemoveInvalidLineBoundNotes();
+            var lineBoundMessages = IsOngekiCheckStepEnabled(OngekiCheckSteps.RemoveOffLineNotes) ? RemoveInvalidLineBoundNotes() : none;
 
             var score = ScoreBook.Score;
             var preprocessor = new Components.Ongeki.OngekiChartPreprocessor { OperationManager = OperationManager };
 
             // 1. 烘焙 Slide 的贝塞尔曲线控制点 / Slide-Fit（均记录为可撤销操作，不产生提示消息）
-            if (score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve)))
+            if (IsOngekiCheckStepEnabled(OngekiCheckSteps.BakeCurves) && score.Notes.Slides.Any(s => s.StepNotes.Any(p => p.IsCurve)))
                 preprocessor.BakeAllSlides(ScoreBook);
-
-            // 2. 去除重复的短音符（Tap/BELL/Flick）
-            int beforeTap = score.Notes.Taps.Count;
-            int beforeBell = score.Notes.ExTaps.Count;
-            int beforeFlick = score.Notes.Flicks.Count;
-            preprocessor.RemoveDuplicatedShortNotes(ScoreBook);
-            int removedTap = beforeTap - score.Notes.Taps.Count;
-            int removedBell = beforeBell - score.Notes.ExTaps.Count;
-            int removedFlick = beforeFlick - score.Notes.Flicks.Count;
-            int removedTotal = removedTap + removedBell + removedFlick;
 
             // 构建提示消息（曲线烘焙、默认子弹补充、多 key 段落替换均不再提示）
             var messages = new List<string>();
-            if (removedTotal > 0)
-                messages.Add(string.Format("Removed {0} duplicate note(s) (Tap:{1}, Bell:{2}, Flick:{3}).",
-                    removedTotal, removedTap, removedBell, removedFlick));
+
+            // 2. 去除重复的短音符（Tap/BELL/Flick）
+            if (IsOngekiCheckStepEnabled(OngekiCheckSteps.RemoveDuplicates))
+            {
+                int beforeTap = score.Notes.Taps.Count;
+                int beforeBell = score.Notes.ExTaps.Count;
+                int beforeFlick = score.Notes.Flicks.Count;
+                preprocessor.RemoveDuplicatedShortNotes(ScoreBook);
+                int removedTap = beforeTap - score.Notes.Taps.Count;
+                int removedBell = beforeBell - score.Notes.ExTaps.Count;
+                int removedFlick = beforeFlick - score.Notes.Flicks.Count;
+                int removedTotal = removedTap + removedBell + removedFlick;
+                if (removedTotal > 0)
+                    messages.Add(string.Format("Removed {0} duplicate note(s) (Tap:{1}, Bell:{2}, Flick:{3}).",
+                        removedTotal, removedTap, removedBell, removedFlick));
+            }
 
             var errors = CheckIllegalPos();
             if (!string.IsNullOrEmpty(errors))
                 messages.Add(errors);
             // 激光宽度（烘焙后检查）不合法时检查不通过
-            var beamErrors = CheckBeamWidths(score.Notes);
-            if (!string.IsNullOrEmpty(beamErrors))
+            if (IsOngekiCheckStepEnabled(OngekiCheckSteps.CheckBeamWidths))
             {
-                messages.Add(beamErrors);
-                errors = string.IsNullOrEmpty(errors) ? beamErrors : errors + "\n" + beamErrors;
+                var beamErrors = CheckBeamWidths(score.Notes);
+                if (!string.IsNullOrEmpty(beamErrors))
+                {
+                    messages.Add(beamErrors);
+                    errors = string.IsNullOrEmpty(errors) ? beamErrors : errors + "\n" + beamErrors;
+                }
             }
 
             messages.InsertRange(0, lineBoundMessages);
@@ -426,9 +492,14 @@ namespace Ched.UI
             messages.InsertRange(0, exSideMessages);
 
             // 场地重叠 / 场地与渲染不符仅为 warning，不阻止检查通过
-            var walls = CollectWalls();
-            messages.AddRange(CheckFieldOverlap(walls));
-            messages.AddRange(CheckFieldCrossing(walls));
+            bool checkOverlap = IsOngekiCheckStepEnabled(OngekiCheckSteps.FieldOverlapWarning);
+            bool checkCrossing = IsOngekiCheckStepEnabled(OngekiCheckSteps.FieldCrossingWarning);
+            if (checkOverlap || checkCrossing)
+            {
+                var walls = CollectWalls();
+                if (checkOverlap) messages.AddRange(CheckFieldOverlap(walls));
+                if (checkCrossing) messages.AddRange(CheckFieldCrossing(walls));
+            }
 
             if (messages.Count > 0)
             {

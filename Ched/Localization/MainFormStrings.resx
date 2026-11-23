@@ -362,6 +362,7 @@
   </data>
   <data name="FilterOperationsByHandTip" xml:space="preserve">
     <value>有効にすると、ノートのドラッグ/移動は手持ちのツールと同じ種類のノート（オブジェクトまたはレーン）だけに作用します。
+SLIDE を持っているときは場地 Slide の点を、SLIDE-Field を持っているときはその他の Slide の点をドラッグできません。
 カット/ペースト/反転は常に手持ちの種類で実行され（コピーは常に全体）、この設定の影響を受けません。</value>
   </data>
   <data name="NewChartImageMode" xml:space="preserve">

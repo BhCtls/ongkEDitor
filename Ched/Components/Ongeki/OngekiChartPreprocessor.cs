@@ -26,9 +26,24 @@ namespace Ched.Components.Ongeki
             {
                 if (slide.IsFit)
                     BakeFitZigzag(book.Score.Notes.Slides, slide);
+                else if (!keepCurves && slide.IsRgbSplit)
+                    BakeRgbStrands(book.Score.Notes, slide);
                 else if (!keepCurves && slide.StepNotes.Any(p => p.IsCurve))
                     BakeSlideCurves(slide);
             }
+        }
+
+        /// <summary>有 RGB 手柄的普通 Slide 拆成红 / 绿 / 蓝单色 Slide，绑定音符随之改绑。</summary>
+        private void BakeRgbStrands(NoteCollection notes, Slide source)
+        {
+            var generated = source.BakeRgbStrands();
+            if (generated.Count == 0) return;
+
+            var operation = new ConvertRgbSlideOperation(notes, source, generated);
+            if (OperationManager != null)
+                OperationManager.InvokeAndPush(operation);
+            else
+                operation.Redo();
         }
 
         private void BakeFitZigzag(List<Slide> slides, Slide source)

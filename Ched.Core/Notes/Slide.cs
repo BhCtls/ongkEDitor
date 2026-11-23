@@ -183,25 +183,114 @@ namespace Ched.Core.Notes
         Fit = 3,
         /// <summary>函数曲线（暂未实现，按 Curve 处理）。</summary>
         Function = 4,
+
+        // 5 曾是 Edge（单边曲线），读取旧文件时迁移为 RgbR / RgbB / Curve（见 StepTap.OnDeserialized）
+
         /// <summary>
-        /// 单边曲线（棕色）：只有一条边按贝塞尔曲线烘焙，另一条边在前后锚点间走直线。
-        /// 手柄 LaneIndexOffset &gt; 0 弯曲右边界，&lt; 0 弯曲左边界，== 0 按 Curve 处理。
+        /// RGB 手柄（SLIDE-RGB 工具）。Rgb（无）三条线都弯曲、各用自己的控制点分别渲染；以下 RgbX 只弯曲名字里的颜色，其余颜色在前后锚点间走直线：
+        /// 线 K 是“前锚点的 K 位置 → 手柄的 K 位置 → 后锚点的 K 位置”的贝塞尔曲线，
+        /// 手柄的 K 位置取手柄自身的矩形：红 = 左缘，绿 = 中心，蓝 = 右缘。
+        /// 普通 Slide 烘焙后拆成红 / 绿 / 蓝三条单色 Slide；场地 Slide 红 = 左墙、蓝 = 右墙，烘焙后仍是一条场地 Slide。
         /// </summary>
-        Edge = 5
+        Rgb = 6,
+        RgbR = 7,
+        RgbG = 8,
+        RgbB = 9,
+        RgbRG = 10,
+        RgbGB = 11,
+        RgbRB = 12
     }
 
     public static class SlideCurveTypes
     {
-        /// <summary>单击曲线手柄时的切换顺序：Curve → Symmetry → Fit → Edge → Function → Curve。</summary>
-        public static SlideCurveType Next(SlideCurveType type)
+        /// <summary>旧文件里 Edge 的数值。</summary>
+        internal const int LegacyEdge = 5;
+
+        /// <summary>普通 Slide 上 RGB 手柄的切换顺序：无 → 红 → 绿 → 蓝 → 红绿 → 绿蓝 → 红蓝 → 无。</summary>
+        private static readonly SlideCurveType[] RgbCycle =
         {
+            SlideCurveType.Rgb, SlideCurveType.RgbR, SlideCurveType.RgbG, SlideCurveType.RgbB,
+            SlideCurveType.RgbRG, SlideCurveType.RgbGB, SlideCurveType.RgbRB
+        };
+
+        /// <summary>场地 Slide 上 RGB 手柄的切换顺序：无 → 左墙(红) → 右墙(蓝) → 无（只弯曲其中一条边）。</summary>
+        private static readonly SlideCurveType[] FieldRgbCycle =
+        {
+            SlideCurveType.Rgb, SlideCurveType.RgbR, SlideCurveType.RgbB
+        };
+
+        /// <summary>
+        /// 单击曲线手柄时的切换顺序。Curve 系：Curve → Symmetry → Fit → Function → Curve；
+        /// RGB 系见 <see cref="RgbCycle"/> / <see cref="FieldRgbCycle"/>（isField 为 true 时用后者）。
+        /// </summary>
+        public static SlideCurveType Next(SlideCurveType type, bool isField = false)
+        {
+            if (IsRgb(type))
+            {
+                var cycle = isField ? FieldRgbCycle : RgbCycle;
+                int index = Array.IndexOf(cycle, type);
+                return cycle[(index + 1) % cycle.Length];
+            }
             switch (type)
             {
                 case SlideCurveType.Curve: return SlideCurveType.Symmetry;
                 case SlideCurveType.Symmetry: return SlideCurveType.Fit;
-                case SlideCurveType.Fit: return SlideCurveType.Edge;
-                case SlideCurveType.Edge: return SlideCurveType.Function;
+                case SlideCurveType.Fit: return SlideCurveType.Function;
                 default: return SlideCurveType.Curve;
+            }
+        }
+
+        /// <summary>是否为 RGB 手柄（Rgb / RgbR / … / RgbRB）。</summary>
+        public static bool IsRgb(SlideCurveType type)
+        {
+            return type >= SlideCurveType.Rgb && type <= SlideCurveType.RgbRB;
+        }
+
+        // Rgb（无）：红绿蓝（场地为左右墙）都弯曲，各自按手柄矩形上的位置作控制点分别渲染；手柄仍画成全粉
+
+        public static bool BendsRed(SlideCurveType type)
+        {
+            return type == SlideCurveType.Rgb || type == SlideCurveType.RgbR || type == SlideCurveType.RgbRG || type == SlideCurveType.RgbRB;
+        }
+
+        public static bool BendsGreen(SlideCurveType type)
+        {
+            return type == SlideCurveType.Rgb || type == SlideCurveType.RgbG || type == SlideCurveType.RgbRG || type == SlideCurveType.RgbGB;
+        }
+
+        public static bool BendsBlue(SlideCurveType type)
+        {
+            return type == SlideCurveType.Rgb || type == SlideCurveType.RgbB || type == SlideCurveType.RgbGB || type == SlideCurveType.RgbRB;
+        }
+
+        /// <summary>RGB 手柄是否弯曲 kind 这条线。场地 Slide 的左墙按红、右墙按蓝。</summary>
+        public static bool Bends(SlideCurveType type, LineKind kind)
+        {
+            switch (kind)
+            {
+                case LineKind.Red:
+                case LineKind.LeftSide:
+                    return BendsRed(type);
+                case LineKind.Green:
+                    return BendsGreen(type);
+                case LineKind.Blue:
+                case LineKind.RightSide:
+                    return BendsBlue(type);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>左右镜像后的 RGB 手柄：几何翻转后原来的红线落在蓝线的位置，所以红↔蓝互换，绿不变。</summary>
+        public static SlideCurveType Mirror(SlideCurveType type)
+        {
+            switch (type)
+            {
+                case SlideCurveType.RgbR: return SlideCurveType.RgbB;
+                case SlideCurveType.RgbB: return SlideCurveType.RgbR;
+                case SlideCurveType.RgbRG: return SlideCurveType.RgbGB;
+                case SlideCurveType.RgbGB: return SlideCurveType.RgbRG;
+                default: return type;
             }
         }
     }
@@ -479,6 +568,12 @@ namespace Ched.Core.Notes
             // Fit 的 Slide 烘焙时会被替换成两条新 Slide，不能绑定音符
             if (IsBindingDisabled) return false;
             if (!HasLine(kind)) return false;
+            if (IsRgbSplit)
+            {
+                // 红绿蓝各自弯曲：位置取烘焙后对应颜色的那条单色 Slide
+                Slide strand;
+                return GetRgbStrands().TryGetValue(kind, out strand) && strand.TryGetLinePosition(kind, 0, tick, out position);
+            }
             float lane, width;
             if (!LineHostHelper.Interpolate(GetLineGeometry(), tick, out lane, out width)) return false;
             position = (kind == LineKind.Red || kind == LineKind.LeftSide) ? lane
@@ -489,6 +584,8 @@ namespace Ched.Core.Notes
 
         public IEnumerable<int> GetLineBreakTicks()
         {
+            if (IsRgbSplit)
+                return GetRgbStrands().Values.SelectMany(p => p.GetLineBreakTicks()).Distinct().OrderBy(p => p).ToList();
             return GetLineGeometry().Select(p => p.Item1);
         }
 
@@ -513,6 +610,21 @@ namespace Ched.Core.Notes
             get { return StepNotes.Any(p => p.IsCurve); }
         }
 
+        /// <summary>是否有 RGB 手柄。</summary>
+        public bool HasRgbHandles
+        {
+            get { return StepNotes.Any(p => SlideCurveTypes.IsRgb(p.CurveType)); }
+        }
+
+        /// <summary>
+        /// 有 RGB 手柄的普通 Slide（Fit 除外）：红绿蓝三条线各自弯曲，编辑器预览、绑定音符都按 <see cref="GetRgbStrands"/> 的单色 Slide，
+        /// 烘焙时替换成这些单色 Slide。场地 Slide 的 RGB 手柄只弯曲一侧墙，仍按一条 Slide 烘焙（<see cref="BakeCurves"/>）。
+        /// </summary>
+        public bool IsRgbSplit
+        {
+            get { return Variant == SlideVariant.Normal && !IsFit && HasRgbHandles; }
+        }
+
         #endregion
 
         #region 曲线烘焙缓存
@@ -535,6 +647,24 @@ namespace Ched.Core.Notes
             return bakedSteps;
         }
 
+        private Dictionary<LineKind, Slide> rgbStrands;
+        private long rgbStrandsSignature;
+
+        /// <summary>
+        /// <see cref="BakeRgbStrands"/> 的结果（颜色 → 单色 Slide），以与 <see cref="GetBakedSteps"/> 相同的签名缓存。
+        /// 编辑器预览、绑定音符的位置都用它。这些 Slide 只用来读取，不要修改或加入谱面（烘焙请另调 BakeRgbStrands）。
+        /// </summary>
+        public IReadOnlyDictionary<LineKind, Slide> GetRgbStrands()
+        {
+            long signature = GetCurveSignature();
+            if (rgbStrands == null || rgbStrandsSignature != signature)
+            {
+                rgbStrands = BakeRgbStrands().ToDictionary(p => RgbStrandKind(p));
+                rgbStrandsSignature = signature;
+            }
+            return rgbStrands;
+        }
+
         private long GetCurveSignature()
         {
             unchecked
@@ -544,6 +674,8 @@ namespace Ched.Core.Notes
                 h = h * 31 + StartLaneIndex;
                 h = h * 31 + StartWidth;
                 h = h * 31 + BaseTick;
+                h = h * 31 + (int)variant;
+                h = h * 31 + (int)missingColor;
                 foreach (var s in StepNotes)
                 {
                     h = h * 31 + s.TickOffset;
@@ -638,6 +770,8 @@ namespace Ched.Core.Notes
             foreach (var step in StepNotes)
             {
                 step.LaneIndexOffset = -step.LaneIndexOffset - step.WidthChange;
+                // RGB 手柄弯曲的线也跟着换边（红↔蓝）
+                step.CurveType = SlideCurveTypes.Mirror(step.CurveType);
             }
             beamShootOffset = -beamShootOffset;
             missingColor = SlideMissingColors.Mirror(missingColor);
@@ -772,6 +906,143 @@ namespace Ched.Core.Notes
 
         #endregion
 
+        #region RGB：拆成单色 Slide
+
+        private static readonly LineKind[] RgbKinds = { LineKind.Red, LineKind.Green, LineKind.Blue };
+
+        /// <summary>只保留 kind（红 / 绿 / 蓝）一条线的缺色值。</summary>
+        private static SlideMissingColor OnlyColor(LineKind kind)
+        {
+            switch (kind)
+            {
+                case LineKind.Red: return SlideMissingColor.GreenBlue;
+                case LineKind.Green: return SlideMissingColor.RedBlue;
+                default: return SlideMissingColor.RedGreen;
+            }
+        }
+
+        /// <summary>单色 Slide 留下的那条线。</summary>
+        private static LineKind RgbStrandKind(Slide strand)
+        {
+            switch (strand.MissingColor)
+            {
+                case SlideMissingColor.GreenBlue: return LineKind.Red;
+                case SlideMissingColor.RedBlue: return LineKind.Green;
+                default: return LineKind.Blue;
+            }
+        }
+
+        /// <summary>Slide 上 kind 这条线的横向位置：红在左缘，蓝在右缘，绿在中心。</summary>
+        private static double RgbPosition(LineKind kind, double laneIndex, double width)
+        {
+            if (kind == LineKind.Red) return laneIndex;
+            if (kind == LineKind.Blue) return laneIndex + width;
+            return laneIndex + width / 2;
+        }
+
+        /// <summary>
+        /// 把有 RGB 手柄的普通 Slide 烘焙成红 / 绿 / 蓝单色 Slide（原本缺少的颜色不生成），返回新对象，不改变自身。
+        /// 每条单色 Slide 的起点与非曲线节点和原 Slide 完全相同（只改缺色），节点之间：
+        /// - 这一段有 RGB 手柄：弯曲这种颜色的手柄（可以有多个，按 tick 顺序作 n 阶贝塞尔）给出这条线的曲线，没有就走直线；
+        ///   这一段里其他种类的手柄忽略；
+        /// - 没有 RGB 手柄：照搬 <see cref="GetBakedSteps"/>（Curve / Symmetry 等照常烘焙）。
+        /// 曲线上的点只取这条线落在整数 lane（绿线为半个 lane）上的位置，宽度取前后节点宽度的插值（单色 Slide 只画这一条线，宽度看不见）。
+        /// </summary>
+        public List<Slide> BakeRgbStrands()
+        {
+            var result = new List<Slide>();
+            if (StepNotes.Count == 0) return result;
+
+            var ordered = StepNotes.OrderBy(p => p.TickOffset).ToList();
+            var baked = GetBakedSteps();
+            foreach (var kind in RgbKinds.Where(HasLine))
+            {
+                var strand = CloneWithoutSteps();
+                strand.MissingColor = OnlyColor(kind);
+
+                TapBase prev = StartNote;
+                var handles = new List<StepTap>();
+                foreach (var step in ordered)
+                {
+                    if (step.IsCurve)
+                    {
+                        handles.Add(step);
+                        continue;
+                    }
+
+                    var rgb = handles.Where(p => SlideCurveTypes.IsRgb(p.CurveType)).ToList();
+                    if (rgb.Count > 0)
+                    {
+                        var active = rgb.Where(p => SlideCurveTypes.Bends(p.CurveType, kind)).ToList();
+                        if (active.Count > 0)
+                            AddRgbStrandCurve(strand, kind, prev, step, active);
+                    }
+                    else
+                    {
+                        foreach (var p in baked.Where(p => p.Tick > prev.Tick && p.Tick < step.Tick))
+                            strand.AddStep(p.TickOffset, p.LaneIndex, p.Width, false);
+                    }
+
+                    strand.AddStep(step.TickOffset, step.LaneIndex, step.Width, step.IsVisible);
+                    prev = step;
+                    handles.Clear();
+                }
+                result.Add(strand);
+            }
+            return result;
+        }
+
+        /// <summary>在 prev 与 next 之间给单色 Slide 加上 kind 这条线的贝塞尔曲线（控制点为 handles 的 kind 位置）。</summary>
+        private void AddRgbStrandCurve(Slide strand, LineKind kind, TapBase prev, TapBase next, List<StepTap> handles)
+        {
+            // 绿线在中心，可以落在半个 lane 上：在 2 倍坐标下取整数点
+            int scale = kind == LineKind.Green ? 2 : 1;
+            var controls = new List<Tuple<double, double>> { Tuple.Create(scale * RgbPosition(kind, prev.LaneIndex, prev.Width), (double)prev.Tick) };
+            controls.AddRange(handles.Select(h => Tuple.Create(scale * RgbPosition(kind, h.LaneIndex, h.Width), (double)h.Tick)));
+            controls.Add(Tuple.Create(scale * RgbPosition(kind, next.LaneIndex, next.Width), (double)next.Tick));
+
+            var samples = SampleBezier(controls);
+            var candidates = IntegralSamples(samples).Select(p => Tuple.Create(p.Item2, p.Item1));
+            double span = Math.Max(1, next.Tick - prev.Tick);
+            foreach (var point in ThinCurvePoints(candidates, prev.Tick, next.Tick))
+            {
+                int tick = point.Item1, scaled = point.Item2;
+                double t = Math.Min(1.0, Math.Max(0.0, (tick - prev.Tick) / span));
+                int preferredWidth = Math.Max(0, (int)Math.Round(prev.Width + (next.Width - prev.Width) * t));
+                int lane, width;
+                if (!TryFitStrandPoint(kind, scaled, preferredWidth, out lane, out width)) continue;
+                strand.AddStep(tick - StartTick, lane, width, false);
+            }
+        }
+
+        /// <summary>
+        /// 让 kind 这条线落在 scaled（红 / 蓝为 lane，绿为 2 倍 lane）上的 (lane, width)：
+        /// 宽度按 preferredWidth、+1、−1、−2 … 0 的顺序找第一个两端都在轨道内（绿线还要奇偶对得上）的。
+        /// </summary>
+        private static bool TryFitStrandPoint(LineKind kind, int scaled, int preferredWidth, out int lane, out int width)
+        {
+            var widths = new[] { preferredWidth, preferredWidth + 1 }.Concat(Enumerable.Range(0, preferredWidth).Reverse());
+            foreach (int w in widths)
+            {
+                int l;
+                if (kind == LineKind.Red) l = scaled;
+                else if (kind == LineKind.Blue) l = scaled - w;
+                else
+                {
+                    if ((scaled - w) % 2 != 0) continue;
+                    l = (scaled - w) / 2;
+                }
+                if (!StepTap.IsWithinLanes(l, w)) continue;
+                lane = l;
+                width = w;
+                return true;
+            }
+            lane = width = 0;
+            return false;
+        }
+
+        #endregion
+
         #region 复制
 
         /// <summary>
@@ -848,7 +1119,8 @@ namespace Ched.Core.Notes
         /// - 用 RemoveIllegalNotes 简化插值结果
         /// - 将简化后的中继点追加到列表；Symmetry 控制点的中继点再以轨道中心为轴左右对称
         ///   （同 LeftMirrorNormalizer：宽度 = 2 × (中心 − lane)）
-        /// - Edge 控制点：只烘焙一条边（手柄 LaneIndexOffset &gt; 0 为右边，&lt; 0 为左边），另一条边在前后锚点间走直线
+        /// - RGB 手柄：场地 Slide 按 <see cref="BakeFieldRgbSegment"/> 只弯曲手柄选中的墙；其他变体当作直线
+        ///   （普通 Slide 由 <see cref="BakeRgbStrands"/> 拆成单色 Slide）
         /// - 删除所有 IsCurve 控制点
         /// Function 暂按 Curve 处理；Fit Slide 由 BakeFitZigzag 处理，不经过这里。
         /// </summary>
@@ -901,6 +1173,21 @@ namespace Ched.Core.Notes
                     }
                     pointList.Add(Tuple.Create(prevLane, prevTick));
 
+                    if (SlideCurveTypes.IsRgb(curvePos.CurveType))
+                    {
+                        // RGB 手柄：普通 Slide 由 BakeRgbStrands 拆成单色 Slide，这里当作直线；
+                        // 场地 Slide 一段只处理一次（在这一段的第一个 RGB 手柄处，取这一段的全部 RGB 手柄）
+                        if (IsField && nextAnchor != null)
+                        {
+                            var segmentHandles = stepNotesOrdered
+                                .Where(s => SlideCurveTypes.IsRgb(s.CurveType) && s.Tick > prevTick && s.Tick < nextAnchor.Tick)
+                                .ToList();
+                            if (segmentHandles.Count > 0 && segmentHandles[0] == curvePos)
+                                stepNotes.AddRange(BakeFieldRgbSegment(prevLane, width, prevTick, nextAnchor, segmentHandles));
+                        }
+                        continue;
+                    }
+
                     // 曲线控制点
                     pointList.Add(Tuple.Create(curvePos.LaneIndex, curvePos.Tick));
 
@@ -916,27 +1203,8 @@ namespace Ched.Core.Notes
                     }
 
                     // 固定 2 阶贝塞尔插值
-                    List<NotePosition> resultPoints;
-                    if (curvePos.CurveType == SlideCurveType.Edge && curvePos.LaneIndexOffset != 0 && nextAnchor != null)
-                    {
-                        // 单边曲线：控制点取被弯曲那条边的位置
-                        bool rightSide = curvePos.LaneIndexOffset > 0;
-                        int prevWidth = prevAnchor != null ? prevAnchor.Width : StartWidth;
-                        var edgePoints = new List<Tuple<int, int>>
-                        {
-                            Tuple.Create(prevLane + (rightSide ? prevWidth : 0), prevTick),
-                            Tuple.Create(curvePos.LaneIndex + (rightSide ? curvePos.Width : 0), curvePos.Tick),
-                            Tuple.Create(nextAnchor.LaneIndex + (rightSide ? nextAnchor.Width : 0), nextAnchor.Tick)
-                        };
-                        var edgeBezier = BezierUtils.CalculateQuadraticBezierPoints(edgePoints);
-                        resultPoints = RemoveIllegalEdgePoints(edgeBezier, rightSide,
-                            prevLane, prevWidth, prevTick, nextAnchor.LaneIndex, nextAnchor.Width, nextAnchor.Tick);
-                    }
-                    else
-                    {
-                        var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
-                        resultPoints = RemoveIllegalNotes(bezierPoints, width);
-                    }
+                    var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
+                    List<NotePosition> resultPoints = RemoveIllegalNotes(bezierPoints, width);
 
                     // 追加中继点到 stepNotes
                     bool isSymmetry = curvePos.CurveType == SlideCurveType.Symmetry;
@@ -1108,63 +1376,155 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 单边曲线的简化：被弯曲的那条边取贝塞尔采样点（必须落在整数 lane 上），
-        /// 另一条边在前后锚点之间按 tick 线性插值并取整。返回 (lane, width) 随点变化的列表。
-        /// 其余规则同 RemoveIllegalNotes（tick 量化、去重、距起终点/上一个保留点的间隔限制）。
+        /// 场地 Slide 上一段（prev → next）的 RGB 手柄：红色的手柄弯曲左墙（控制点 = 手柄左缘），蓝色的手柄弯曲右墙（控制点 = 手柄右缘），
+        /// 同一侧有多个手柄时按 tick 顺序作 n 阶贝塞尔；没有被弯曲的墙在前后节点间走直线。
+        /// 被弯曲的墙取落在整数 lane 上的采样点，另一侧按同一 tick 取值后取整。返回这一段的中继点（不可视）。
         /// </summary>
-        private List<NotePosition> RemoveIllegalEdgePoints(List<Tuple<double, double>> resultList, bool rightSide,
-            int prevLane, int prevWidth, int prevTick, int nextLane, int nextWidth, int nextTick)
+        private List<StepTap> BakeFieldRgbSegment(int prevLane, int prevWidth, int prevTick, StepTap next, List<StepTap> handles)
         {
-            const int TickThreshold = 40;
+            var result = new List<StepTap>();
+            var leftHandles = handles.Where(h => SlideCurveTypes.BendsRed(h.CurveType)).ToList();
+            var rightHandles = handles.Where(h => SlideCurveTypes.BendsBlue(h.CurveType)).ToList();
+            if (leftHandles.Count == 0 && rightHandles.Count == 0) return result;
 
-            int lastTick = (int)resultList[resultList.Count - 1].Item2;
-            int firstTick = (int)resultList[0].Item2;
-            var tickSet = new HashSet<int>();
-            var resList = new List<NotePosition>();
+            double prevLeft = prevLane, prevRight = prevLane + prevWidth;
+            double nextLeft = next.LaneIndex, nextRight = next.LaneIndex + next.Width;
+            double span = Math.Max(1, next.Tick - prevTick);
 
-            int prevEdge = int.MinValue;
-            int prevKeptTick = 0;
-            double span = Math.Max(1, nextTick - prevTick);
-
-            foreach (var tuple in resultList.Take(resultList.Count - 1).Skip(1))
+            List<Tuple<double, double>> sampleEdge(List<StepTap> edgeHandles, double from, double to, bool right)
             {
-                double edge = Math.Round(tuple.Item1, 2);
-                if (edge != Math.Floor(edge)) continue; // 弯曲边必须落在整数 lane
+                if (edgeHandles.Count == 0) return null;
+                var controls = new List<Tuple<double, double>> { Tuple.Create(from, (double)prevTick) };
+                controls.AddRange(edgeHandles.Select(h => Tuple.Create((double)(right ? h.LaneIndex + h.Width : h.LaneIndex), (double)h.Tick)));
+                controls.Add(Tuple.Create(to, (double)next.Tick));
+                return SampleBezier(controls);
+            }
+            var leftSamples = sampleEdge(leftHandles, prevLeft, nextLeft, false);
+            var rightSamples = sampleEdge(rightHandles, prevRight, nextRight, true);
 
-                int tick = (int)Math.Round(tuple.Item2 / (double)BaseTick) * BaseTick;
-                double t = Math.Min(1.0, Math.Max(0.0, (tuple.Item2 - prevTick) / span));
-
-                int left, right;
-                if (rightSide)
-                {
-                    right = (int)edge;
-                    left = (int)Math.Round(prevLane + (nextLane - prevLane) * t);
-                }
-                else
-                {
-                    left = (int)edge;
-                    right = (int)Math.Round(prevLane + prevWidth + (nextLane + nextWidth - prevLane - prevWidth) * t);
-                }
-
-                int width = right - left;
-                if (width < 1 || left < Constants.LaneMin || right > Constants.LaneMaxExclusive) continue;
-
-                bool keep = !tickSet.Contains(tick)
-                    && tick != 0
-                    && lastTick - tick > TickThreshold
-                    && tick > firstTick
-                    && ((int)edge != prevEdge || tick >= prevKeptTick + TickThreshold);
-
-                if (keep)
-                {
-                    tickSet.Add(tick);
-                    prevEdge = (int)edge;
-                    prevKeptTick = tick;
-                    resList.Add(new NotePosition { Tick = tick, LaneIndex = left, Width = width });
-                }
+            double edgeAt(List<Tuple<double, double>> samples, double from, double to, double tick)
+            {
+                if (samples != null) return EvaluateAt(samples, tick);
+                return from + (to - from) * Math.Min(1.0, Math.Max(0.0, (tick - prevTick) / span));
             }
 
-            return resList;
+            var candidates = new List<Tuple<double, Tuple<int, int>>>();
+            if (leftSamples != null)
+            {
+                foreach (var p in IntegralSamples(leftSamples))
+                    candidates.Add(Tuple.Create(p.Item2, Tuple.Create(p.Item1, (int)Math.Round(edgeAt(rightSamples, prevRight, nextRight, p.Item2)))));
+            }
+            if (rightSamples != null)
+            {
+                foreach (var p in IntegralSamples(rightSamples))
+                    candidates.Add(Tuple.Create(p.Item2, Tuple.Create((int)Math.Round(edgeAt(leftSamples, prevLeft, nextLeft, p.Item2)), p.Item1)));
+            }
+            // 宽度不足 1 或超出轨道范围的点丢弃（烘焙在绘制中调用，不能抛异常）
+            candidates.RemoveAll(p => p.Item2.Item2 - p.Item2.Item1 < 1 || p.Item2.Item1 < Constants.LaneMin || p.Item2.Item2 > Constants.LaneMaxExclusive);
+
+            foreach (var point in ThinCurvePoints(candidates, prevTick, next.Tick))
+            {
+                int left = point.Item2.Item1, right = point.Item2.Item2;
+                var step = new StepTap(this)
+                {
+                    IsVisible = false,
+                    TickOffset = point.Item1 - StartTick
+                };
+                step.SetPosition(left - StartLaneIndex, right - left - StartWidth);
+                result.Add(step);
+            }
+            return result;
+        }
+
+        private const int CurveTickThreshold = 40;
+        private const int BezierSampleSteps = 10000;
+
+        /// <summary>
+        /// n 阶贝塞尔（de Casteljau），控制点为 (位置, tick)，t∈[0,1] 均匀采样 10001 个点。
+        /// 控制点的 tick 递增时采样的 tick 也单调递增。
+        /// </summary>
+        private static List<Tuple<double, double>> SampleBezier(IList<Tuple<double, double>> controls)
+        {
+            int n = controls.Count;
+            var xs = new double[n];
+            var ys = new double[n];
+            var result = new List<Tuple<double, double>>(BezierSampleSteps + 1);
+            for (int i = 0; i <= BezierSampleSteps; i++)
+            {
+                double t = i / (double)BezierSampleSteps;
+                for (int j = 0; j < n; j++)
+                {
+                    xs[j] = controls[j].Item1;
+                    ys[j] = controls[j].Item2;
+                }
+                for (int k = n - 1; k > 0; k--)
+                {
+                    for (int j = 0; j < k; j++)
+                    {
+                        xs[j] = (1 - t) * xs[j] + t * xs[j + 1];
+                        ys[j] = (1 - t) * ys[j] + t * ys[j + 1];
+                    }
+                }
+                result.Add(Tuple.Create(xs[0], ys[0]));
+            }
+            return result;
+        }
+
+        /// <summary>采样中（不含首尾）位置落在整数上的点：(位置, 原始 tick)。</summary>
+        private static IEnumerable<Tuple<int, double>> IntegralSamples(List<Tuple<double, double>> samples)
+        {
+            for (int i = 1; i < samples.Count - 1; i++)
+            {
+                double pos = Math.Round(samples[i].Item1, 2);
+                if (pos != Math.Floor(pos)) continue;
+                yield return Tuple.Create((int)pos, samples[i].Item2);
+            }
+        }
+
+        /// <summary>tick 单调递增的采样上 tick 处的位置（线性插值）。</summary>
+        private static double EvaluateAt(List<Tuple<double, double>> samples, double tick)
+        {
+            int lo = 0, hi = samples.Count - 1;
+            if (tick <= samples[lo].Item2) return samples[lo].Item1;
+            if (tick >= samples[hi].Item2) return samples[hi].Item1;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (samples[mid].Item2 <= tick) lo = mid; else hi = mid;
+            }
+            double t0 = samples[lo].Item2, t1 = samples[hi].Item2;
+            double rate = t1 > t0 ? (tick - t0) / (t1 - t0) : 0;
+            return samples[lo].Item1 + (samples[hi].Item1 - samples[lo].Item1) * rate;
+        }
+
+        /// <summary>
+        /// 曲线点的简化（规则同 <see cref="RemoveIllegalNotes"/>）：tick 量化到 BaseTick，去掉重复 tick、离起点 / 终点太近的点，
+        /// 位置（key）与上一个保留点相同时间隔须 ≥ 40 tick。candidates 为 (原始 tick, key)。
+        /// </summary>
+        private static List<Tuple<int, TKey>> ThinCurvePoints<TKey>(IEnumerable<Tuple<double, TKey>> candidates, int firstTick, int lastTick)
+        {
+            var result = new List<Tuple<int, TKey>>();
+            var ticks = new HashSet<int>();
+            var comparer = EqualityComparer<TKey>.Default;
+            bool hasPrev = false;
+            TKey prevKey = default(TKey);
+            int prevTick = 0;
+            foreach (var candidate in candidates.OrderBy(p => p.Item1))
+            {
+                int tick = (int)Math.Round(candidate.Item1 / BaseTick) * BaseTick;
+                bool keep = !ticks.Contains(tick)
+                    && tick != 0
+                    && lastTick - tick > CurveTickThreshold
+                    && tick > firstTick
+                    && (!hasPrev || !comparer.Equals(candidate.Item2, prevKey) || tick >= prevTick + CurveTickThreshold);
+                if (!keep) continue;
+                ticks.Add(tick);
+                hasPrev = true;
+                prevKey = candidate.Item2;
+                prevTick = tick;
+                result.Add(Tuple.Create(tick, candidate.Item2));
+            }
+            return result;
         }
 
         #endregion
@@ -1271,6 +1631,18 @@ namespace Ched.Core.Notes
             {
                 get { return curveType; }
                 set { curveType = Enum.IsDefined(typeof(SlideCurveType), value) ? value : SlideCurveType.None; }
+            }
+
+            /// <summary>
+            /// 旧文件的 Edge 手柄（数值 5，手柄在起点右侧弯曲右边、左侧弯曲左边、正上方按 Curve）迁移为 RgbB / RgbR / Curve。
+            /// </summary>
+            [System.Runtime.Serialization.OnDeserialized]
+            private void OnDeserialized(System.Runtime.Serialization.StreamingContext context)
+            {
+                if ((int)curveType == SlideCurveTypes.LegacyEdge)
+                    curveType = laneIndexOffset > 0 ? SlideCurveType.RgbB : laneIndexOffset < 0 ? SlideCurveType.RgbR : SlideCurveType.Curve;
+                else if (!Enum.IsDefined(typeof(SlideCurveType), curveType))
+                    curveType = SlideCurveType.Curve; // 不认识的手柄仍当作手柄（转成普通节点可能越界）
             }
 
             /// <summary>

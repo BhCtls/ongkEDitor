@@ -186,6 +186,8 @@ namespace Ched.UI
             commandSource.RegisterCommand(Commands.SelectSlideStep, MainFormStrings.SlideStep, () => NoteView.SelectSlideTool(SlideStepMode.Visible));
             // 曲线制御点は Ongeki Check で烘焙されて初めて曲線になる。選択中の変体（場地 / 激光）は保持する
             commandSource.RegisterCommand(Commands.SelectSlideCurve, "SLIDE-Curve", () => NoteView.SelectSlideTool(SlideStepMode.Curve, NoteView.NewSlideVariant));
+            // RGB 手柄：单击切换弯曲的颜色（普通 Slide 红绿蓝各自弯曲，场地 Slide 只弯曲一侧墙）
+            commandSource.RegisterCommand(Commands.SelectSlideRgb, "SLIDE-RGB", () => NoteView.SelectSlideTool(SlideStepMode.Rgb, NoteView.NewSlideVariant));
             commandSource.RegisterCommand(Commands.SelectFlick, "FLICK", () => NoteView.NewNoteType = NoteType.Flick);
             commandSource.RegisterCommand(Commands.SelectDamage, "DAMAGE", () => NoteView.NewNoteType = NoteType.Damage);
             commandSource.RegisterCommand(Commands.SelectBullet, "BULLET", () => NoteView.NewNoteType = NoteType.Bullet);
@@ -223,8 +225,9 @@ namespace Ched.UI
         /// <summary>SLIDE 变体（场地 Slide / 激光）。工具栏与快捷键共用。</summary>
         private void SelectSlideVariant(SlideVariant variant)
         {
-            // 曲線制御点の追加状態は保持する
-            NoteView.SelectSlideTool(NoteView.IsNewSlideStepCurve ? SlideStepMode.Curve : SlideStepMode.Visible, variant);
+            // 曲線制御点 / RGB 手柄の追加状態は保持する
+            var mode = NoteView.IsNewSlideStepCurve || NoteView.IsNewSlideStepRgb ? NoteView.NewSlideStepMode : SlideStepMode.Visible;
+            NoteView.SelectSlideTool(mode, variant);
         }
 
         /// <summary>彩色线（Colorful 变体的 Slide），颜色沿用上次选择的。工具栏与快捷键共用。</summary>

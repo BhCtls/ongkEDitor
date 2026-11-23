@@ -87,7 +87,24 @@ namespace Ched.UI
             var holdButton = shortcutItemBuilder.BuildItem(Commands.SelectHold, "HOLD", Resources.HoldIcon);
             var slideButton = shortcutItemBuilder.BuildItem(Commands.SelectSlide, "SLIDE", Resources.SlideIcon);
             var slideStepButton = shortcutItemBuilder.BuildItem(Commands.SelectSlideStep, MainFormStrings.SlideStep, Resources.SlideStepIcon);
-            var slideCurveButton = shortcutItemBuilder.BuildItem(Commands.SelectSlideCurve, "SLIDE-Curve", Resources.SlideCurveIcon);
+            // SLIDE-Curve：下拉选择 Curve 手柄 / RGB 手柄（沿用 slide-fit 的图标）。
+            // 按钮沿用上次选择的一项；按钮文字、图标与“上次选择”在 NewNoteTypeChanged 里同步（快捷键选择时也一样）
+            const string slideCurveText = "SLIDE-Curve";
+            const string slideRgbText = "SLIDE-RGB（实验）";
+            var slideCurveButton = new CheckableToolStripSplitButton()
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                Text = slideCurveText,
+                Image = Resources.SlideCurveIcon
+            };
+            var lastSlideCurveMode = SlideStepMode.Curve;
+            slideCurveButton.Click += (s, e) => ShortcutManager.CommandSource.ExecuteCommand(
+                lastSlideCurveMode == SlideStepMode.Rgb ? Commands.SelectSlideRgb : Commands.SelectSlideCurve);
+            var slideCurveItem = menuItemBuilder.BuildItem(Commands.SelectSlideCurve, slideCurveText);
+            slideCurveItem.Image = Resources.SlideCurveIcon;
+            var slideRgbItem = menuItemBuilder.BuildItem(Commands.SelectSlideRgb, slideRgbText);
+            slideRgbItem.Image = Resources.SlideFitIcon;
+            slideCurveButton.DropDown.Items.AddRange(new ToolStripItem[] { slideCurveItem, slideRgbItem });
             // 彩色线（CLS）= Colorful 变体的 Slide（中心即线）。下拉：预设 20 色 / 自定义颜色（导出时用 R/G/B 三条线混合）
             var ColorfulLineButton = new CheckableToolStripSplitButton()
             {
@@ -337,7 +354,17 @@ namespace Ched.UI
                 slideStepButton.Checked = isNormalSlide && noteView.NewSlideStepMode == SlideStepMode.Visible;
                 bool isColorfulLine = isSlide && noteView.NewSlideVariant == SlideVariant.Colorful;
                 slideVariantKind.Checked = isSlide && noteView.NewSlideVariant != SlideVariant.Normal && !isColorfulLine;
-                slideCurveButton.Checked = isSlide && noteView.NewSlideStepMode == SlideStepMode.Curve;
+                bool isCurveMode = noteView.NewSlideStepMode == SlideStepMode.Curve || noteView.NewSlideStepMode == SlideStepMode.Rgb;
+                slideCurveButton.Checked = isSlide && isCurveMode;
+                slideCurveItem.Checked = isSlide && noteView.NewSlideStepMode == SlideStepMode.Curve;
+                slideRgbItem.Checked = isSlide && noteView.NewSlideStepMode == SlideStepMode.Rgb;
+                if (isSlide && isCurveMode)
+                {
+                    lastSlideCurveMode = noteView.NewSlideStepMode;
+                    bool isRgb = lastSlideCurveMode == SlideStepMode.Rgb;
+                    slideCurveButton.Text = isRgb ? slideRgbText : slideCurveText;
+                    slideCurveButton.Image = isRgb ? Resources.SlideFitIcon : Resources.SlideCurveIcon;
+                }
                 flickButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Flick);
                 flickButton.Image = noteView.NewFlickDirection == FlickDirection.Left ? flickLeftIcon : flickRightIcon;
                 damageButton.Checked = noteView.NewNoteType.HasFlag(NoteType.Damage);
