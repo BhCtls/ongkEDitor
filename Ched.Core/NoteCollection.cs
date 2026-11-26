@@ -232,7 +232,6 @@ namespace Ched.Core
             {
                 crush.StartTick = (int)(crush.StartTick * factor);
                 crush.EndTick = (int)(crush.EndTick * factor);
-                // CrushLane internal fields are now via properties
                 foreach (var lane in crush.CrushLanes)
                 {
                     lane.StartTick = (int)(lane.StartTick * factor);

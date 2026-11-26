@@ -403,7 +403,7 @@ namespace Ched.UI
             CommitPropertyOperations(description, ops);
         }
 
-        /// <summary>起点、可见节点矩形，再测本体（同擦除/加中继点的判定）。</summary>
+        /// <summary>起点、可见节点矩形，再测本体（同加中继点的判定：有曲线时按画面上的曲线，不必点到曲线手柄）。</summary>
         private bool HitTestSlide(Slide slide, PointF scorePos)
         {
             if (GetClickableRectFromNotePosition(slide.StartTick, slide.StartLaneIndex, slide.StartWidth).Contains(scorePos)) return true;
@@ -412,19 +412,7 @@ namespace Ched.UI
                 if (GetClickableRectFromNotePosition(step.Tick, step.LaneIndex, step.Width).Contains(scorePos)) return true;
             }
 
-            var bg = new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(q => q.Tick)).ToList();
-            for (int i = 0; i < bg.Count - 1; i++)
-            {
-                var path = NoteGraphics.GetSlideBackgroundPath(
-                    (UnitLaneWidth + BorderThickness) * bg[i].Width - BorderThickness,
-                    (UnitLaneWidth + BorderThickness) * bg[i + 1].Width - BorderThickness,
-                    (UnitLaneWidth + BorderThickness) * bg[i].LaneIndex,
-                    GetYPositionFromTick(bg[i].Tick),
-                    (UnitLaneWidth + BorderThickness) * bg[i + 1].LaneIndex,
-                    GetYPositionFromTick(bg[i + 1].Tick));
-                if (path.PathPoints.ContainsPoint(scorePos)) return true;
-            }
-            return false;
+            return SlideBodyContains(slide, scorePos);
         }
 
         #endregion

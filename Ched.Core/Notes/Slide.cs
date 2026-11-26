@@ -246,8 +246,6 @@ namespace Ched.Core.Notes
             return type >= SlideCurveType.Rgb && type <= SlideCurveType.RgbRB;
         }
 
-        // Rgb（无）：红绿蓝（场地为左右墙）都弯曲，各自按手柄矩形上的位置作控制点分别渲染；手柄仍画成全粉
-
         public static bool BendsRed(SlideCurveType type)
         {
             return type == SlideCurveType.Rgb || type == SlideCurveType.RgbR || type == SlideCurveType.RgbRG || type == SlideCurveType.RgbRB;
@@ -565,7 +563,6 @@ namespace Ched.Core.Notes
         {
             position = 0;
             if (ordinal != 0) return false;
-            // Fit 的 Slide 烘焙时会被替换成两条新 Slide，不能绑定音符
             if (IsBindingDisabled) return false;
             if (!HasLine(kind)) return false;
             if (IsRgbSplit)
@@ -829,7 +826,6 @@ namespace Ched.Core.Notes
             bool mirrored,
             bool endVisible)
         {
-            // exside 的作用时间（tick）等属性原样带到两条新生成的 Slide 上
             var strand = CloneWithoutSteps();
 
             int splitTick = Math.Min(FitZigzagSplitTick, duration);
@@ -1004,7 +1000,9 @@ namespace Ched.Core.Notes
             var samples = SampleBezier(controls);
             var candidates = IntegralSamples(samples).Select(p => Tuple.Create(p.Item2, p.Item1));
             double span = Math.Max(1, next.Tick - prev.Tick);
-            foreach (var point in ThinCurvePoints(candidates, prev.Tick, next.Tick))
+            // 以 CurveFitGrid 格为单位取点（绿线在 2 倍坐标下，单位也乘 scale）
+            int origin = (int)Math.Round(controls[0].Item1);
+            foreach (var point in ThinCurvePoints(candidates, prev.Tick, next.Tick, origin, (a, b) => Math.Abs(a - b), CurveFitGrid * scale))
             {
                 int tick = point.Item1, scaled = point.Item2;
                 double t = Math.Min(1.0, Math.Max(0.0, (tick - prev.Tick) / span));
@@ -1104,9 +1102,7 @@ namespace Ched.Core.Notes
         #region 曲线烘焙（ched331 兼容）
 
         /// <summary>
-        /// 用于计算 tick 量化的基础 tick 值。
-        /// 默认值: TicksPerBeat * 4 / 384（与 ched331 兼容）。
-        /// NoteView.SetScore 时会自动设置此值。
+        /// 曲线烘焙时 tick 量化的粒度（TicksPerBeat 480 时为 480 * 4 / 384，与 ched331 兼容）。
         /// </summary>
         public static int BaseTick { get; set; } = 5;
 
@@ -1134,7 +1130,6 @@ namespace Ched.Core.Notes
             {
                 foreach (var curvePos in curvePosList)
                 {
-                    // 找到 curve 前后最近的非曲线端点（可见与否均可，分段控制）
                     StepTap prevAnchor = null;
                     foreach (var s in stepNotesOrdered)
                     {
@@ -1155,7 +1150,6 @@ namespace Ched.Core.Notes
                         }
                     }
 
-                    // 构建 3 点：前锚点（或 StartNote）, 控制点, 后锚点
                     var pointList = new List<Tuple<int, int>>();
 
                     int prevLane, prevTick, width;
@@ -1188,10 +1182,8 @@ namespace Ched.Core.Notes
                         continue;
                     }
 
-                    // 曲线控制点
                     pointList.Add(Tuple.Create(curvePos.LaneIndex, curvePos.Tick));
 
-                    // 后锚点
                     if (nextAnchor != null)
                     {
                         pointList.Add(Tuple.Create(nextAnchor.LaneIndex, nextAnchor.Tick));
@@ -1202,11 +1194,9 @@ namespace Ched.Core.Notes
                         pointList.Add(Tuple.Create(curvePos.LaneIndex, curvePos.Tick));
                     }
 
-                    // 固定 2 阶贝塞尔插值
                     var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
                     List<NotePosition> resultPoints = RemoveIllegalNotes(bezierPoints, width);
 
-                    // 追加中继点到 stepNotes
                     bool isSymmetry = curvePos.CurveType == SlideCurveType.Symmetry;
                     foreach (var rp in resultPoints)
                     {
@@ -1227,7 +1217,6 @@ namespace Ched.Core.Notes
                     }
                 }
 
-                // 删除所有 IsCurve 控制点
                 stepNotes.RemoveAll(p => p.IsCurve);
             }
 
@@ -1253,14 +1242,12 @@ namespace Ched.Core.Notes
             {
                 double t = i / 10000.0;
 
-                // 构建初始控制点（double 精度）
                 var points = new List<Tuple<double, double>>();
                 foreach (var coord in CoordinateList)
                 {
                     points.Add(Tuple.Create((double)coord.Item1, (double)coord.Item2));
                 }
 
-                // de Casteljau 递推
                 for (int k = 1; k <= n; k++)
                 {
                     var nextPoints = new List<Tuple<double, double>>();
@@ -1284,7 +1271,7 @@ namespace Ched.Core.Notes
         /// 
         /// 核心规则：
         /// - Tick：量化到 BaseTick 粒度
-        /// - 换道（laneIndex 变化）：无条件保留
+        /// - 换道满 CurveFitGrid 格：无条件保留；不足的换道点丢弃
         /// - 没换道：tick 间隔 ≥ TickThreshold 才保留
         /// - 跳过起点/终点附近的点、重复 tick
         /// </summary>
@@ -1300,8 +1287,8 @@ namespace Ched.Core.Notes
             var tickSet = new HashSet<int>();
             var resList = new List<NotePosition>();
 
-            double prevLaneIndex = 0.0;
-            int prevTick = 0;
+            double prevLaneIndex = Math.Round(resultList[0].Item1);
+            int prevTick = FirstTick;
 
             foreach (var tuple in resultList.Take(resultList.Count - 1).Skip(1))
             {
@@ -1324,7 +1311,6 @@ namespace Ched.Core.Notes
                         width = newWidth;
                         laneIndex = Constants.LaneMin;
                     }
-                    // 右边界钳制
                     if (laneIndex + width > Constants.LaneMaxExclusive)
                     {
                         int newWidth = Constants.LaneMaxExclusive - (int)laneIndex;
@@ -1350,13 +1336,13 @@ namespace Ched.Core.Notes
                     }
                 }
 
-                // 核心简化条件
+                double moved = Math.Abs(curveLane - prevLaneIndex);
                 bool keep = laneIndex >= Constants.LaneMin && laneIndex <= Constants.LaneMaxExclusive
                     && !tickSet.Contains(tick)
                     && tick != 0
                     && LastTick - tick > TickThreshold
                     && tick > FirstTick
-                    && (curveLane != prevLaneIndex || tick >= prevTick + TickThreshold);
+                    && (moved >= CurveFitGrid || (moved == 0 && tick >= prevTick + TickThreshold));
 
                 if (keep)
                 {
@@ -1422,7 +1408,11 @@ namespace Ched.Core.Notes
             // 宽度不足 1 或超出轨道范围的点丢弃（烘焙在绘制中调用，不能抛异常）
             candidates.RemoveAll(p => p.Item2.Item2 - p.Item2.Item1 < 1 || p.Item2.Item1 < Constants.LaneMin || p.Item2.Item2 > Constants.LaneMaxExclusive);
 
-            foreach (var point in ThinCurvePoints(candidates, prevTick, next.Tick))
+            // 左右墙任一侧离上一个保留点移动满 CurveFitGrid 格才取点
+            var origin = Tuple.Create((int)Math.Round(prevLeft), (int)Math.Round(prevRight));
+            Func<Tuple<int, int>, Tuple<int, int>, int> edgeDistance = (a, b) =>
+                Math.Max(Math.Abs(a.Item1 - b.Item1), Math.Abs(a.Item2 - b.Item2));
+            foreach (var point in ThinCurvePoints(candidates, prevTick, next.Tick, origin, edgeDistance, CurveFitGrid))
             {
                 int left = point.Item2.Item1, right = point.Item2.Item2;
                 var step = new StepTap(this)
@@ -1437,6 +1427,9 @@ namespace Ched.Core.Notes
         }
 
         private const int CurveTickThreshold = 40;
+
+        /// <summary>贝塞尔拟合的单位（lane）：曲线离上一个拟合点横向移动满这么多格才取一个中继点。</summary>
+        private const int CurveFitGrid = 2;
         private const int BezierSampleSteps = 10000;
 
         /// <summary>
@@ -1498,28 +1491,28 @@ namespace Ched.Core.Notes
         }
 
         /// <summary>
-        /// 曲线点的简化（规则同 <see cref="RemoveIllegalNotes"/>）：tick 量化到 BaseTick，去掉重复 tick、离起点 / 终点太近的点，
-        /// 位置（key）与上一个保留点相同时间隔须 ≥ 40 tick。candidates 为 (原始 tick, key)。
+        /// 曲线点的简化（规则同 <see cref="RemoveIllegalNotes"/>）：tick 量化到 BaseTick，去掉重复 tick、离起点 / 终点太近的点；
+        /// 位置（key）离上一个保留点（最初为起点 origin）≥ grid 才保留，位置相同时间隔须 ≥ CurveTickThreshold，变化不足 grid 的点丢弃。
+        /// candidates 为 (原始 tick, key)，distance 为两个 key 之间的距离（与 grid 同一单位）。
         /// </summary>
-        private static List<Tuple<int, TKey>> ThinCurvePoints<TKey>(IEnumerable<Tuple<double, TKey>> candidates, int firstTick, int lastTick)
+        private static List<Tuple<int, TKey>> ThinCurvePoints<TKey>(IEnumerable<Tuple<double, TKey>> candidates, int firstTick, int lastTick,
+            TKey origin, Func<TKey, TKey, int> distance, int grid)
         {
             var result = new List<Tuple<int, TKey>>();
             var ticks = new HashSet<int>();
-            var comparer = EqualityComparer<TKey>.Default;
-            bool hasPrev = false;
-            TKey prevKey = default(TKey);
-            int prevTick = 0;
+            TKey prevKey = origin;
+            int prevTick = firstTick;
             foreach (var candidate in candidates.OrderBy(p => p.Item1))
             {
                 int tick = (int)Math.Round(candidate.Item1 / BaseTick) * BaseTick;
+                int moved = distance(candidate.Item2, prevKey);
                 bool keep = !ticks.Contains(tick)
                     && tick != 0
                     && lastTick - tick > CurveTickThreshold
                     && tick > firstTick
-                    && (!hasPrev || !comparer.Equals(candidate.Item2, prevKey) || tick >= prevTick + CurveTickThreshold);
+                    && (moved >= grid || (moved == 0 && tick >= prevTick + CurveTickThreshold));
                 if (!keep) continue;
                 ticks.Add(tick);
-                hasPrev = true;
                 prevKey = candidate.Item2;
                 prevTick = tick;
                 result.Add(Tuple.Create(tick, candidate.Item2));
@@ -1719,7 +1712,6 @@ namespace Ched.Core.Notes
             /// </summary>
             protected void CheckPosition(int laneIndexOffset, int widthChange)
             {
-                // 反序列化时 ParentNote 尚未设置，跳过验证
                 if (ParentNote == null) return;
                 if (IsCurve) return;
 

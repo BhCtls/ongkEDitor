@@ -12,7 +12,6 @@ namespace Ched.Core.Ongeki
     {
         /// <summary>
         /// HOLD 判定点的间隔（TGrid，1920 = 一个小节）。
-        /// 注意：OngekiFumenEditor 的 HoldTickStepCalculator 按照八分音符，
         /// </summary>
         public const int HoldJudgeStepGrid = 240;
 

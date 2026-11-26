@@ -6,7 +6,6 @@ namespace Ched.Core.Ongeki
 {
     /// <summary>
     /// Ongeki 彩色线（CLS）的颜色 ID 与显示色的对应表（colorId 0〜19）。
-    /// 以后可能加入system.Drawing
     /// </summary>
     public static class OngekiColors
     {

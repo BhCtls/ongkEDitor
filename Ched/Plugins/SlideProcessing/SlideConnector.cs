@@ -22,7 +22,41 @@ namespace Ched.Plugins
             int endTick = Math.Max(range.StartTick, range.StartTick + range.Duration);
             int connectorDuration = Math.Max(1, score.TicksPerBeat * 4 / ConnectorResolution);
 
-            var slides = score.Notes.Slides.Where(p => p.StepNotes.Count > 0).ToList();
+            bool modified = false;
+
+            // 墙（场地）与线（普通 / 激光 / 彩色线）分开判定：只在同一种类内要求“唯一的尾首相接”，
+            // 不同种类的 Slide 互不影响，也不会被连成一条
+            var kinds = score.Notes.Slides
+                .Where(p => p.StepNotes.Count > 0)
+                .GroupBy(GetConnectKind)
+                .Select(p => p.ToList())
+                .ToList();
+            foreach (var slides in kinds)
+            {
+                if (ConnectWithin(score, slides, startTick, endTick, connectorDuration)) modified = true;
+            }
+
+            if (modified) args.UpdateScore(score);
+        }
+
+        /// <summary>
+        /// 连接的种类：变体 + 缺少的线（完整场地 / 单左墙 / 单右墙、各种缺色的普通 Slide 各自独立）；
+        /// 彩色线还要颜色与亮度相同。
+        /// </summary>
+        private static string GetConnectKind(Slide slide)
+        {
+            string key = slide.Variant + "/" + slide.MissingColor;
+            if (slide.IsColorful)
+            {
+                key += slide.IsColorfulCustom
+                    ? "/custom/" + slide.ColorfulCustomColor.ToArgb()
+                    : "/" + slide.ColorfulColorId + "/" + slide.ColorfulBrightness;
+            }
+            return key;
+        }
+
+        private static bool ConnectWithin(Ched.Core.Score score, List<Slide> slides, int startTick, int endTick, int connectorDuration)
+        {
             var startGroups = slides
                 .Where(p => p.StartTick >= startTick && p.StartTick <= endTick)
                 .GroupBy(p => p.StartTick)
@@ -74,7 +108,7 @@ namespace Ched.Plugins
                 modified = true;
             }
 
-            if (modified) args.UpdateScore(score);
+            return modified;
         }
 
         private static bool TryConnect(

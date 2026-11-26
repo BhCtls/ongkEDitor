@@ -4,11 +4,11 @@ using System.Linq;
 
 namespace Ched.Core.Notes
 {
+    /// <summary>
+    /// 中二节奏（C2S / UGC）的轨道颜色表。Ongeki 的彩色线颜色见 <see cref="Ongeki.OngekiColors"/>。
+    /// </summary>
     public static class LaneColorHelper
     {
-        /// <summary>
-        /// 音击谱面应该使用OngekiColors.cs。这里是中二节奏
-        /// </summary>
         private class PaletteEntry
         {
             public string UgcName;

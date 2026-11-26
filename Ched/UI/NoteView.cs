@@ -626,6 +626,51 @@ namespace Ched.UI
             return c;
         }
 
+        /// <summary>
+        /// scorePos 是否落在 Slide 画面上的本体里（右键选中、加中继点共用）。
+        /// 有曲线手柄时按烘焙后的曲线判定（RGB 拆分的 Slide 还要测各条单色线），不必点到手柄围成的控制多边形；
+        /// Fit Slide 以模板编辑，仍按台阶点折线判定。
+        /// </summary>
+        private bool SlideBodyContains(Slide slide, PointF scorePos)
+        {
+            float unit = UnitLaneWidth + BorderThickness;
+            bool segmentContains(float lane1, float width1, int tick1, float lane2, float width2, int tick2)
+            {
+                float y1 = GetYPositionFromTick(tick1), y2 = GetYPositionFromTick(tick2);
+                if (scorePos.Y < Math.Min(y1, y2) || scorePos.Y > Math.Max(y1, y2)) return false;
+                using (var path = NoteGraphics.GetSlideBackgroundPath(unit * width1 - BorderThickness, unit * width2 - BorderThickness, unit * lane1, y1, unit * lane2, y2))
+                {
+                    return path.PathPoints.ContainsPoint(scorePos);
+                }
+            }
+            bool stepsContain(IList<Slide.TapBase> points)
+            {
+                for (int i = 0; i < points.Count - 1; i++)
+                {
+                    if (segmentContains(points[i].LaneIndex, points[i].Width, points[i].Tick, points[i + 1].LaneIndex, points[i + 1].Width, points[i + 1].Tick)) return true;
+                }
+                return false;
+            }
+
+            if (slide.IsFit || !slide.StepNotes.Any(p => p.IsCurve))
+                return stepsContain(new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(q => q.Tick)).ToList());
+
+            var baked = GetBakedCurve(slide);
+            for (int i = 0; i < baked.Ticks.Length - 1; i++)
+            {
+                if (segmentContains(baked.Lanes[i], baked.Widths[i], baked.Ticks[i], baked.Lanes[i + 1], baked.Widths[i + 1], baked.Ticks[i + 1])) return true;
+            }
+
+            if (slide.IsRgbSplit)
+            {
+                foreach (var strand in slide.GetRgbStrands().Values)
+                {
+                    if (stepsContain(new Slide.TapBase[] { strand.StartNote }.Concat(strand.StepNotes.OrderBy(q => q.Tick)).ToList())) return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>ticks[i] &gt;= tick となる最初の i（無ければ Length）を返します。</summary>
         private static int LowerBound(int[] ticks, int tick)
         {
@@ -934,8 +979,13 @@ namespace Ched.UI
                     PointF scorePos = matrix.TransformPoint(p.Location);
 
                     // そもそも描画領域外であれば何もしない
+                    // 曲线控制点（手柄）不限制可动范围，拖出轨道范围后仍要能点中：点中手柄时不受此限制
                     RectangleF scoreRect = new RectangleF(Constants.LaneMin * (UnitLaneWidth + BorderThickness), GetYPositionFromTick(HeadTick), LaneWidth, GetYPositionFromTick(TailTick) - GetYPositionFromTick(HeadTick));
-                    if (!scoreRect.Contains(scorePos)) return Observable.Empty<MouseEventArgs>();
+                    bool hitsCurveHandle = CanMoveByHand(HandKind.Track) && Notes.Slides
+                        .Where(q => q.StartTick <= tailTick && q.StartTick + q.GetDuration() >= HeadTick && CanMoveSlideByHand(q))
+                        .SelectMany(q => q.StepNotes)
+                        .Any(q => q.IsCurve && !IsHiddenJoint(q) && GetClickableRectFromNotePosition(q.Tick, q.LaneIndex, q.Width).Contains(scorePos));
+                    if (!scoreRect.Contains(scorePos) && !hitsCurveHandle) return Observable.Empty<MouseEventArgs>();
 
                     IObservable<MouseEventArgs> moveTappableNoteHandler(TappableBase note)
                     {
@@ -2175,17 +2225,9 @@ namespace Ched.UI
                                     // 否则在场地内画红绿蓝线会变成给场地加中继点
                                     if (note.Variant != NewSlideVariant) continue;
                                     var bg = new Slide.TapBase[] { note.StartNote }.Concat(note.StepNotes.OrderBy(q => q.Tick)).ToList();
-                                    // 检测所有段 + slide 末尾延伸区域
-                                    for (int i = 0; i < bg.Count - 1; i++)
+                                    // 检测本体（有曲线时按画面上的曲线，见 SlideBodyContains）+ slide 末尾延伸区域
                                     {
-                                        var path = NoteGraphics.GetSlideBackgroundPath(
-                                            (UnitLaneWidth + BorderThickness) * bg[i].Width - BorderThickness,
-                                            (UnitLaneWidth + BorderThickness) * bg[i + 1].Width - BorderThickness,
-                                            (UnitLaneWidth + BorderThickness) * bg[i].LaneIndex,
-                                            GetYPositionFromTick(bg[i].Tick),
-                                            (UnitLaneWidth + BorderThickness) * bg[i + 1].LaneIndex,
-                                            GetYPositionFromTick(bg[i + 1].Tick));
-                                        if (path.PathPoints.ContainsPoint(scorePos))
+                                        if (SlideBodyContains(note, scorePos))
                                         {
                                             int tickOffset = GetQuantizedTick(GetTickFromYPosition(scorePos.Y)) - note.StartTick;
                                             if (tickOffset != 0 && !note.StepNotes.Any(q => q.TickOffset == tickOffset))
@@ -2860,6 +2902,100 @@ namespace Ched.UI
         }
 
         /// <summary>
+        /// Slide 背景の表示範囲内の点（曲線はベイク後、表示範囲を挟む前後 1 点まで）。描く区間が無ければ null。
+        /// Fit / RGB 分割の Slide は単色線ごとに描くのでここでは扱わない（呼び出し側で分岐）。
+        /// </summary>
+        private List<SlideStepElement> GetSlideBackgroundSteps(Slide slide, int tailTick)
+        {
+            float unit = UnitLaneWidth + BorderThickness;
+            if (slide.StepNotes.Any(p => p.IsCurve))
+            {
+                // ベイク結果はキャッシュ済み。表示範囲を挟む前後1点まで含めて画面端まで線を繋げる
+                var baked = GetBakedCurve(slide);
+                int first = LowerBound(baked.Ticks, HeadTick + 1) - 1; // Tick <= HeadTick の最後
+                int last = LowerBound(baked.Ticks, tailTick);          // Tick >= tailTick の最初
+                if (first < 0) first = 0;
+                if (last >= baked.Ticks.Length) last = baked.Ticks.Length - 1;
+                if (last <= first) return null;
+
+                var curveSteps = new List<SlideStepElement>(last - first + 1);
+                for (int i = first; i <= last; i++)
+                {
+                    curveSteps.Add(new SlideStepElement
+                    {
+                        Point = new PointF(unit * baked.Lanes[i], GetYPositionFromTick(baked.Ticks[i])),
+                        Width = unit * baked.Widths[i] - BorderThickness
+                    });
+                }
+                return curveSteps;
+            }
+
+            // 通常の直線スライド
+            var bg = new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(p => p.Tick)).ToList();
+
+            int stepHead = bg.LastOrDefault(p => p.Tick <= HeadTick)?.Tick ?? bg[0].Tick;
+            int stepTail = bg.FirstOrDefault(p => p.Tick >= tailTick)?.Tick ?? bg[bg.Count - 1].Tick;
+
+            return bg
+                .Where(p => p.Tick >= stepHead && p.Tick <= stepTail)
+                .Select(p => new SlideStepElement()
+                {
+                    Point = new PointF(unit * p.LaneIndex, GetYPositionFromTick(p.Tick)),
+                    Width = unit * p.Width - BorderThickness
+                })
+                .ToList();
+        }
+
+        /// <summary>
+        /// 单独的墙（只有一侧墙的场地 Slide）的场地范围：左墙的左侧保持场地外的灰色、右侧到 lane 24 为黑色；右墙反之。
+        /// 作用域：横向只在游戏区域 0〜24 内（墙出界时被裁掉），纵向只在这面墙的 tick 区间内。
+        /// 分层绘制：先画所有单墙的黑色，再在每面单墙的外侧盖回灰色，这样左右单墙同时存在时只有两墙之间是黑色；
+        /// 完整场地与墙线在之后照常绘制（<see cref="DrawSlideBackgrounds"/>），不会被灰色盖住。
+        /// </summary>
+        private void DrawSingleWallAreas(DrawingContext dc, List<Slide> slides, int tailTick, float gameLaneWidth)
+        {
+            var walls = new List<Tuple<PointF[], bool>>(); // (墙所在的点, 是否为左墙)
+            foreach (var slide in slides.Where(p => p.IsSingleWall))
+            {
+                var steps = GetSlideBackgroundSteps(slide, tailTick);
+                if (steps == null || steps.Count < 2) continue;
+                var ordered = steps.OrderBy(p => p.Point.Y).ToList();
+                bool isLeft = !SlideMissingColors.Lacks(slide.MissingColor, LineKind.LeftSide);
+                var points = ordered
+                    .Select(p => isLeft ? p.Point : new PointF(p.Point.X + p.Width, p.Point.Y))
+                    .ToArray();
+                walls.Add(Tuple.Create(points, isLeft));
+            }
+            if (walls.Count == 0) return;
+
+            var g = dc.Graphics;
+            var prevMode = g.SmoothingMode;
+            var prevClip = g.Clip;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            float headY = GetYPositionFromTick(HeadTick), tailY = GetYPositionFromTick(tailTick);
+            float margin = ClientSize.Height;
+            g.SetClip(new RectangleF(0, Math.Min(headY, tailY) - margin, gameLaneWidth, Math.Abs(tailY - headY) + margin * 2), CombineMode.Intersect);
+
+            // 墙与 x = edge 之间的区域
+            PointF[] areaTo(PointF[] wall, float edge) =>
+                wall.Concat(wall.Reverse().Select(p => new PointF(edge, p.Y))).ToArray();
+
+            using (var bodyBrush = new SolidBrush(dc.ColorProfile.FieldSlideBodyColor))
+            using (var outsideBrush = new SolidBrush(BackColor))
+            {
+                foreach (var wall in walls)
+                    g.FillPolygon(bodyBrush, areaTo(wall.Item1, wall.Item2 ? gameLaneWidth : 0));
+                foreach (var wall in walls)
+                    g.FillPolygon(outsideBrush, areaTo(wall.Item1, wall.Item2 ? 0 : gameLaneWidth));
+            }
+
+            g.Clip = prevClip;
+            prevClip.Dispose();
+            g.SmoothingMode = prevMode;
+        }
+
+        /// <summary>
         /// Slide背景を描画します。filter に合う Slide のみ描画します（場地Slide・通常Slide・激光を別々の層で描くため）。
         /// </summary>
         private void DrawSlideBackgrounds(DrawingContext dc, List<Slide> slides, int tailTick, Func<Slide, bool> filter)
@@ -2915,47 +3051,8 @@ namespace Ched.UI
                     continue;
                 }
 
-                IEnumerable<SlideStepElement> steps;
-                bool hasCurve = slide.StepNotes.Any(p => p.IsCurve);
-
-                if (hasCurve)
-                {
-                    // ベイク結果はキャッシュ済み。表示範囲を挟む前後1点まで含めて画面端まで線を繋げる
-                    var baked = GetBakedCurve(slide);
-                    int first = LowerBound(baked.Ticks, HeadTick + 1) - 1; // Tick <= HeadTick の最後
-                    int last = LowerBound(baked.Ticks, tailTick);          // Tick >= tailTick の最初
-                    if (first < 0) first = 0;
-                    if (last >= baked.Ticks.Length) last = baked.Ticks.Length - 1;
-                    if (last <= first) continue;
-
-                    float unit = UnitLaneWidth + BorderThickness;
-                    var curveSteps = new List<SlideStepElement>(last - first + 1);
-                    for (int i = first; i <= last; i++)
-                    {
-                        curveSteps.Add(new SlideStepElement
-                        {
-                            Point = new PointF(unit * baked.Lanes[i], GetYPositionFromTick(baked.Ticks[i])),
-                            Width = unit * baked.Widths[i] - BorderThickness
-                        });
-                    }
-                    steps = curveSteps;
-                }
-                else
-                {
-                    // 通常の直線スライド
-                    var bg = new Slide.TapBase[] { slide.StartNote }.Concat(slide.StepNotes.OrderBy(p => p.Tick)).ToList();
-
-                    int stepHead = bg.LastOrDefault(p => p.Tick <= HeadTick)?.Tick ?? bg[0].Tick;
-                    int stepTail = bg.FirstOrDefault(p => p.Tick >= tailTick)?.Tick ?? bg[bg.Count - 1].Tick;
-
-                    steps = bg
-                        .Where(p => p.Tick >= stepHead && p.Tick <= stepTail)
-                        .Select(p => new SlideStepElement()
-                        {
-                            Point = new PointF((UnitLaneWidth + BorderThickness) * p.LaneIndex, GetYPositionFromTick(p.Tick)),
-                            Width = (UnitLaneWidth + BorderThickness) * p.Width - BorderThickness
-                        });
-                }
+                var steps = GetSlideBackgroundSteps(slide, tailTick);
+                if (steps == null) continue;
 
                 dc.DrawSlideBackground(steps, visibleStepPos, ShortNoteHeight,
                     slide.IsColorful ? slide.ColorfulDisplayColor : slide.CenterlineColor,
@@ -3021,7 +3118,8 @@ namespace Ched.UI
                 foreach (var ps in preview.Slides) patternSlides.Add(ps);
             }
 
-            // 場地Slide(最下層)
+            // 場地Slide(最下層)：单独的墙的场地范围先画，完整场地与墙线画在上面
+            DrawSingleWallAreas(dc, slides, tailTick, gameLaneWidth);
             DrawSlideBackgrounds(dc, slides, tailTick, p => p.IsField);
 
             // レーン分割線描画

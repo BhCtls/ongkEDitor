@@ -26,6 +26,6 @@ namespace Ched.Core
         /// <summary>
         /// エディタ上での最大レーンインデックス（exclusive）。
         /// </summary>
-        public static int LaneMaxExclusive => LaneMin + LaneExtCount; // = 30
+        public static int LaneMaxExclusive => LaneMin + LaneExtCount;
     }
 }

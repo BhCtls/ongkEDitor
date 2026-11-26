@@ -5,9 +5,6 @@ using System.Linq;
 
 namespace Ched.Core.Notes
 {
-    /// <summary>
-    /// 屎山。目前用来导入ogkr。
-    /// </summary>
     public enum LineKind
     {
         /// <summary>场地左侧边界（粉色）。</summary>
