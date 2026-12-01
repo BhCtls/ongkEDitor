@@ -100,10 +100,12 @@ namespace Ched.UI
 
             // 主菜单与右键属性菜单共用：一次运行一步撤销，异常统一处理
             // contextSlides：右键菜单的目标 Slide，插件据此只处理这几条；主菜单为 null（按选区处理）
-            void runScorePlugin(IScorePlugin p, SelectionRange range, IList<Slide> contextSlides = null)
+            // contextDamages：右键菜单的目标 Damage（子弹类插件），同上
+            void runScorePlugin(IScorePlugin p, SelectionRange range, IList<Slide> contextSlides = null, IList<Damage> contextDamages = null)
             {
                 CommitChanges();
                 var contextSlideIndices = contextSlides?.Select(s => ScoreBook.Score.Notes.Slides.IndexOf(s)).Where(i => i >= 0).ToList();
+                var contextDamageIndices = contextDamages?.Select(d => ScoreBook.Score.Notes.Damages.IndexOf(d)).Where(i => i >= 0).ToList();
                 void updateScore(Score newScore)
                 {
                     var op = new UpdateScoreOperation(ScoreBook.Score, newScore, score =>
@@ -118,7 +120,8 @@ namespace Ched.UI
                 {
                     p.Run(new ScorePluginArgs(() => ScoreBook.Score.Clone(), range, noteView.CurrentTick, noteView.QuantizeTick, updateScore)
                     {
-                        ContextSlideIndices = contextSlideIndices
+                        ContextSlideIndices = contextSlideIndices,
+                        ContextDamageIndices = contextDamageIndices
                     });
                 }
                 catch (Exception ex)
@@ -152,9 +155,14 @@ namespace Ched.UI
                 pluginItem
             };
 
-            var newChartImageModeItem = CreateSettingToggle(MainFormStrings.NewChartImageMode,
-                () => ApplicationSettings.Default.UseNewChartImageMode,
-                value => ApplicationSettings.Default.UseNewChartImageMode = value);
+            var originalTapWidthItem = CreateSettingToggle(MainFormStrings.OriginalTapWidth,
+                () => noteView.OriginalTapWidth,
+                value =>
+                {
+                    noteView.OriginalTapWidth = value;
+                    ApplicationSettings.Default.UseOriginalTapWidth = value;
+                });
+            originalTapWidthItem.ToolTipText = "开启后，CHIP / LONG 的图形宽度变为左右 ±1.5 格，LONG 身体与头同宽（同原版）。\n只改变绘制，不改变点击范围；导出图片同样跟随。";
             var exportChartImageItem = shortcutItemBuilder.BuildItem(Commands.ExportChartImage, MainFormStrings.ExportChartImage);
 
             var widenLaneWidthMenuItem = shortcutItemBuilder.BuildItem(Commands.WidenLaneWidth, MainFormStrings.WidenLaneWidth);
@@ -173,12 +181,11 @@ namespace Ched.UI
 
             var viewMenuItems = new ToolStripItem[]
             {
-                newChartImageModeItem,
                 exportChartImageItem,
                 new ToolStripSeparator(),
                 widenLaneWidthMenuItem, narrowLaneWidthMenuItem,
                 new ToolStripSeparator(),
-                hideJointsItem
+                hideJointsItem, originalTapWidthItem
             };
 
 

@@ -145,6 +145,23 @@ namespace Ched.UI
             }
         }
 
+        private bool originalTapWidth;
+
+        /// <summary>
+        /// 视图开关「原版按键宽度」：CHIP / LONG 的图形宽度变为左右 ±1.5 格，LONG 身体与头同宽。
+        /// 只影响绘制，点击判定范围不变。
+        /// </summary>
+        public bool OriginalTapWidth
+        {
+            get { return originalTapWidth; }
+            set
+            {
+                if (originalTapWidth == value) return;
+                originalTapWidth = value;
+                Invalidate();
+            }
+        }
+
         private bool IsHiddenJoint(Slide.StepTap step) => HideSlideJointsAndDamages && step.TickOffset != step.ParentNote.StepNotes.Max(q => q.TickOffset);
 
         private IEnumerable<Damage> EditableDamages => HideSlideJointsAndDamages ? Enumerable.Empty<Damage>() : Notes.Damages;
@@ -363,6 +380,9 @@ namespace Ched.UI
         /// <summary>手持 BULLET 时按住子弹多久进入调速状态。</summary>
         private static readonly TimeSpan BulletLongPressDelay = TimeSpan.FromMilliseconds(400);
 
+        /// <summary>调速时滚轮每格改变的速度。</summary>
+        private const decimal BulletSpeedWheelStep = 0.02m;
+
         private Bullet speedEditingBullet;
         private int bulletWheelDelta;
 
@@ -431,9 +451,9 @@ namespace Ched.UI
         public const int BellWidth = 1;
 
         /// <summary>
-        /// FLICK の固定幅（暂定 8 lane = 24k 的三分之一，待对照 OngekiFumenEditor 修正）。
+        /// FLICK の固定幅（9 lane）。
         /// </summary>
-        public const int FlickWidth = 8;
+        public const int FlickWidth = 9;
 
         /// <summary>BELL / FLICK は幅固定。固定幅を返し、それ以外は 0。</summary>
         private static int GetFixedWidth(TappableBase note)
@@ -774,11 +794,14 @@ namespace Ched.UI
         /// <summary>新建场地 Slide 时沿用的宽度。与其他音符（含普通 Slide）的 <see cref="LastWidth"/> 分开记忆，互不影响。</summary>
         protected int LastFieldWidth { get; set; } = Constants.LanesCount;
 
-        /// <summary>记住刚编辑过的 Slide 的宽度：场地 Slide 记到 <see cref="LastFieldWidth"/>，其余记到 <see cref="LastWidth"/>。</summary>
+        /// <summary>新建普通 Slide（含彩色线、激光）时沿用的宽度，默认 6。与 TAP / HOLD 等的 <see cref="LastWidth"/> 分开记忆。</summary>
+        protected int LastSlideWidth { get; set; } = 6;
+
+        /// <summary>记住刚编辑过的 Slide 的宽度：场地 Slide 记到 <see cref="LastFieldWidth"/>，其余记到 <see cref="LastSlideWidth"/>。</summary>
         private void RememberSlideWidth(Slide slide)
         {
             if (slide.IsField) LastFieldWidth = slide.StartWidth;
-            else LastWidth = slide.StartWidth;
+            else LastSlideWidth = slide.StartWidth;
         }
 
         public NoteCollection Notes { get; private set; } = new NoteCollection(new Core.NoteCollection());
@@ -2284,8 +2307,8 @@ namespace Ched.UI
                                 // 新規SLIDE
                                 // 场地 Slide 的宽度单独记忆；激光的宽度只能取 widthID 对应的档位
                                 int slideWidth = NewSlideVariant == SlideVariant.Field ? LastFieldWidth
-                                    : NewSlideVariant == SlideVariant.Beam ? BeamWidths.NearestWidth(LastWidth)
-                                    : LastWidth;
+                                    : NewSlideVariant == SlideVariant.Beam ? BeamWidths.NearestWidth(LastSlideWidth)
+                                    : LastSlideWidth;
                                 var slide = new Slide()
                                 {
                                     StartTick = Math.Max(GetQuantizedTick(GetTickFromYPosition(scorePos.Y)), 0),
@@ -2690,7 +2713,7 @@ namespace Ched.UI
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            // 长按子弹调速中：滚轮每格 ±0.1，不滚动谱面
+            // 长按子弹调速中：滚轮每格 ±0.02，不滚动谱面
             if (SpeedEditingBullet != null)
             {
                 bulletWheelDelta += e.Delta;
@@ -2698,7 +2721,7 @@ namespace Ched.UI
                 bulletWheelDelta -= notches * SystemInformation.MouseWheelScrollDelta;
                 if (notches != 0)
                 {
-                    SpeedEditingBullet.Speed += 0.1m * notches;
+                    SpeedEditingBullet.Speed += BulletSpeedWheelStep * notches;
                     Invalidate();
                 }
                 if (e is HandledMouseEventArgs handled) handled.Handled = true;
@@ -2757,12 +2780,15 @@ namespace Ched.UI
         /// <summary>chip 的宽度（px）。</summary>
         private float LineBoundNoteWidth { get { return (UnitLaneWidth + BorderThickness) * 1.6f; } }
 
+        /// <summary>CHIP / LONG 的绘制宽度：开启「原版按键宽度」时为判定宽度的 1.875 倍。</summary>
+        private float LineBoundDrawWidth { get { return LineBoundNoteWidth * (OriginalTapWidth ? 1.875f : 1f); } }
+
         /// <summary>
         /// chip（以及 long 的头尾）的形状（<see cref="NoteGraphics.GetLineBoundShape"/>）。
         /// </summary>
         private PointF[] GetLineBoundShape(LineKind kind, float x, float y, float heightScale)
         {
-            return NoteGraphics.GetLineBoundShape(kind, x, y, LineBoundNoteWidth, ShortNoteHeight * heightScale);
+            return NoteGraphics.GetLineBoundShape(kind, x, y, LineBoundDrawWidth, ShortNoteHeight * heightScale);
         }
 
         private void DrawFlickNote(Graphics g, RectangleF rect, FlickDirection direction)
@@ -2825,7 +2851,8 @@ namespace Ched.UI
             var prevMode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float laneUnit = UnitLaneWidth + BorderThickness;
-            float bodyWidth = LineBoundNoteWidth * 0.6f;
+            // 编辑器样式：宽头 + 细身体；「原版按键宽度」下身体与头同宽（同原版）
+            float bodyWidth = OriginalTapWidth ? LineBoundDrawWidth : LineBoundDrawWidth * 0.6f;
 
             foreach (var lg in Notes.LineLongs.Where(p => p.EndTick >= HeadTick && p.StartTick <= tailTick && p.Host != null))
             {
@@ -3305,6 +3332,9 @@ namespace Ched.UI
                 }
             }
 
+            // 长按调速中的子弹：轨迹预览画在子弹下层
+            if (SpeedEditingBullet != null) DrawBulletTrajectoryPreview(pe.Graphics, SpeedEditingBullet);
+
             DrawBullets(pe.Graphics, tailTick);
 
             // CRUSH（ライン＋自動生成ノート）
@@ -3453,7 +3483,7 @@ namespace Ched.UI
                     var bullet = SpeedEditingBullet;
                     var center = GetBulletCenter(bullet.Tick, bullet.LaneIndex);
                     float halfWidth = NoteGraphics.GetBulletSize(bullet.Variant, BulletDisplayWidth).Width / 2;
-                    string text = bullet.Speed.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                    string text = bullet.Speed.ToString("0.00####", System.Globalization.CultureInfo.InvariantCulture);
                     var textSize = pe.Graphics.MeasureString(text, font);
                     var point = new PointF(center.X + halfWidth + 2, -center.Y - textSize.Height / 2);
                     using (var back = new SolidBrush(Color.FromArgb(160, 0, 0, 0)))
@@ -3804,6 +3834,73 @@ namespace Ched.UI
             return new CompositeOperation(op.Description, new[] { op }.Concat(changes).ToList());
         }
 
+        /// <summary>轨迹预览的分段（命中前的毫秒数）：0〜400 亮灰，400〜700 红，更早为暗灰。</summary>
+        private const double BulletPreviewNearMs = 400;
+        private const double BulletPreviewFarMs = 700;
+
+        /// <summary>
+        /// 子弹轨迹预览（v2.7）：从发射点到落点的一条线，纵轴是谱面时间。
+        /// 官方渲染器里子弹在 x 上从发射点线性移动到落点，飞行时间 = note 可见时间 ÷ 速度；
+        /// 可见时间按 700ms（常见调速 400〜700ms 的慢端）算，所以发射点在命中前 700ms ÷ 速度处，速度 10 时只有 70ms。
+        /// 发射点（xUnit，1 lane = 2，x = 2 * lane - 24）：直线 UPS = 子弹 x + PlaceOffset；中心 CEN = PlaceOffset；
+        /// 敌机 ENE 的敌机位置在编辑器里未知，按敌机在中心（同 CEN）近似。随机偏移不计。
+        /// 速度 0 的子弹一直停在落点，不画。
+        /// </summary>
+        private void DrawBulletTrajectoryPreview(Graphics g, Bullet bullet)
+        {
+            var damage = bullet.Damage;
+            if (damage == null || bullet.Speed <= 0) return;
+
+            TimeCalculator calc;
+            try
+            {
+                calc = new TimeCalculator(UnitBeatTick, ScoreEvents.BpmChangeEvents);
+            }
+            catch (ArgumentException)
+            {
+                return; // tick 0 没有 BPM
+            }
+
+            double flightMs = BulletPreviewFarMs / (double)bullet.Speed;
+            float targetLane = bullet.LaneIndex;
+            float spawnLane = damage.Shooter == BulletShooter.Straight
+                ? targetLane + damage.PlaceOffset / 2f
+                : Constants.LanesCount / 2f + damage.PlaceOffset / 2f;
+            double hitTime = calc.GetTimeFromTick(bullet.Tick);
+            float unit = UnitLaneWidth + BorderThickness;
+
+            // 命中前 ms 毫秒时子弹的位置。按时间采样，BPM 变化处轨迹会折弯。
+            PointF pointAt(double ms)
+            {
+                float lane = targetLane + (spawnLane - targetLane) * (float)(ms / flightMs);
+                int tick = calc.GetTickFromTime(hitTime - ms / 1000);
+                return new PointF(unit * lane + BorderThickness / 2f, GetYPositionFromTick(tick));
+            }
+
+            float penWidth = Math.Max(2f, BorderThickness * 2);
+            void drawSegment(double fromMs, double toMs, Color color)
+            {
+                if (toMs <= fromMs) return;
+                int steps = Math.Max(1, Math.Min(200, (int)Math.Ceiling((toMs - fromMs) / 5)));
+                var points = Enumerable.Range(0, steps + 1).Select(i => pointAt(fromMs + (toMs - fromMs) * i / steps)).ToArray();
+                using (var pen = new Pen(color, penWidth) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawLines(pen, points);
+            }
+
+            var smoothing = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            drawSegment(BulletPreviewFarMs, flightMs, Color.FromArgb(200, 110, 110, 110));
+            drawSegment(BulletPreviewNearMs, Math.Min(BulletPreviewFarMs, flightMs), Color.FromArgb(230, 235, 60, 60));
+            drawSegment(0, Math.Min(BulletPreviewNearMs, flightMs), Color.FromArgb(230, 225, 225, 225));
+
+            // 发射点：空心小圆
+            var spawn = pointAt(flightMs);
+            float r = BulletDisplayWidth / 4;
+            using (var pen = new Pen(Color.FromArgb(230, 225, 225, 225), Math.Max(1f, BorderThickness)))
+                g.DrawEllipse(pen, spawn.X - r, spawn.Y - r, r * 2, r * 2);
+            g.SmoothingMode = smoothing;
+        }
+
         private void DrawBullets(Graphics g, int tailTick)
         {
             foreach (var bullet in Notes.Bullets.Where(p => p.Tick >= HeadTick && p.Tick <= tailTick))
@@ -3827,7 +3924,8 @@ namespace Ched.UI
             c.Flicks.AddRange(Notes.Flicks.Where(p => contained(p)));
             c.Damages.AddRange(Notes.Damages.Where(p => contained(p)));
             c.Holds.AddRange(Notes.Holds.Where(p => p.StartTick >= minTick && p.StartTick + p.Duration <= maxTick && p.LaneIndex >= startLaneIndex && p.LaneIndex + p.Width <= endLaneIndex));
-            c.Slides.AddRange(Notes.Slides.Where(p => p.StartTick >= minTick && p.StartTick + p.GetDuration() <= maxTick && p.StartLaneIndex >= startLaneIndex && p.StartLaneIndex + p.StartWidth <= endLaneIndex && p.StepNotes.All(r => r.LaneIndex >= startLaneIndex && r.LaneIndex + r.Width <= endLaneIndex)));
+            c.Slides.AddRange(Notes.Slides.Where(p => p.StartTick >= minTick && p.StartTick + p.GetDuration() <= maxTick && p.StartLaneIndex >= startLaneIndex && p.StartLaneIndex + p.StartWidth <= endLaneIndex && p.StepNotes.All(r => r.IsCurve || (r.LaneIndex >= startLaneIndex && r.LaneIndex + r.Width <= endLaneIndex))));
+            // 曲线手柄（IsCurve）可以拖出界，不参与范围判定，否则带出界手柄的 SLIDE / 墙永远框选不到、复制为空
             c.Slas.AddRange(Notes.Slas.Where(p => p.StartTick >= minTick && p.EndTick <= maxTick && p.LaneIndex >= startLaneIndex && p.LaneIndex + p.Width <= endLaneIndex));
 
             c.Crushes.AddRange(Notes.Crushes.Where(p => p.CrushLanes.Count > 0 && p.CrushLanes.All(lane =>
@@ -3901,9 +3999,16 @@ namespace Ched.UI
         {
             var notes = GetSelectedNotes();
             notes.Lines.AddRange(GetSelectedLines());
-            AddRiders(notes);
+            CopyNotesToClipboard(notes, SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0));
+        }
 
-            int startTick = SelectedRange.StartTick + Math.Min(SelectedRange.Duration, 0);
+        /// <summary>
+        /// 把 notes 复制到剪贴板（与 Ctrl+C 相同的格式），startTick 为粘贴时对齐到光标的基准 tick。
+        /// 轨道上的绑定音符与 Damage 上的子弹随宿主一并复制。notes 会被修改。
+        /// </summary>
+        private void CopyNotesToClipboard(Core.NoteCollection notes, int startTick)
+        {
+            AddRiders(notes);
             var objects = CaptureObjects(startTick, notes);
 
             // 几何剪贴板（手持轨道 / 原版粘贴用）里放不下宿主不在复制范围内的绑定音符和子弹，它们只能手持物件粘贴

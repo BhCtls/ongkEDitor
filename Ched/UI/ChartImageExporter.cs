@@ -26,8 +26,8 @@ namespace Ched.UI
         /// <summary>渲染参数。</summary>
         public class Options
         {
-            /// <summary>使用 MarisaBot a48a001 风格的独立渲染器。</summary>
-            public bool UseNewMode { get; set; }
+            /// <summary>跟随视图的「原版按键宽度」：CHIP / LONG 宽度变为 ±1.5 格，LONG 身体与头同宽。</summary>
+            public bool OriginalTapWidth { get; set; }
 
             /// <summary>每列容纳的小节数（默认 8）。</summary>
             public int BarsPerColumn { get; set; } = 8;
@@ -49,12 +49,6 @@ namespace Ched.UI
         {
             if (score == null) throw new ArgumentNullException(nameof(score));
             if (options == null) options = new Options();
-            if (options.UseNewMode)
-            {
-                string c2s = new Components.Exporter.C2sExporter().ExportToString(new ScoreBook { Score = score });
-                return MarisaChartImageExporter.Render(c2s);
-            }
-
             int ticksPerBeat = score.TicksPerBeat;
             var bars = BuildMeasureList(score.Events, ticksPerBeat);
             if (bars.Count == 0) bars.Add((Start: 0, Length: ticksPerBeat * 4));
@@ -73,6 +67,7 @@ namespace Ched.UI
                     nv.HideDamageNotes = true;
                     // 谱面预览图不画 Slide 的中继点与曲线控制点（只留起点与最后的终点），同编辑器的「不绘制中继点与DAMAGE」
                     nv.HideSlideJointsAndDamages = true;
+                    nv.OriginalTapWidth = options.OriginalTapWidth;
                     nv.BackColor = NoteView.FieldBackColor;
                     if (options.LaneWidth > 0) nv.UnitLaneWidth = options.LaneWidth;
                     nv.UnitBeatHeight = options.PixelsPerBeat;

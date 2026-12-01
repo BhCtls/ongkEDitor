@@ -365,8 +365,8 @@
 SLIDE を持っているときは場地 Slide の点を、SLIDE-Field を持っているときはその他の Slide の点をドラッグできません。
 カット/ペースト/反転は常に手持ちの種類で実行され（コピーは常に全体）、この設定の影響を受けません。</value>
   </data>
-  <data name="NewChartImageMode" xml:space="preserve">
-    <value>新しい譜面画像モード</value>
+  <data name="OriginalTapWidth" xml:space="preserve">
+    <value>オリジナルのノーツ幅</value>
   </data>
   <data name="ExportChartImage" xml:space="preserve">
     <value>譜面画像出力(&amp;I)</value>

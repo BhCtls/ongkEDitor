@@ -588,26 +588,25 @@ namespace Ched.Drawing
             }
 
             // 立在横条上的三道粗斜杠：向右为 "\\\"，向左镜像为 "///"；后方红、前方黄
-            float spacing = Math.Min(laneUnit * 2, halfW * 0.6f);
+            // 从滑动方向一端起算（"/" 靠左端，"\" 靠右端），三道斜杠分别占 lane 0-2、2-4、4-6（每道横跨 2 lane，含粗细）
+            float span = laneUnit * 2;
             float thickness = laneUnit * 0.6f;
             float bottom = cy + barHeight / 2;
             float top = bottom + noteHeight * 3;
-            float slant = (top - bottom) * 0.4f;
-            // 整组靠横条的滑动方向一端对齐（向左靠左端，向右靠右端）
-            float groupCx = cx + dir * (halfW - spacing - slant / 2 - thickness / 2);
+            float start = cx + dir * halfW;
             var strokeColors = new[] { Color.FromArgb(225, 45, 35), Color.FromArgb(255, 130, 30), Color.FromArgb(255, 220, 50) };
-            for (int k = -1; k <= 1; k++)
+            for (int k = 0; k < 3; k++)
             {
-                float x = groupCx + k * dir * spacing;
-                // 斜杠的上端在后方，下端在前方
+                // b 为该斜杠下端（前方）的外侧 x，上端（后方）向内偏 2 lane
+                float b = start - dir * span * k;
                 var stroke = new[]
                 {
-                    new PointF(x - dir * slant / 2 - thickness / 2, top),
-                    new PointF(x - dir * slant / 2 + thickness / 2, top),
-                    new PointF(x + dir * slant / 2 + thickness / 2, bottom),
-                    new PointF(x + dir * slant / 2 - thickness / 2, bottom)
+                    new PointF(b - dir * span, top),
+                    new PointF(b - dir * (span - thickness), top),
+                    new PointF(b, bottom),
+                    new PointF(b - dir * thickness, bottom)
                 };
-                var color = strokeColors[k + 1];
+                var color = strokeColors[2 - k];
                 using (var brush = new SolidBrush(color))
                 using (var edge = new Pen(BlendColor(color, Color.Black, 0.4f), 1) { LineJoin = LineJoin.Round })
                 {

@@ -12,7 +12,9 @@ namespace Ched.Plugins
         /// <summary>SLIDE（普通 / 场地）。</summary>
         Slide,
         /// <summary>CHIP / LONG（插件处理它们所在的 Slide）。</summary>
-        LineBound
+        LineBound,
+        /// <summary>DAMAGE（插件处理它上面的子弹）。</summary>
+        Damage
     }
 
     /// <summary>
@@ -26,6 +28,9 @@ namespace Ched.Plugins
 
         /// <summary>为 true 时插件把 range.StartTick 当作切点而不是范围起点（分割）。</summary>
         public bool AtCursor { get; set; }
+
+        /// <summary>为 false 时不收进「蓝条处理」二级菜单（留在插件菜单顶层），只借用右键菜单的归类（子弹类插件）。</summary>
+        public bool SlideCategory { get; set; } = true;
     }
 
     /// <summary>
@@ -45,7 +50,7 @@ namespace Ched.Plugins
         /// </summary>
         public static bool IsSlideProcessing(IScorePlugin plugin)
         {
-            return GetAttribute(plugin) != null;
+            return GetAttribute(plugin)?.SlideCategory ?? false;
         }
 
         /// <summary>

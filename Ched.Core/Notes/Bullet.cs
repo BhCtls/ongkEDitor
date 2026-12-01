@@ -16,6 +16,8 @@ namespace Ched.Core.Notes
         public const decimal MinSpeed = 0m;
         public const decimal MaxSpeed = 10m;
         public const decimal DefaultSpeed = 1m;
+        /// <summary>速度保留的小数位数。</summary>
+        public const int SpeedDecimals = 6;
 
         [Newtonsoft.Json.JsonProperty]
         private Damage damage;
@@ -45,11 +47,11 @@ namespace Ched.Core.Notes
         /// <summary>宽度固定为 1。</summary>
         public int Width { get { return 1; } }
 
-        /// <summary>下落速度（0.0〜10.0，保留一位小数）。</summary>
+        /// <summary>下落速度（0〜10，保留六位小数，同官方谱面 BPL 的 0.830000）。</summary>
         public decimal Speed
         {
             get { return speed; }
-            set { speed = Math.Min(MaxSpeed, Math.Max(MinSpeed, Math.Round(value, 1))); }
+            set { speed = Math.Min(MaxSpeed, Math.Max(MinSpeed, Math.Round(value, SpeedDecimals))); }
         }
 
         /// <summary>子弹样式（颜色 × 形状）。</summary>

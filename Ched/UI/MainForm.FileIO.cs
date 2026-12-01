@@ -165,7 +165,7 @@ namespace Ched.UI
                 // Linux/非 Windows 上的 System.Drawing 仅受限 —— 此处以 Windows 编辑环境为基准
                 var opts = new ChartImageExporter.Options()
                 {
-                    UseNewMode = ApplicationSettings.Default.UseNewChartImageMode,
+                    OriginalTapWidth = NoteView.OriginalTapWidth,
                     BarsPerColumn = 8,
                     PixelsPerBeat = 96f,
                     LaneWidth = 0

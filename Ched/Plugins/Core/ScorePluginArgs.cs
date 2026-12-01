@@ -55,6 +55,12 @@ namespace Ched.Plugins
         /// </summary>
         public IReadOnlyList<int> ContextSlideIndices { get; set; }
 
+        /// <summary>
+        /// 从右键菜单运行时，被右键（或选中）的 Damage 在 <see cref="Score.Notes"/>.Damages 中的下标。
+        /// 从主菜单运行、或右键的不是 Damage 时为 null。
+        /// </summary>
+        public IReadOnlyList<int> ContextDamageIndices { get; set; }
+
         public void UpdateScore(Score score)
         {
             CheckEventDuplicate(score.Events.BpmChangeEvents);

@@ -362,8 +362,8 @@
 With SLIDE in hand, field slide points can't be dragged; with SLIDE-Field in hand, other slide points can't be dragged.
 Cut/paste/flip always use the current tool's kind (copy always copies everything) regardless of this setting.</value>
   </data>
-  <data name="NewChartImageMode" xml:space="preserve">
-    <value>New Chart Image Mode</value>
+  <data name="OriginalTapWidth" xml:space="preserve">
+    <value>Original Tap Width</value>
   </data>
   <data name="ExportChartImage" xml:space="preserve">
     <value>Export Chart Image(&amp;I)</value>

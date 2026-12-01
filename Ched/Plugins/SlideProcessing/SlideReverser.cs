@@ -23,7 +23,7 @@ namespace Ched.Plugins
             var targets = score.Notes.Slides
                 .Where(p => p.StartTick >= startTick && p.StartTick + p.GetDuration() <= endTick)
                 .Where(p => p.StartLaneIndex >= range.StartLaneIndex && p.StartLaneIndex + p.StartWidth <= range.StartLaneIndex + range.SelectedLanesCount)
-                .Where(p => p.StepNotes.All(q => q.LaneIndex >= range.StartLaneIndex && q.LaneIndex + q.Width <= range.StartLaneIndex + range.SelectedLanesCount))
+                .Where(p => p.StepNotes.All(q => q.IsCurve || q.LaneIndex >= range.StartLaneIndex && q.LaneIndex + q.Width <= range.StartLaneIndex + range.SelectedLanesCount))
                 .ToList();
             if (targets.Count == 0) return;
 

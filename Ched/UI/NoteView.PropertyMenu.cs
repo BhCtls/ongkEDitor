@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -24,8 +24,11 @@ namespace Ched.UI
         /// <summary>可出现在右键菜单「插件」项里的处理插件。</summary>
         public IList<IScorePlugin> ContextPlugins { get; set; } = new List<IScorePlugin>();
 
-        /// <summary>运行插件（由主窗体提供，与主菜单运行插件相同）。为 null 时不显示「插件」项。</summary>
-        public Action<IScorePlugin, SelectionRange, IList<Slide>> RunContextPlugin { get; set; }
+        /// <summary>
+        /// 运行插件（由主窗体提供，与主菜单运行插件相同）。为 null 时不显示「插件」项。
+        /// 参数：插件、范围、右键的目标 Slide、右键的目标 Damage（没有时为 null）。
+        /// </summary>
+        public Action<IScorePlugin, SelectionRange, IList<Slide>, IList<Damage>> RunContextPlugin { get; set; }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
@@ -52,6 +55,8 @@ namespace Ched.UI
             bool built;
             switch (NewNoteType)
             {
+                case NoteType.Tap: built = BuildTapMenu(menu, scorePos); break;
+                case NoteType.Crush: built = BuildCrushMenu(menu, scorePos); break;
                 case NoteType.ExTap: built = BuildExTapMenu(menu, scorePos); break;
                 case NoteType.Flick: built = BuildFlickMenu(menu, scorePos); break;
                 case NoteType.Damage: built = BuildDamageMenu(menu, scorePos); break;
@@ -80,6 +85,28 @@ namespace Ched.UI
 
         #region 各类音符的菜单
 
+        /// <summary>TAP 没有可编辑的属性，只有「复制」。</summary>
+        private bool BuildTapMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.Taps.Reverse().FirstOrDefault(p => GetClickableRectFromNotePosition(p.Tick, p.LaneIndex, p.Width).Contains(scorePos));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Taps, null);
+            AddCopyItem(menu, targets, (n, t) => n.Taps.AddRange(t), p => p.Tick);
+            return true;
+        }
+
+        /// <summary>CRUSH 没有可编辑的属性，只有「复制」。点中起点或终点（第一条 lane 的两端，同拖动的判定）。</summary>
+        private bool BuildCrushMenu(ContextMenuStrip menu, PointF scorePos)
+        {
+            var note = Notes.Crushes.Reverse().FirstOrDefault(p => p.CrushLanes.Count > 0
+                && (GetClickableRectFromNotePosition(p.CrushLanes[0].StartTick, p.CrushLanes[0].StartLaneIndex, p.CrushLanes[0].StartWidth).Contains(scorePos)
+                    || GetClickableRectFromNotePosition(p.CrushLanes[0].EndTick, p.CrushLanes[0].EndLaneIndex, p.CrushLanes[0].EndWidth).Contains(scorePos)));
+            if (note == null) return false;
+            var targets = ResolveTargets(note, GetSelectedNotes().Crushes, null);
+            AddCopyItem(menu, targets, (n, t) => n.Crushes.AddRange(t), p => p.StartTick);
+            return true;
+        }
+
         private bool BuildExTapMenu(ContextMenuStrip menu, PointF scorePos)
         {
             var note = Notes.ExTaps.Reverse().FirstOrDefault(p => GetClickableRectFromNotePosition(p).Contains(scorePos));
@@ -90,6 +117,7 @@ namespace Ched.UI
             AddEnumItem(menu, "(&T) Type", targets, p => p.ExTapType, (p, v) => p.ExTapType = v,
                 Enum.GetValues(typeof(ExTapType)).Cast<ExTapType>(), v => v.ToString(), "修改 BELL Type");
             AddMirrorItem(menu, targets, (n, t) => n.ExTaps.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.ExTaps.AddRange(t), p => p.Tick);
             return true;
         }
 
@@ -102,6 +130,7 @@ namespace Ched.UI
             AddEnumItem(menu, "(&D) 方向", targets, p => p.Direction, (p, v) => p.Direction = v,
                 Enum.GetValues(typeof(FlickDirection)).Cast<FlickDirection>(), v => v.ToString(), "修改 FLICK 方向");
             AddMirrorItem(menu, targets, (n, t) => n.Flicks.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Flicks.AddRange(t), p => p.Tick);
             return true;
         }
 
@@ -122,6 +151,10 @@ namespace Ched.UI
             AddNumberItem(menu, "(&R) RandomOffset", targets, p => p.RandomOffset,
                 v => ApplyProperty("修改 DAMAGE RandomOffset", targets, p => p.RandomOffset, (p, x) => p.RandomOffset = x, (int)Math.Round(v)));
             AddMirrorItem(menu, targets, (n, t) => n.Damages.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Damages.AddRange(t), p => p.Tick);
+            // 插件（差速 / 发射位置镜像复制等）处理这些 Damage 上的子弹；&P 已被 PlaceOffset 占用
+            AddPluginItem(menu, SlideProcessingTarget.Damage, note, targets, GetSelectedNotes().Damages,
+                p => new[] { (p.Tick, p.LaneIndex, p.Width) }, note.Tick, text: "(&U) 插件");
             return true;
         }
 
@@ -140,6 +173,7 @@ namespace Ched.UI
             AddNumberItem(menu, "(&O) Offset", targets, p => p.LaneOffset,
                 v => ApplyBulletChange("修改 BULLET Offset", targets, p => p.LaneOffset = (int)Math.Round(v)));
             AddMirrorItem(menu, targets, (n, t) => n.Bullets.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Bullets.AddRange(t), p => p.Tick);
             return true;
         }
 
@@ -153,6 +187,7 @@ namespace Ched.UI
 
             AddEnumItem(menu, "(&C) Channel", targets, p => p.Channel, (p, v) => p.Channel = v,
                 Enumerable.Range(0, 15), v => GetSlaChannelName(v), "修改 SLA Channel");
+            AddCopyItem(menu, targets, (n, t) => n.Slas.AddRange(t), p => p.StartTick);
             return true;
         }
 
@@ -191,6 +226,11 @@ namespace Ched.UI
                 n.LineChips.AddRange(t.OfType<LineChip>());
                 n.LineLongs.AddRange(t.OfType<LineLong>());
             });
+            AddCopyItem(menu, targets, (n, t) =>
+            {
+                n.LineChips.AddRange(t.OfType<LineChip>());
+                n.LineLongs.AddRange(t.OfType<LineLong>());
+            }, q => q is LineLong l ? l.StartTick : ((LineChip)q).Tick);
             // 插件（静音等）处理这些 CHIP / LONG 所在的 Slide
             IEnumerable<(int Tick, int LaneIndex, int Width)> boundNodes(LineBoundNote q)
             {
@@ -254,6 +294,7 @@ namespace Ched.UI
                     v => ApplyProperty("修改彩色线亮度", targets, p => p.Brightness, (p, x) => p.Brightness = x, (int)Math.Round(v)));
             }
             AddMirrorItem(menu, targets, (n, t) => n.Lines.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Lines.AddRange(t), p => p.StartTick);
             return true;
         }
 
@@ -303,6 +344,7 @@ namespace Ched.UI
             AddEnumItem(menu, "(&V) 段落", targets, p => p.Variant, (p, v) => p.Variant = v,
                 Enum.GetValues(typeof(HoldVariant)).Cast<HoldVariant>(), HoldVariants.DisplayName, "修改 HOLD 段落", isEnabled);
             AddMirrorItem(menu, targets, (n, t) => n.Holds.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Holds.AddRange(t), p => p.StartTick);
             return true;
         }
 
@@ -347,6 +389,7 @@ namespace Ched.UI
                 }
             }
             AddMirrorItem(menu, targets, (n, t) => n.Slides.AddRange(t));
+            AddCopyItem(menu, targets, (n, t) => n.Slides.AddRange(t), p => p.StartTick);
             if (variant == SlideVariant.Normal || variant == SlideVariant.Field)
             {
                 AddPluginItem(menu, SlideProcessingTarget.Slide, note, targets, GetSelectedNotes().Slides,
@@ -499,7 +542,7 @@ namespace Ched.UI
         /// </summary>
         private void AddPluginItem<TNote>(ContextMenuStrip menu, SlideProcessingTarget target, TNote note, IList<TNote> targets,
             IEnumerable<TNote> selectedNotes, Func<TNote, IEnumerable<(int Tick, int LaneIndex, int Width)>> nodes, int clickTick,
-            Func<IList<TNote>, IList<Slide>> contextSlides = null)
+            Func<IList<TNote>, IList<Slide>> contextSlides = null, string text = "(&P) 插件")
         {
             if (RunContextPlugin == null) return;
             var plugins = ContextPlugins.Where(p => ScorePluginCategories.GetContextTarget(p) == target).ToList();
@@ -513,7 +556,7 @@ namespace Ched.UI
             int maxLane = Math.Max(Math.Min(all.Max(p => p.LaneIndex + p.Width), Constants.LaneMaxExclusive), minLane);
             int cutTick = Math.Max(nodes(note).OrderBy(p => Math.Abs(p.Tick - clickTick)).First().Tick, 0);
 
-            var parent = new ToolStripMenuItem("(&P) 插件");
+            var parent = new ToolStripMenuItem(text);
             int index = 0;
             foreach (var plugin in plugins)
             {
@@ -527,7 +570,9 @@ namespace Ched.UI
                         range = SelectedRange;
                     else
                         range = new SelectionRange { StartTick = minTick, Duration = maxTick - minTick, StartLaneIndex = minLane, SelectedLanesCount = maxLane - minLane };
-                    RunContextPlugin(p, range, contextSlides != null ? contextSlides(targets) : targets.OfType<Slide>().ToList());
+                    var damages = targets.OfType<Damage>().ToList();
+                    RunContextPlugin(p, range, contextSlides != null ? contextSlides(targets) : targets.OfType<Slide>().ToList(),
+                        damages.Count > 0 ? damages : null);
                 }));
             }
             menu.Items.Add(parent);
@@ -554,6 +599,22 @@ namespace Ched.UI
             }));
         }
 
+        /// <summary>
+        /// 一级菜单项「复制」：把 targets 复制到剪贴板（与 Ctrl+C 相同的格式，轨道上的 CHIP / LONG、Damage 上的子弹一并复制）。
+        /// 粘贴时以 targets 中最早的 tick 对齐光标。fill 把 targets 放进 NoteCollection 里对应的集合。
+        /// </summary>
+        private void AddCopyItem<TNote>(ContextMenuStrip menu, IList<TNote> targets, Action<Core.NoteCollection, IList<TNote>> fill, Func<TNote, int> tickOf)
+        {
+            // &C 已被 SLA Channel / 彩色线颜色占用
+            menu.Items.Add(new ToolStripMenuItem("(&Y) 复制", null, (s, e) =>
+            {
+                if (targets.Count == 0) return;
+                var notes = new Core.NoteCollection();
+                fill(notes, targets);
+                CopyNotesToClipboard(notes, targets.Min(tickOf));
+            }));
+        }
+
         private static bool TryParseNumber(string text, out decimal value)
         {
             return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value)
@@ -562,7 +623,7 @@ namespace Ched.UI
 
         private static string FormatNumber(decimal value)
         {
-            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.####", CultureInfo.InvariantCulture);
+            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.######", CultureInfo.InvariantCulture);
         }
 
         /// <summary>把 targets 的属性改成 value。只收录值实际变化的目标，没有变化就不入栈。</summary>

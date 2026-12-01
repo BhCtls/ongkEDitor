@@ -429,7 +429,7 @@ namespace Ched.Plugins
         /// <summary>整数值不显示多余的小数位，其余按原值显示。</summary>
         private static string FormatNumber(decimal value)
         {
-            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.####", CultureInfo.InvariantCulture);
+            return value.ToString(value == decimal.Truncate(value) ? "0" : "0.######", CultureInfo.InvariantCulture);
         }
 
         private void ApplyBatchValue(DataGridView dgv, int columnIndex, IEnumerable<int> rowIndexes, object value)
@@ -717,7 +717,7 @@ namespace Ched.Plugins
             {
                 int idx = dgvBullet.Rows.Add(
                     row.Tick, row.Lane, row.Width,
-                    row.LaneOffset, row.Speed.ToString("0.0", CultureInfo.InvariantCulture), GetVariantName(row.VariantIndex));
+                    row.LaneOffset, row.Speed.ToString("0.00####", CultureInfo.InvariantCulture), GetVariantName(row.VariantIndex));
                 dgvBullet.Rows[idx].Tag = row;
             }
         }

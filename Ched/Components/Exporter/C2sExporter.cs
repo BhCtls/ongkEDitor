@@ -47,31 +47,7 @@ namespace Ched.Components.Exporter
             }
         }
 
-        /// <summary>
-        /// 为图片渲染生成带扩展颜色参数的 C2S 内存文本。
-        /// 复用文件导出的烘焙与序列化流程，所有处理仅作用于谱面副本。
-        /// </summary>
-        public string ExportToString(ScoreBook book)
-        {
-            if (book == null) throw new ArgumentNullException(nameof(book));
-            if (book.Score.TicksPerBeat <= 0) throw new ArgumentOutOfRangeException(nameof(book.Score.TicksPerBeat));
-            var snapshot = book.Clone();
-            var exporter = new C2sExporter { TicksPerBeat = snapshot.Score.TicksPerBeat };
-            var previousCulture = CultureInfo.CurrentCulture;
-            try
-            {
-                // Existing C2S formatting uses string.Format; keep decimal points portable.
-                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-                using (var writer = new StringWriter(CultureInfo.InvariantCulture))
-                {
-                    exporter.WriteC2sFormat(writer, snapshot, imageColors: true);
-                    return writer.ToString();
-                }
-            }
-            finally { CultureInfo.CurrentCulture = previousCulture; }
-        }
-
-        private void WriteC2sFormat(TextWriter writer, ScoreBook book, bool imageColors = false)
+        private void WriteC2sFormat(TextWriter writer, ScoreBook book)
         {
             var score = book.Score;
             // 烘焙曲线
@@ -204,8 +180,8 @@ namespace Ched.Components.Exporter
             // SLD / SXD / SLC / SXC (修复：改用debug相邻段格式，保留SXD扩展)
             foreach (var slide in score.Notes.Slides)
             {
-                // 激光不是 C2S 的 Slide：只写入图片用 C2S，由 MarisaChartImageExporter 识别
-                if (slide.IsBeam && !imageColors) continue;
+                // 激光不是 C2S 的 Slide
+                if (slide.IsBeam) continue;
                 // 彩色线（CLS）不是 C2S 的 Slide
                 if (slide.IsColorful) continue;
                 var steps = slide.StepNotes.OrderBy(s => s.TickOffset).ToList();
@@ -218,19 +194,7 @@ namespace Ched.Components.Exporter
                 bool lacksGreen = slide.Variant == SlideVariant.Normal && !slide.HasLine(LineKind.Green);
                 string centerlineToken = lacksGreen || (!centerlineColor.IsEmpty && centerlineColor.A == 0)
                     ? "NCL"
-                    : imageColors ? ToImageColor(centerlineColor, "SLD") : "SLD";
-                // 变体仅写入图片用 C2S，由 MarisaChartImageExporter 识别
-                if (imageColors && slide.Variant == SlideVariant.Field)
-                    centerlineToken = Ched.UI.MarisaChartImageExporter.FieldPinkPurpleToken;
-                else if (imageColors && slide.IsBeam)
-                    centerlineToken = Ched.UI.MarisaChartImageExporter.BeamToken;
-                // 缺少的红/蓝线（场地 Slide 为缺少的左/右墙）无法用 C2S 表达，仅在图片用 C2S 末尾追加一列，由 MarisaChartImageExporter 识别
-                string missingSuffix = imageColors && (slide.Variant == SlideVariant.Normal || slide.IsField) && slide.MissingColor != SlideMissingColor.None
-                    ? "\t" + Ched.UI.MarisaChartImageExporter.ToMissingColorToken(slide.MissingColor)
-                    : "";
-                // 倾斜激光的发射偏移(XUnit)同样写在第 9 列
-                if (imageColors && slide.IsBeam && slide.BeamShootOffset != 0)
-                    missingSuffix = "\t" + slide.BeamShootOffset.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    : "SLD";
 
                 foreach (var step in steps)
                 {
@@ -242,11 +206,9 @@ namespace Ched.Components.Exporter
                     int endC2sPos = ToC2sPosition(absTick);
                     int durC2s = endC2sPos - startC2sPos;
                     
-                    // 图片用 C2S 不画 Slide 的中继点：只有最后一个可见节点写成 SLD/SXD（终点标记），其余一律写成不可见的 SLC/SXC
-                    bool drawNode = step.IsVisible && (!imageColors || step == steps[steps.Count - 1]);
-                    string tag = drawNode ? (isCharm ? "SXD" : "SLD") : (isCharm ? "SXC" : "SLC");
-                    // 末列为中线参数：透明色强制写 NCL；默认色写 SLD；图片可写扩展颜色。
-                    string centerlineSuffix = "\t" + centerlineToken + missingSuffix;
+                    string tag = step.IsVisible ? (isCharm ? "SXD" : "SLD") : (isCharm ? "SXC" : "SLC");
+                    // 末列为中线参数：透明色强制写 NCL；默认色写 SLD。
+                    string centerlineSuffix = "\t" + centerlineToken;
                     
                     AddNoteLine(noteLines, tempTick, string.Format("{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}{7}",
                         tag, this.ConvMath(tempTick, false), tempLaneIndex, tempWidth,
@@ -266,7 +228,7 @@ namespace Ched.Components.Exporter
                 foreach (var lane in crush.CrushLanes)
                 {
                     int durChed = lane.EndTick - lane.StartTick;
-                    string colorName = imageColors ? ToImageColor(lane.LaneColor) : LaneColorHelper.ToC2sCode(lane.LaneColor);
+                    string colorName = LaneColorHelper.ToC2sCode(lane.LaneColor);
                     int quantize = crush.QuantizeTick > 0 ? int.Parse(this.ConvMath(crush.QuantizeTick, true)) : 0;
                     if (quantize < 1 && crush.QuantizeTick > 0) quantize = 1;
                     
@@ -463,16 +425,6 @@ namespace Ched.Components.Exporter
             return res;
         }
 
-
-        private static string ToImageColor(Color color, string defaultToken = "DEF")
-        {
-            if (color.IsEmpty) return defaultToken;
-            if (color.A == 0) return "NON";
-            string code = LaneColorHelper.ToC2sCode(color);
-            if (code != "DEF") return code;
-            return "#" + (color.A == 255 ? "" : color.A.ToString("X2"))
-                + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
-        }
 
         private void BakeAllSlides(ScoreBook book)
         {

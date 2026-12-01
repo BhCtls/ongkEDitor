@@ -799,11 +799,11 @@ namespace Ched.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 新しい譜面画像モード.
+        ///   Looks up a localized string similar to オリジナルのノーツ幅.
         /// </summary>
-        public static string NewChartImageMode {
+        public static string OriginalTapWidth {
             get {
-                return ResourceManager.GetString("NewChartImageMode", resourceCulture);
+                return ResourceManager.GetString("OriginalTapWidth", resourceCulture);
             }
         }
         

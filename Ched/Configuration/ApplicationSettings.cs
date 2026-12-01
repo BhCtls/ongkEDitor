@@ -15,12 +15,15 @@ namespace Ched.Configuration
         {
         }
 
+        /// <summary>
+        /// 原版按键宽度：CHIP / LONG 宽度变为 ±1.5 格，LONG 身体与头同宽，图片导出跟随。
+        /// </summary>
         [UserScopedSetting]
         [DefaultSettingValue("False")]
-        public bool UseNewChartImageMode
+        public bool UseOriginalTapWidth
         {
-            get { return (bool)this[nameof(UseNewChartImageMode)]; }
-            set { this[nameof(UseNewChartImageMode)] = value; }
+            get { return (bool)this[nameof(UseOriginalTapWidth)]; }
+            set { this[nameof(UseOriginalTapWidth)] = value; }
         }
 
         /// <summary>

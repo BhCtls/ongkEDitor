@@ -389,7 +389,8 @@ namespace Ched.Components.Exporter
                     orphans++;
                     continue;
                 }
-                string body = string.Format("{0}\t{1}\t{2}\t{3:0.##}\t{4}\t{5}\t{6}",
+                // 速度同官方谱面写六位小数（0.830000）
+                string body = string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:0.000000}\t{4}\t{5}\t{6}",
                     ShooterCode(damage.Shooter), damage.PlaceOffset, damage.Target == BulletTarget.Player ? "PLR" : "FIX",
                     bullet.Speed, damage.Size == BulletSize.Large ? "L" : "N",
                     BulletTypeCode(BulletVariants.GetShape(bullet.Variant)), damage.RandomOffset);
