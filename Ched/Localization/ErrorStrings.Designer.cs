@@ -29,7 +29,7 @@ namespace Ched.Localization {
         private static global::System.Globalization.CultureInfo resourceCulture;
         
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-        internal ErrorStrings() {
+        public ErrorStrings() {
         }
         
         /// <summary>
@@ -115,9 +115,7 @@ namespace Ched.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 古いバージョンで作成されたファイルです。
-        ///バージョンアップしてよろしいですか？
-        ///(以前のバージョンでは開けなくなります。).
+        ///   Looks up a localized string similar to 古いバージョンで作成されたファイルです。 バージョンアップしてよろしいですか？ (以前のバージョンでは開けなくなります。).
         /// </summary>
         public static string FileUpgradeNeeded {
             get {
@@ -200,7 +198,7 @@ namespace Ched.Localization {
         /// <summary>
         ///   Looks up a localized string similar to 以下のプラグインは現在のバージョンに対応していない可能性があります。プラグイン機能は無効化されます。.
         /// </summary>
-        internal static string PluginNotSupported {
+        public static string PluginNotSupported {
             get {
                 return ResourceManager.GetString("PluginNotSupported", resourceCulture);
             }

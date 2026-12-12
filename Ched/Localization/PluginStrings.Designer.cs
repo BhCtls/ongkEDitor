@@ -29,7 +29,7 @@ namespace Ched.Localization {
         private static global::System.Globalization.CultureInfo resourceCulture;
         
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-        internal PluginStrings() {
+        public PluginStrings() {
         }
         
         /// <summary>
@@ -61,254 +61,11 @@ namespace Ched.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to コンボ計算.
-        /// </summary>
-        public static string ComboCalculator {
-            get {
-                return ResourceManager.GetString("ComboCalculator", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to スライド編み込み.
-        /// </summary>
-        public static string SlideKnitter {
-            get {
-                return ResourceManager.GetString("SlideKnitter", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Slide Connector.
-        /// </summary>
-        public static string SlideConnector {
-            get {
-                return ResourceManager.GetString("SlideConnector", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to スライド結合.
-        /// </summary>
-        public static string SlideMerger {
-            get {
-                return ResourceManager.GetString("SlideMerger", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to スライド時間軸反転.
-        /// </summary>
-        public static string SlideReverser {
-            get {
-                return ResourceManager.GetString("SlideReverser", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to スライド分割.
-        /// </summary>
-        public static string SlideSplitter {
-            get {
-                return ResourceManager.GetString("SlideSplitter", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to 蓝条→Damage変換.
-        /// </summary>
-        public static string SlideToDamageConverter {
-            get {
-                return ResourceManager.GetString("SlideToDamageConverter", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to 蓝条→AIR-SLIDE変换.
-        /// </summary>
-        public static string SlideToAirSlideConverter {
-            get {
-                return ResourceManager.GetString("SlideToAirSlideConverter", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to AIR-SLIDE 拆分.
         /// </summary>
         public static string AirSlideSplitter {
             get {
                 return ResourceManager.GetString("AirSlideSplitter", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to 蓝条处理.
-        /// </summary>
-        public static string SlideProcessingCategory {
-            get {
-                return ResourceManager.GetString("SlideProcessingCategory", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to スライド穴あけ.
-        /// </summary>
-        public static string SlideHolePuncher {
-            get {
-                return ResourceManager.GetString("SlideHolePuncher", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to スライドノイズ編み込み.
-        /// </summary>
-        public static string SlideNoiseKnitter {
-            get {
-                return ResourceManager.GetString("SlideNoiseKnitter", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to 蓝条避让.
-        /// </summary>
-        public static string SlideTrimmer {
-            get {
-                return ResourceManager.GetString("SlideTrimmer", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Note Property Manager.
-        /// </summary>
-        public static string NotePropertyManager {
-            get {
-                return ResourceManager.GetString("NotePropertyManager", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Event Manager.
-        /// </summary>
-        public static string EventManager {
-            get {
-                return ResourceManager.GetString("EventManager", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Event Shifter.
-        /// </summary>
-        public static string ShiftEvent {
-            get {
-                return ResourceManager.GetString("ShiftEvent", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to C2S Format (*.c2s).
-        /// </summary>
-        public static string C2sFormat {
-            get {
-                return ResourceManager.GetString("C2sFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to MA2 Format (*.ma2).
-        /// </summary>
-        public static string Ma2Format {
-            get {
-                return ResourceManager.GetString("Ma2Format", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to UGC Format (*.ugc).
-        /// </summary>
-        public static string UgcFormat {
-            get {
-                return ResourceManager.GetString("UgcFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to NOS (Nostalgia) (*.xml).
-        /// </summary>
-        public static string NosFormat {
-            get {
-                return ResourceManager.GetString("NosFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Sliding Universal Score (*.sus).
-        /// </summary>
-        public static string SusFormat {
-            get {
-                return ResourceManager.GetString("SusFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Left Mirror Normalizer.
-        /// </summary>
-        public static string LeftMirrorNormalizer {
-            get {
-                return ResourceManager.GetString("LeftMirrorNormalizer", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Note Lane Normalizer.
-        /// </summary>
-        public static string NoteLaneNormalizer {
-            get {
-                return ResourceManager.GetString("NoteLaneNormalizer", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Slide Lane Normalizer.
-        /// </summary>
-        public static string SlideAirSlideLaneNormalizer {
-            get {
-                return ResourceManager.GetString("SlideAirSlideLaneNormalizer", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Slide Color Dispersion.
-        /// </summary>
-        public static string SlideColorDispersion {
-            get {
-                return ResourceManager.GetString("SlideColorDispersion", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to 静音（非通知设定）.
-        /// </summary>
-        public static string SlideMute {
-            get {
-                return ResourceManager.GetString("SlideMute", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to 時間挿入.
-        /// </summary>
-        public static string ShiftTimeTitle {
-            get {
-                return ResourceManager.GetString("ShiftTimeTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to 挿入時間.
-        /// </summary>
-        public static string ShiftTimeAmount {
-            get {
-                return ResourceManager.GetString("ShiftTimeAmount", resourceCulture);
             }
         }
         
@@ -327,6 +84,249 @@ namespace Ched.Localization {
         public static string Beat {
             get {
                 return ResourceManager.GetString("Beat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to C2S 格式 (*.c2s).
+        /// </summary>
+        public static string C2sFormat {
+            get {
+                return ResourceManager.GetString("C2sFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to combo计算.
+        /// </summary>
+        public static string ComboCalculator {
+            get {
+                return ResourceManager.GetString("ComboCalculator", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 事件管理器.
+        /// </summary>
+        public static string EventManager {
+            get {
+                return ResourceManager.GetString("EventManager", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 左镜像轨道归一化.
+        /// </summary>
+        public static string LeftMirrorNormalizer {
+            get {
+                return ResourceManager.GetString("LeftMirrorNormalizer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to MA2 格式 (*.ma2).
+        /// </summary>
+        public static string Ma2Format {
+            get {
+                return ResourceManager.GetString("Ma2Format", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to NOS（Nostalgia）格式 (*.xml).
+        /// </summary>
+        public static string NosFormat {
+            get {
+                return ResourceManager.GetString("NosFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 音符轨道归一化.
+        /// </summary>
+        public static string NoteLaneNormalizer {
+            get {
+                return ResourceManager.GetString("NoteLaneNormalizer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 音符属性管理器.
+        /// </summary>
+        public static string NotePropertyManager {
+            get {
+                return ResourceManager.GetString("NotePropertyManager", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 事件移动.
+        /// </summary>
+        public static string ShiftEvent {
+            get {
+                return ResourceManager.GetString("ShiftEvent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 挿入時間.
+        /// </summary>
+        public static string ShiftTimeAmount {
+            get {
+                return ResourceManager.GetString("ShiftTimeAmount", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 時間挿入.
+        /// </summary>
+        public static string ShiftTimeTitle {
+            get {
+                return ResourceManager.GetString("ShiftTimeTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to SLIDE 删除出界.
+        /// </summary>
+        public static string SlideAirSlideLaneNormalizer {
+            get {
+                return ResourceManager.GetString("SlideAirSlideLaneNormalizer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to slide 色散.
+        /// </summary>
+        public static string SlideColorDispersion {
+            get {
+                return ResourceManager.GetString("SlideColorDispersion", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条连接.
+        /// </summary>
+        public static string SlideConnector {
+            get {
+                return ResourceManager.GetString("SlideConnector", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条挖孔.
+        /// </summary>
+        public static string SlideHolePuncher {
+            get {
+                return ResourceManager.GetString("SlideHolePuncher", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条蛇形类推.
+        /// </summary>
+        public static string SlideKnitter {
+            get {
+                return ResourceManager.GetString("SlideKnitter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条拼接.
+        /// </summary>
+        public static string SlideMerger {
+            get {
+                return ResourceManager.GetString("SlideMerger", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 静音（非通知设定）.
+        /// </summary>
+        public static string SlideMute {
+            get {
+                return ResourceManager.GetString("SlideMute", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条噪音类推.
+        /// </summary>
+        public static string SlideNoiseKnitter {
+            get {
+                return ResourceManager.GetString("SlideNoiseKnitter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条处理.
+        /// </summary>
+        public static string SlideProcessingCategory {
+            get {
+                return ResourceManager.GetString("SlideProcessingCategory", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条上下反转.
+        /// </summary>
+        public static string SlideReverser {
+            get {
+                return ResourceManager.GetString("SlideReverser", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条拆解.
+        /// </summary>
+        public static string SlideSplitter {
+            get {
+                return ResourceManager.GetString("SlideSplitter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条→AIR-SLIDE変换.
+        /// </summary>
+        public static string SlideToAirSlideConverter {
+            get {
+                return ResourceManager.GetString("SlideToAirSlideConverter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条→Damage変換.
+        /// </summary>
+        public static string SlideToDamageConverter {
+            get {
+                return ResourceManager.GetString("SlideToDamageConverter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to 蓝条避让.
+        /// </summary>
+        public static string SlideTrimmer {
+            get {
+                return ResourceManager.GetString("SlideTrimmer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to SUS 格式 (*.sus).
+        /// </summary>
+        public static string SusFormat {
+            get {
+                return ResourceManager.GetString("SusFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to UGC 格式 (*.ugc).
+        /// </summary>
+        public static string UgcFormat {
+            get {
+                return ResourceManager.GetString("UgcFormat", resourceCulture);
             }
         }
     }
