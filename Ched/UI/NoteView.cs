@@ -589,7 +589,7 @@ namespace Ched.UI
         public bool IsNewSlideStepRgb => newSlideStepMode == SlideStepMode.Rgb;
 
         /// <summary>
-        /// 新たに追加するStepノートの曲線タイプ。SLIDE-Curve は Curve（Symmetry / Fit / Function は制御点クリックで切り替え）、
+        /// 新たに追加するStepノートの曲線タイプ。SLIDE-Curve は Curve（Symmetry / Fit / Stair / Function は制御点クリックで切り替え）、
         /// SLIDE-RGB は Rgb（无：三本とも別々に弯曲；クリックで 红 / 绿 / 蓝 / 红绿 / 绿蓝 / 红蓝 に切り替え）。
         /// </summary>
         private SlideCurveType NewSlideStepCurveType
@@ -1251,7 +1251,7 @@ namespace Ched.UI
                             });
                     }
 
-                    // SLIDE-Curve / SLIDE-RGB 工具下单击（未移动）曲线手柄：Curve 系按 Curve → Symmetry → Fit → Function 切换，
+                    // SLIDE-Curve / SLIDE-RGB 工具下单击（未移动）曲线手柄：Curve 系按 Curve → Symmetry → Fit → Stair → Function 切换，
                     // RGB 系按 无 → 红 → 绿 → 蓝 → 红绿 → 绿蓝 → 红蓝 切换（场地 Slide：无 → 左墙 → 右墙）
                     IObservable<MouseEventArgs> withCurveTypeCycle(IObservable<MouseEventArgs> handler, Slide.StepTap step)
                     {
@@ -3283,6 +3283,7 @@ namespace Ched.UI
                         case SlideCurveType.Curve: dc.DrawSlideCurve(rect); break;
                         case SlideCurveType.Symmetry: dc.DrawSlideSymmetry(rect); break;
                         case SlideCurveType.Fit: dc.DrawSlideFitCurve(rect); break;
+                        case SlideCurveType.Stair: dc.DrawSlideStair(rect); break;
                         case SlideCurveType.Function: dc.DrawSlideFunction(rect); break;
                         default:
                             if (SlideCurveTypes.IsRgb(step.CurveType)) dc.DrawSlideRgb(rect, step.CurveType);

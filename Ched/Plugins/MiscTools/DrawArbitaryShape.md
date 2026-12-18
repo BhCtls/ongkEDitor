@@ -1,5 +1,12 @@
 ﻿# 图片转 Slide 插件实现记录
 
+> **2026-12-13 更新：** 「图片转 Slide」已改为两个插件，共用同一个对话框 `ImageGridForm`：
+> - 「图片/文字转彩色线」`Ched/Plugins/MiscTools/ImageToColorfulLinePlugin.cs`：输出 Colorful Slide（纯装饰线）。
+>   描边模式沿黑格边界连线，按时间方向拆成单调段，一段一条彩色线，横边用 1 tick 斜线；竖线填充模式每列每段黑格一条竖线。位置取到半 lane。
+> - 「图片/文字转子弹」`Ched/Plugins/BulletProcessing/ImageToBulletPlugin.cs`：一个黑格一颗子弹，每行一个 Damage。
+>
+> 下文描述的 Slide 路径算法（BuildPaths / CreateSlides / 辅助路径）已从代码中删除，需要时见此前的 git 历史。
+
 本文记录 `ImageToSlidePlugin` 的设计思路、实现方法、测试样例构造方式，以及本轮自检查后修复的问题。
 
 相关文件：

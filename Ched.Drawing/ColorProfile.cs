@@ -62,6 +62,8 @@ namespace Ched.Drawing
         public GradientColor SlideFitColor { get; set; }
         /// <summary>Symmetry 曲線制御点の色を取得または設定します。</summary>
         public GradientColor SlideSymmetryColor { get; set; }
+        /// <summary>Stair 曲線制御点の色を取得または設定します。</summary>
+        public GradientColor SlideStairColor { get; set; }
         /// <summary>Function 曲線制御点の色を取得または設定します。</summary>
         public GradientColor SlideFunctionColor { get; set; }
         public GradientColor CrushColor { get; set; }

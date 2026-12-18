@@ -177,7 +177,7 @@ namespace Ched.Core.Notes
         None = 0,
         /// <summary>二次贝塞尔控制点。</summary>
         Curve = 1,
-        /// <summary>先按 Curve 烘焙，再以轨道中心为轴左右对称（同 LeftMirrorNormalizer）。</summary>
+        /// <summary>先按 Curve 烘焙，再以自身的几何中心（前后节点中心的平均）为轴左右对称。</summary>
         Symmetry = 2,
         /// <summary>整条 Slide 烘焙为两条交叉编织的 zigzag Slide。</summary>
         Fit = 3,
@@ -198,7 +198,9 @@ namespace Ched.Core.Notes
         RgbB = 9,
         RgbRG = 10,
         RgbGB = 11,
-        RgbRB = 12
+        RgbRB = 12,
+        /// <summary>阶梯曲线：同样的贝塞尔路径，但每级 lane 保持一段后再快速换道，呈台阶状（见 Slide.BuildStairPoints）。</summary>
+        Stair = 13
     }
 
     public static class SlideCurveTypes
@@ -220,7 +222,7 @@ namespace Ched.Core.Notes
         };
 
         /// <summary>
-        /// 单击曲线手柄时的切换顺序。Curve 系：Curve → Symmetry → Fit → Function → Curve；
+        /// 单击曲线手柄时的切换顺序。Curve 系：Curve → Symmetry → Fit → Stair → Function → Curve；
         /// RGB 系见 <see cref="RgbCycle"/> / <see cref="FieldRgbCycle"/>（isField 为 true 时用后者）。
         /// </summary>
         public static SlideCurveType Next(SlideCurveType type, bool isField = false)
@@ -235,7 +237,8 @@ namespace Ched.Core.Notes
             {
                 case SlideCurveType.Curve: return SlideCurveType.Symmetry;
                 case SlideCurveType.Symmetry: return SlideCurveType.Fit;
-                case SlideCurveType.Fit: return SlideCurveType.Function;
+                case SlideCurveType.Fit: return SlideCurveType.Stair;
+                case SlideCurveType.Stair: return SlideCurveType.Function;
                 default: return SlideCurveType.Curve;
             }
         }
@@ -1113,8 +1116,9 @@ namespace Ched.Core.Notes
         /// - 对每个 IsCurve 控制点，找到其前后最近的非曲线端点（可见与否均可）作为边界
         /// - 以上述 3 点做二次贝塞尔插值（10001 点），固定 2 阶
         /// - 用 RemoveIllegalNotes 简化插值结果
-        /// - 将简化后的中继点追加到列表；Symmetry 控制点的中继点再以轨道中心为轴左右对称
-        ///   （同 LeftMirrorNormalizer：宽度 = 2 × (中心 − lane)）
+        /// - 将简化后的中继点追加到列表；Symmetry 控制点的中继点再以自身几何中心（前后节点中心的平均）为轴左右对称
+        ///   （宽度 = 2 × (中心 − lane)）
+        /// - Stair 控制点不用 RemoveIllegalNotes，改用台阶式删点 <see cref="BuildStairPoints"/>
         /// - RGB 手柄：场地 Slide 按 <see cref="BakeFieldRgbSegment"/> 只弯曲手柄选中的墙；其他变体当作直线
         ///   （普通 Slide 由 <see cref="BakeRgbStrands"/> 拆成单色 Slide）
         /// - 删除所有 IsCurve 控制点
@@ -1195,15 +1199,22 @@ namespace Ched.Core.Notes
                     }
 
                     var bezierPoints = BezierUtils.CalculateQuadraticBezierPoints(pointList);
-                    List<NotePosition> resultPoints = RemoveIllegalNotes(bezierPoints, width);
+                    List<NotePosition> resultPoints = curvePos.CurveType == SlideCurveType.Stair
+                        ? BuildStairPoints(bezierPoints, width, prevLane, prevTick,
+                            nextAnchor?.Tick ?? curvePos.Tick, nextAnchor?.LaneIndex)
+                        : RemoveIllegalNotes(bezierPoints, width);
 
                     bool isSymmetry = curvePos.CurveType == SlideCurveType.Symmetry;
+                    // 对称轴取自身的几何中心：前节点（或起点）与后节点中心的平均，2 倍坐标保留半 lane 精度
+                    int axis2 = 2 * prevLane + width;
+                    if (nextAnchor != null)
+                        axis2 = (int)Math.Round((axis2 + 2 * nextAnchor.LaneIndex + nextAnchor.Width) / 2.0, MidpointRounding.AwayFromZero);
                     foreach (var rp in resultPoints)
                     {
                         if (rp.Tick != StartTick)
                         {
                             // 右端 = 2 × 中心 − lane，lane 在轨道范围内时右端也在范围内（宽度可为 0 或负数）
-                            int pointWidth = isSymmetry ? 2 * (Constants.LanesCount / 2 - rp.LaneIndex) : rp.Width;
+                            int pointWidth = isSymmetry ? axis2 - 2 * rp.LaneIndex : rp.Width;
                             // 烘焙在绘制中调用，越界的插值点直接丢弃，不能抛异常
                             if (!StepTap.IsWithinLanes(rp.LaneIndex, pointWidth)) continue;
                             var step = new StepTap(this)
@@ -1359,6 +1370,79 @@ namespace Ched.Core.Notes
             }
 
             return resList;
+        }
+
+        /// <summary>
+        /// 阶梯曲线的删点策略。
+        /// 普通 Curve 只在曲线移动满 <see cref="CurveFitGrid"/> 格时取点、点与点之间斜线相连；
+        /// Stair 把曲线（相对前节点）四舍五入到 <see cref="CurveFitGrid"/> 格，每级保持不变，
+        /// 到换级处才在一个 <see cref="BaseTick"/> 内斜向换到下一级，于是每级都是一段竖直的台阶。
+        /// <list type="bullet">
+        /// <item>每次换级生成两点：换级前一个 BaseTick 的“保持点”（旧 lane）和换级点（新 lane）；台阶太短放不下保持点时只留换级点</item>
+        /// <item>同一量化 tick 上的多次换级合并为一次；起点 tick 及以前、终点 tick 及以后的换级丢弃</item>
+        /// <item>有后节点且最后一级与后节点 lane 不同时，在后节点前一个 BaseTick 补一个保持点</item>
+        /// <item>越出轨道时收缩宽度（同 RemoveIllegalNotes，负宽度镜像处理），收缩后为空则丢弃该点</item>
+        /// </list>
+        /// </summary>
+        private static List<NotePosition> BuildStairPoints(List<Tuple<double, double>> samples, int width,
+            int originLane, int startTick, int endTick, int? endLane)
+        {
+            int unit = Math.Max(1, BaseTick);
+            int Level(double lane) => originLane + (int)Math.Round((lane - originLane) / CurveFitGrid, MidpointRounding.AwayFromZero) * CurveFitGrid;
+
+            // 1. 换级点（量化 tick, 新 lane），同 tick 合并
+            var transitions = new List<Tuple<int, int>>();
+            int sampleLevel = Level(samples[0].Item1);
+            for (int i = 1; i < samples.Count; i++)
+            {
+                int level = Level(samples[i].Item1);
+                if (level == sampleLevel) continue;
+                sampleLevel = level;
+                int tick = (int)Math.Round(samples[i].Item2 / unit, MidpointRounding.AwayFromZero) * unit;
+                if (tick <= startTick || tick >= endTick) continue;
+                if (transitions.Count > 0 && transitions[transitions.Count - 1].Item1 == tick)
+                    transitions[transitions.Count - 1] = Tuple.Create(tick, level);
+                else
+                    transitions.Add(Tuple.Create(tick, level));
+            }
+
+            // 2. 生成台阶：保持点 + 换级点
+            var raw = new List<Tuple<int, int>>();
+            int curLane = Level(samples[0].Item1);
+            int lastTick = startTick;
+            foreach (var t in transitions)
+            {
+                if (t.Item2 == curLane) continue; // 合并后回到原级
+                int hold = t.Item1 - unit;
+                if (hold > lastTick) raw.Add(Tuple.Create(hold, curLane));
+                raw.Add(t);
+                lastTick = t.Item1;
+                curLane = t.Item2;
+            }
+            if (endLane.HasValue && curLane != endLane.Value && endTick - unit > lastTick)
+                raw.Add(Tuple.Create(endTick - unit, curLane));
+
+            // 3. 边界收缩
+            var result = new List<NotePosition>();
+            foreach (var p in raw)
+            {
+                int lane = p.Item2;
+                int w = width;
+                if (width >= 0)
+                {
+                    if (lane < Constants.LaneMin) { w = lane + width - Constants.LaneMin; lane = Constants.LaneMin; }
+                    if (lane + w > Constants.LaneMaxExclusive) w = Constants.LaneMaxExclusive - lane;
+                    if (w < 1) continue;
+                }
+                else
+                {
+                    if (lane > Constants.LaneMaxExclusive) { w = lane + width - Constants.LaneMaxExclusive; lane = Constants.LaneMaxExclusive; }
+                    if (lane + w < Constants.LaneMin) w = Constants.LaneMin - lane;
+                    if (w > -1) continue;
+                }
+                result.Add(new NotePosition { Tick = p.Item1, LaneIndex = lane, Width = w });
+            }
+            return result;
         }
 
         /// <summary>

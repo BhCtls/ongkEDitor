@@ -350,12 +350,17 @@ namespace Ched.Core.Ongeki
             switch (handle.CurveType)
             {
                 case SlideCurveType.Symmetry:
-                    // 右缘 = 2 × 中心 − 左缘：前后节点本身也对称时，蓝线是左缘曲线的镜像，绿线在中心不动
-                    int lanes = Constants.LanesCount;
-                    if (2 * prev.LaneIndex + prev.Width != lanes || 2 * next.LaneIndex + next.Width != lanes) return false;
+                    // 右缘 = 2 × 轴 − 左缘，轴为前后节点中心的平均（见 Slide.BakeCurves）：
+                    // 前后节点中心相同时，蓝线是左缘曲线的镜像，绿线在中心不动
+                    int axis2 = 2 * prev.LaneIndex + prev.Width;
+                    if (2 * next.LaneIndex + next.Width != axis2) return false;
                     if (isLeft) control = new LinePoint(handle.Tick, handle.LaneIndex);
-                    else if (isRight) control = new LinePoint(handle.Tick, lanes - handle.LaneIndex);
+                    else if (isRight) control = new LinePoint(handle.Tick, axis2 - handle.LaneIndex);
                     return true;
+
+                case SlideCurveType.Stair:
+                    // 台阶不是贝塞尔，按烘焙后的折线导出
+                    return false;
 
                 default:
                     // Curve / Function：左缘按贝塞尔、宽度固定为前一节点的宽度，所以前后宽度相同时三条线都是平移的同一条曲线

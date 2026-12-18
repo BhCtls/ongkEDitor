@@ -146,6 +146,15 @@ namespace Ched.Drawing
         }
 
         /// <summary>
+        /// Stair 曲線制御点を描画します（青緑）。
+        /// </summary>
+        public static void DrawSlideStair(this DrawingContext dc, RectangleF rect)
+        {
+            var color = dc.ColorProfile.SlideStairColor ?? new GradientColor(Color.FromArgb(0, 140, 150), Color.FromArgb(110, 220, 225));
+            dc.Graphics.DrawNote(rect, color, dc.ColorProfile.BorderColor);
+        }
+
+        /// <summary>
         /// Symmetry 曲線制御点を描画します（オレンジ）。
         /// </summary>
         public static void DrawSlideSymmetry(this DrawingContext dc, RectangleF rect)

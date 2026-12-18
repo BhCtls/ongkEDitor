@@ -14,9 +14,18 @@ using Ched.Core.Notes;
 
 namespace Ched.Plugins
 {
-    public sealed class ImageToSlidePlugin : IScorePlugin
+    /// <summary>
+    /// 图片/文字转彩色线：把图片、字体文字或空白画布上手绘的点阵画成彩色线（Slide 的 Colorful 变体，纯装饰，不影响判定）。
+    /// <list type="bullet">
+    /// <item>描边：沿黑格区域的边界画线（推荐，线条少、字形清楚）。</item>
+    /// <item>填充：每列每段连续黑格画一条竖线。</item>
+    /// </list>
+    /// 彩色线只能随时间向前，所以边界被拆成若干段“时间单调”的折线，每段一条彩色线；横向的边用 1 tick 的斜线表示。
+    /// 线的位置取到半 lane（宽度 1 时中心在 x.5，宽度 2 时中心在整数 lane）。
+    /// </summary>
+    public sealed class ImageToColorfulLinePlugin : IScorePlugin
     {
-        public string DisplayName => "图片转 Slide(Beta)";
+        public string DisplayName => "图片/文字转彩色线";
 
         public void Run(IScorePluginArgs args)
         {
@@ -28,49 +37,70 @@ namespace Ched.Plugins
                 : Math.Max(0, Math.Min(range.StartTick, range.StartTick + range.Duration));
             int selectedDuration = Math.Abs(range.Duration);
 
-            int columns = IsSupportedColumnCount(range.SelectedLanesCount)
-                ? range.SelectedLanesCount
-                : Constants.LanesCount;
-            int startLane = range.SelectedLanesCount > 0
-                ? range.StartLaneIndex
-                : (Constants.LanesCount - columns) / 2;
+            // 有选区时，画在选区的横向范围内；否则铺满 0〜24
+            int totalWidth = range.SelectedLanesCount > 0 ? range.SelectedLanesCount : Constants.LanesCount;
+            int startLane = range.SelectedLanesCount > 0 ? range.StartLaneIndex : 0;
 
-            using (var form = new ImageToSlideForm(
+            using (var form = new ImageGridForm(
+                ImageGridOutput.ColorfulLine,
                 startTick,
                 startLane,
-                columns,
-                selectedDuration))
+                ImageGridForm.DefaultColorfulColumns,
+                selectedDuration,
+                totalWidth))
             {
                 if (form.ShowDialog() != DialogResult.OK) return;
 
-                var slides = ImageToSlideConverter.CreateSlides(
+                var slides = ColorfulLineConverter.CreateSlides(
                     form.BinaryCells,
+                    form.Outline,
                     form.StartTick,
+                    form.TickPerRow,
                     form.StartLane,
-                    form.SlideWidth);
+                    form.TotalWidth,
+                    form.ColorId,
+                    form.Brightness);
 
                 score.Notes.Slides.AddRange(slides);
                 args.UpdateScore(score);
 
                 MessageBox.Show(
-                    string.Format("已生成 {0} 条 Slide。", slides.Count),
+                    string.Format("已生成 {0} 条彩色线。", slides.Count),
                     DisplayName,
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
             }
         }
-
-        private static bool IsSupportedColumnCount(int value)
-        {
-            return value == 8 || value == 12 || value == 16;
-        }
     }
 
-    internal sealed class ImageToSlideForm : Form
+    /// <summary>图片转换对话框的输出类型。</summary>
+    internal enum ImageGridOutput
     {
+        /// <summary>图片/文字转彩色线。</summary>
+        ColorfulLine,
+        /// <summary>图片/文字转子弹：一个黑格 = 一颗子弹。</summary>
+        Bullet
+    }
+
+    /// <summary>图片/文字转点阵的对话框，彩色线与子弹两个插件共用。</summary>
+    internal sealed class ImageGridForm : Form
+    {
+        /// <summary>「每格 Tick」的默认值。</summary>
+        public const int DefaultTickPerRow = 40;
+        /// <summary>彩色线模式默认的横向份数（48 份铺满 24 lane = 每格半 lane）。</summary>
+        public const int DefaultColorfulColumns = 48;
+
+        private readonly ImageGridOutput output;
+        private readonly NumericUpDown tickPerRowBox;
+        private readonly ComboBox variantBox;
+        private readonly NumericUpDown speedBox;
+        private readonly CheckBox largeBox;
         private readonly ComboBox columnBox;
         private readonly NumericUpDown rowBox;
-        private readonly NumericUpDown slideWidthBox;
+        private readonly NumericUpDown totalWidthBox;
+        private readonly ComboBox colorBox;
+        private readonly NumericUpDown brightnessBox;
+        private readonly ComboBox styleBox;
         private readonly NumericUpDown startTickBox;
         private readonly NumericUpDown startLaneBox;
         private readonly TrackBar thresholdBar;
@@ -90,22 +120,37 @@ namespace Ched.Plugins
         private bool fontSourceActive;
         private bool[,] binaryCells;
         private bool updatingControls;
+        /// <summary>空白画布模式：网格不来自图片/字体，由用户点击格子绘制。</summary>
+        private bool blankCanvas;
 
         public bool[,] BinaryCells { get { return binaryCells; } }
-        public int SlideWidth { get { return Decimal.ToInt32(slideWidthBox.Value); } }
+        /// <summary>彩色线：点阵铺开的总宽度（lane）。</summary>
+        public int TotalWidth { get { return Decimal.ToInt32(totalWidthBox.Value); } }
+        public int ColorId { get { return Math.Max(0, colorBox.SelectedIndex); } }
+        public int Brightness { get { return Decimal.ToInt32(brightnessBox.Value); } }
+        /// <summary>彩色线：true = 描边，false = 竖线填充。</summary>
+        public bool Outline { get { return styleBox.SelectedIndex != 1; } }
         public int StartTick { get { return Decimal.ToInt32(startTickBox.Value); } }
         public int StartLane { get { return Decimal.ToInt32(startLaneBox.Value); } }
+        public int TickPerRow { get { return Decimal.ToInt32(tickPerRowBox.Value); } }
+        public BulletVariant BulletVariant { get { return BulletVariants.All[Math.Max(0, variantBox.SelectedIndex)]; } }
+        public decimal BulletSpeed { get { return speedBox.Value; } }
+        public BulletSize BulletSize { get { return largeBox.Checked ? BulletSize.Large : BulletSize.Normal; } }
 
-        public ImageToSlideForm(
+        public ImageGridForm(
+            ImageGridOutput output,
             int startTick,
             int startLane,
             int columns,
-            int selectedDuration)
+            int selectedDuration,
+            int totalWidth = 24)
         {
-            Text = "图片转 Slide";
+            this.output = output;
+            bool bulletMode = output == ImageGridOutput.Bullet;
+            Text = bulletMode ? "图片/文字转子弹" : "图片/文字转彩色线";
             StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(920, 620);
-            MinimumSize = new Size(740, 500);
+            Size = new Size(920, 720);
+            MinimumSize = new Size(740, 640);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             MinimizeBox = false;
@@ -132,7 +177,7 @@ namespace Ched.Plugins
                 RowCount = 5,
                 Padding = new Padding(14, 14, 10, 14)
             };
-            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 105F));
+            sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 140F));
             sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -153,6 +198,14 @@ namespace Ched.Plugins
                 Margin = new Padding(4, 0, 0, 4)
             };
             openFontButton.Click += OpenFontButton_Click;
+
+            var blankButton = new Button
+            {
+                Text = "空白画布（点击格子绘制）",
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 4)
+            };
+            blankButton.Click += BlankButton_Click;
 
             fileLabel = new Label
             {
@@ -194,19 +247,22 @@ namespace Ched.Plugins
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                RowCount = 3,
+                RowCount = 4,
                 Margin = new Padding(0)
             };
             sourcePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             sourcePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             sourcePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            sourcePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
             sourcePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 35F));
             sourcePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             sourcePanel.Controls.Add(openButton, 0, 0);
             sourcePanel.Controls.Add(openFontButton, 1, 0);
-            sourcePanel.Controls.Add(fileLabel, 0, 1);
+            sourcePanel.Controls.Add(blankButton, 0, 1);
+            sourcePanel.SetColumnSpan(blankButton, 2);
+            sourcePanel.Controls.Add(fileLabel, 0, 2);
             sourcePanel.SetColumnSpan(fileLabel, 2);
-            sourcePanel.Controls.Add(textPanel, 0, 2);
+            sourcePanel.Controls.Add(textPanel, 0, 3);
             sourcePanel.SetColumnSpan(textPanel, 2);
 
             var settings = new TableLayoutPanel
@@ -224,18 +280,62 @@ namespace Ched.Plugins
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Dock = DockStyle.Fill
             };
-            columnBox.Items.AddRange(new object[] { "16", "12", "8" });
+            // 子弹模式的列是 lane 边界：25 列 = 边界 0〜24 全覆盖；彩色线模式的列均分「总宽度」
+            columnBox.Items.AddRange(bulletMode
+                ? new object[] { "25", "24", "16", "12", "8" }
+                : new object[] { "48", "36", "24", "16", "12", "8" });
             columnBox.SelectedItem = columns.ToString();
             if (columnBox.SelectedIndex < 0) columnBox.SelectedIndex = 0;
 
             int initialRows = selectedDuration > 0
-                ? Math.Max(1, Math.Min(512, selectedDuration / ImageToSlideConverter.FittingTick))
-                : 16;
+                ? Math.Max(1, Math.Min(512, selectedDuration / DefaultTickPerRow))
+                : (bulletMode ? 16 : 24);
 
             rowBox = CreateNumericBox(1, 512, initialRows);
-            slideWidthBox = CreateNumericBox(1, columns, 1);
+            // 彩色线的横向边用 1 tick 的斜线表示，所以每格至少 2 tick
+            tickPerRowBox = CreateNumericBox(bulletMode ? 1 : 2, 1920, DefaultTickPerRow);
+            totalWidthBox = CreateNumericBox(1, Constants.LaneExtCount, Math.Max(1, totalWidth));
+            colorBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Fill
+            };
+            for (int i = 0; i < Core.Ongeki.OngekiColors.Count; i++)
+                colorBox.Items.Add(string.Format("{0} {1}", i, Core.Ongeki.OngekiColors.GetName(i)));
+            colorBox.SelectedIndex = 0;
+            brightnessBox = CreateNumericBox(Core.Ongeki.OngekiColors.MinBrightness, Core.Ongeki.OngekiColors.MaxBrightness,
+                Core.Ongeki.OngekiColors.DefaultBrightness);
+            styleBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Fill
+            };
+            styleBox.Items.AddRange(new object[] { "描边", "竖线填充" });
+            styleBox.SelectedIndex = 0;
+            variantBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Fill
+            };
+            variantBox.Items.AddRange(BulletVariants.All.Select(p => (object)BulletVariants.DisplayName(p)).ToArray());
+            variantBox.SelectedIndex = 0;
+            speedBox = new NumericUpDown
+            {
+                Minimum = 0.01m,
+                Maximum = Bullet.MaxSpeed,
+                DecimalPlaces = 2,
+                Increment = 0.1m,
+                Value = Bullet.DefaultSpeed,
+                Dock = DockStyle.Fill,
+                TextAlign = HorizontalAlignment.Right
+            };
+            largeBox = new CheckBox
+            {
+                Text = "扩大",
+                Dock = DockStyle.Fill
+            };
             startTickBox = CreateNumericBox(0, int.MaxValue, startTick);
-            startLaneBox = CreateNumericBox(Constants.LaneMin, Constants.LaneMaxExclusive - columns, startLane);
+            startLaneBox = CreateNumericBox(Constants.LaneMin, Constants.LaneMaxExclusive - 1, startLane);
 
             thresholdBar = new TrackBar
             {
@@ -272,10 +372,22 @@ namespace Ched.Plugins
             AddSettingRow(settings, "横向份数", columnBox, 30F);
             AddSettingRow(settings, "二值阈值", thresholdPanel, 40F);
             AddSettingRow(settings, "纵向行数", rowBox, 30F);
-            AddSettingRow(settings, "每格 Tick", CreateReadOnlyValue("5"), 30F);
-            AddSettingRow(settings, "最低宽度", slideWidthBox, 30F);
+            AddSettingRow(settings, "每格 Tick", tickPerRowBox, 30F);
+            if (bulletMode)
+            {
+                AddSettingRow(settings, "子弹样式", variantBox, 30F);
+                AddSettingRow(settings, "速度", speedBox, 30F);
+                AddSettingRow(settings, "大小", largeBox, 30F);
+            }
+            else
+            {
+                AddSettingRow(settings, "总宽度", totalWidthBox, 30F);
+                AddSettingRow(settings, "绘制方式", styleBox, 30F);
+                AddSettingRow(settings, "颜色", colorBox, 30F);
+                AddSettingRow(settings, "亮度", brightnessBox, 30F);
+            }
             AddSettingRow(settings, "起始 Tick", startTickBox, 30F);
-            AddSettingRow(settings, "起始轨道", startLaneBox, 30F);
+            AddSettingRow(settings, bulletMode ? "起始边界" : "左端 lane", startLaneBox, 30F);
 
             invertBox = new CheckBox
             {
@@ -342,7 +454,9 @@ namespace Ched.Plugins
             rowBox.ValueChanged += ConversionSettingChanged;
             thresholdBar.ValueChanged += ConversionSettingChanged;
             invertBox.CheckedChanged += ConversionSettingChanged;
-            slideWidthBox.ValueChanged += OutputSettingChanged;
+            tickPerRowBox.ValueChanged += OutputSettingChanged;
+            totalWidthBox.ValueChanged += TotalWidthChanged;
+            styleBox.SelectedIndexChanged += OutputSettingChanged;
             preview.CellsChanged += Preview_CellsChanged;
             createButton.Click += CreateButton_Click;
 
@@ -369,18 +483,6 @@ namespace Ched.Plugins
                 Value = Math.Max(minimum, Math.Min(maximum, value)),
                 Dock = DockStyle.Fill,
                 ThousandsSeparator = true,
-                TextAlign = HorizontalAlignment.Right
-            };
-        }
-
-        private static TextBox CreateReadOnlyValue(string value)
-        {
-            return new TextBox
-            {
-                Text = value,
-                ReadOnly = true,
-                TabStop = false,
-                Dock = DockStyle.Fill,
                 TextAlign = HorizontalAlignment.Right
             };
         }
@@ -558,8 +660,40 @@ namespace Ched.Plugins
             }
         }
 
+        private void BlankButton_Click(object sender, EventArgs e)
+        {
+            blankCanvas = true;
+            fontSourceActive = false;
+            if (sourceImage != null) sourceImage.Dispose();
+            sourceImage = null;
+            binaryCells = new bool[RowCount, ColumnCount];
+            fileLabel.Text = "空白画布：点击右侧格子绘制";
+            fileLabel.ForeColor = SystemColors.ControlText;
+            toolTip.SetToolTip(fileLabel, null);
+            RefreshConversion();
+        }
+
+        /// <summary>改变行列数时保留已画的格子（按左上角对齐）。</summary>
+        private static bool[,] ResizeCells(bool[,] cells, int rows, int columns)
+        {
+            if (cells != null && cells.GetLength(0) == rows && cells.GetLength(1) == columns) return cells;
+            var resized = new bool[rows, columns];
+            if (cells == null) return resized;
+            int copyRows = Math.Min(rows, cells.GetLength(0));
+            int copyColumns = Math.Min(columns, cells.GetLength(1));
+            for (int row = 0; row < copyRows; row++)
+            {
+                for (int column = 0; column < copyColumns; column++)
+                {
+                    resized[row, column] = cells[row, column];
+                }
+            }
+            return resized;
+        }
+
         private void SetSourceImage(Bitmap image, string label, string tooltip)
         {
+            blankCanvas = false;
             if (sourceImage != null) sourceImage.Dispose();
             sourceImage = image;
             fileLabel.Text = label;
@@ -621,16 +755,23 @@ namespace Ched.Plugins
             UpdateStatus();
         }
 
+        private void TotalWidthChanged(object sender, EventArgs e)
+        {
+            if (updatingControls) return;
+            UpdateLaneBounds();
+            UpdateStatus();
+        }
+
         private void UpdateLaneBounds()
         {
-            int maximum = Constants.LaneMaxExclusive - ColumnCount;
+            // 子弹：列 = 边界，最右列在 起始 + 列数 - 1；彩色线：点阵铺在 起始〜起始 + 总宽度
+            int span = output == ImageGridOutput.Bullet ? ColumnCount : TotalWidth;
+            int maximum = Math.Max(Constants.LaneMin, Constants.LaneMaxExclusive - span);
             updatingControls = true;
             try
             {
                 startLaneBox.Maximum = maximum;
                 if (startLaneBox.Value > maximum) startLaneBox.Value = maximum;
-                slideWidthBox.Maximum = ColumnCount;
-                if (slideWidthBox.Value > ColumnCount) slideWidthBox.Value = ColumnCount;
             }
             finally
             {
@@ -640,6 +781,14 @@ namespace Ched.Plugins
 
         private void RefreshConversion()
         {
+            if (blankCanvas)
+            {
+                binaryCells = ResizeCells(binaryCells, RowCount, ColumnCount);
+                preview.Cells = binaryCells;
+                UpdateStatus();
+                return;
+            }
+
             if (sourceImage == null)
             {
                 binaryCells = null;
@@ -649,7 +798,7 @@ namespace Ched.Plugins
                 return;
             }
 
-            binaryCells = ImageToSlideConverter.Binarize(
+            binaryCells = ImageGridConverter.Binarize(
                 sourceImage,
                 ColumnCount,
                 RowCount,
@@ -669,41 +818,79 @@ namespace Ched.Plugins
                 return;
             }
 
-            int occupiedCells = ImageToSlideConverter.CountOccupiedCells(binaryCells);
-            var paths = ImageToSlideConverter.BuildPaths(binaryCells, SlideWidth);
-            int auxiliaryCount = paths.Count(path => path.UsesAuxiliary);
+            int occupiedCells = ImageGridConverter.CountOccupiedCells(binaryCells);
+            if (output == ImageGridOutput.Bullet)
+            {
+                statusLabel.Text = string.Format(
+                    "{0} x {1} 网格\r\n子弹：{2}\r\n弹幕组：{3}\r\n时长：{4:N0} Tick",
+                    ColumnCount,
+                    RowCount,
+                    occupiedCells,
+                    ImageToBulletConverter.CountOccupiedRows(binaryCells),
+                    (long)(RowCount - 1) * TickPerRow);
+                createButton.Enabled = occupiedCells > 0;
+                return;
+            }
+
+            int lines = ColorfulLineConverter.BuildChains(binaryCells, Outline).Count;
             statusLabel.Text = string.Format(
-                "{0} x {1} 网格\r\n黑格：{2}\r\n需要 Slide：{3}\r\n含辅助路径：{4}\r\n时长：{5:N0} Tick",
+                "{0} x {1} 网格（每格 {2:0.##} lane）\r\n黑格：{3}\r\n彩色线：{4}\r\n时长：{5:N0} Tick",
                 ColumnCount,
                 RowCount,
+                TotalWidth / (double)ColumnCount,
                 occupiedCells,
-                paths.Count,
-                auxiliaryCount,
-                (RowCount + 2) * ImageToSlideConverter.FittingTick);
+                lines,
+                (long)RowCount * TickPerRow);
             createButton.Enabled = occupiedCells > 0;
         }
 
         private void CreateButton_Click(object sender, EventArgs e)
         {
-            if (binaryCells == null || ImageToSlideConverter.CountOccupiedCells(binaryCells) == 0)
+            if (binaryCells == null || ImageGridConverter.CountOccupiedCells(binaryCells) == 0)
             {
                 MessageBox.Show(this, "二值化结果中没有可生成的区域。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            long endTick = (long)StartTick + (RowCount + 2) * ImageToSlideConverter.FittingTick;
+            if (output == ImageGridOutput.Bullet)
+            {
+                long bulletEndTick = (long)StartTick + (long)(RowCount - 1) * TickPerRow;
+                if (bulletEndTick > int.MaxValue)
+                {
+                    MessageBox.Show(this, "生成结果的结束 Tick 超出允许范围。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                int bulletCount = ImageGridConverter.CountOccupiedCells(binaryCells);
+                if (bulletCount > ImageToBulletConverter.ConfirmBulletCount)
+                {
+                    var confirm = MessageBox.Show(
+                        this,
+                        string.Format("将生成 {0} 颗子弹，是否继续？", bulletCount),
+                        Text,
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+                    if (confirm != DialogResult.Yes) return;
+                }
+
+                DialogResult = DialogResult.OK;
+                Close();
+                return;
+            }
+
+            long endTick = (long)StartTick + (long)RowCount * TickPerRow;
             if (endTick > int.MaxValue)
             {
                 MessageBox.Show(this, "生成结果的结束 Tick 超出允许范围。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            int slideCount = ImageToSlideConverter.BuildPaths(binaryCells, SlideWidth).Count;
-            if (slideCount > 1000)
+            int lineCount = ColorfulLineConverter.BuildChains(binaryCells, Outline).Count;
+            if (lineCount > ColorfulLineConverter.ConfirmLineCount)
             {
                 var result = MessageBox.Show(
                     this,
-                    string.Format("将生成 {0} 条 Slide，是否继续？", slideCount),
+                    string.Format("将生成 {0} 条彩色线，是否继续？", lineCount),
                     Text,
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning);
@@ -814,10 +1001,9 @@ namespace Ched.Plugins
         }
     }
 
-    internal static class ImageToSlideConverter
+    /// <summary>图片 → 布尔点阵（彩色线与子弹两个插件共用）。</summary>
+    internal static class ImageGridConverter
     {
-        public const int FittingTick = 5;
-
         public static bool[,] Binarize(Bitmap source, int columns, int rows, int threshold, bool invert)
         {
             if (source == null) throw new ArgumentNullException("source");
@@ -862,518 +1048,291 @@ namespace Ched.Plugins
             }
             return count;
         }
+    }
 
-        public static List<ImageSlidePath> BuildPaths(bool[,] cells, int slideWidth)
+    /// <summary>
+    /// 点阵 → 彩色线（Slide 的 Colorful 变体）。
+    /// 点阵坐标：X 为列方向（0〜列数，格子边界为整数），Y 为图像行方向（0〜行数，向下增大 = 时间更早）。
+    /// </summary>
+    internal static class ColorfulLineConverter
+    {
+        /// <summary>超过这个条数时生成前要求确认。</summary>
+        public const int ConfirmLineCount = 1000;
+
+        /// <summary>要画的折线（点阵坐标），每条沿 Y 单调，对应一条彩色线。</summary>
+        public static List<List<PointF>> BuildChains(bool[,] cells, bool outline)
         {
             if (cells == null) throw new ArgumentNullException("cells");
+            return outline ? BuildOutlineChains(cells) : BuildFillChains(cells);
+        }
 
+        /// <summary>竖线填充：每列每段连续黑格一条竖线，位于格子中央。</summary>
+        private static List<List<PointF>> BuildFillChains(bool[,] cells)
+        {
             int rows = cells.GetLength(0);
             int columns = cells.GetLength(1);
-            if (slideWidth <= 0 || slideWidth > columns) throw new ArgumentOutOfRangeException("slideWidth");
-
-            // A widened slide can cover one complete black run. Path count is
-            // therefore based on connected runs, not on minimum-width tiles.
-            var paths = new List<ImageSlidePath>();
-            for (int timeRow = 0; timeRow < rows; timeRow++)
+            var chains = new List<List<PointF>>();
+            for (int column = 0; column < columns; column++)
             {
-                int imageRow = rows - timeRow - 1;
-                var remainingSegments = BuildRowSegments(cells, imageRow, slideWidth);
-
-                var continuingPaths = paths
-                    .Where(path => path.Assignments[path.Assignments.Count - 1].Row == timeRow - 1)
-                    .ToList();
-                var donorCandidates = continuingPaths.ToList();
-                var matches = MatchSegments(
-                    continuingPaths,
-                    remainingSegments,
-                    timeRow,
-                    slideWidth);
-
-                // Paths which lose a one-to-one match at a convergence point
-                // turn into a continuing main path and share its real endpoint.
-                foreach (var endingPath in continuingPaths)
+                int row = 0;
+                while (row < rows)
                 {
-                    var mergeTarget = matches
-                        .OrderBy(match => GetLaneDistance(
-                            endingPath.GetLastAssignment(),
-                            match.Assignment))
-                        .ThenByDescending(match => match.Path.Assignments.Count)
-                        .ThenBy(match => GetCenterDistance(
-                            endingPath.GetLastAssignment(),
-                            match.Assignment))
-                        .FirstOrDefault();
-                    if (mergeTarget != null)
+                    if (!cells[row, column])
                     {
-                        endingPath.MergeTarget = mergeTarget.Assignment;
-                        endingPath.MergeTargetPath = mergeTarget.Path;
+                        row++;
+                        continue;
                     }
-                }
-
-                foreach (var segment in remainingSegments)
-                {
-                    var donor = donorCandidates
-                        .OrderBy(path => GetLaneDistance(path.GetLastAssignment(), segment))
-                        .ThenBy(path => GetCenterDistance(path.GetLastAssignment(), segment))
-                        .ThenBy(path => path.Assignments.Count)
-                        .FirstOrDefault();
-                    var newPath = new ImageSlidePath(columns - slideWidth, slideWidth)
-                    {
-                        Donor = timeRow > 0 ? donor : null
-                    };
-                    newPath.Assignments.Add(new ImageSlideAssignment(timeRow, segment));
-                    paths.Add(newPath);
+                    int start = row;
+                    while (row < rows && cells[row, column]) row++;
+                    chains.Add(new List<PointF> { new PointF(column + 0.5F, start), new PointF(column + 0.5F, row) });
                 }
             }
-
-            return paths;
+            return chains;
         }
 
-        private static List<ImageSlideSegment> BuildRowSegments(bool[,] cells, int row, int slideWidth)
+        /// <summary>
+        /// 描边：黑白交界的单位边连成折线（在鞍点——四条边交汇的顶点——断开），
+        /// 再按 Y 方向拆成单调段。闭合环从最上方的顶点开始，减少多余的断点。
+        /// </summary>
+        private static List<List<PointF>> BuildOutlineChains(bool[,] cells)
         {
+            int rows = cells.GetLength(0);
             int columns = cells.GetLength(1);
-            var segments = new List<ImageSlideSegment>();
-            int column = 0;
-            while (column < columns)
+            Func<int, int, bool> black = (r, c) => r >= 0 && r < rows && c >= 0 && c < columns && cells[r, c];
+            int stride = columns + 1;
+
+            // 单位边：两端顶点编号（顶点 (x, y) 的编号 = y * stride + x）
+            var edges = new List<int[]>();
+            for (int y = 0; y < rows; y++)
             {
-                if (!cells[row, column])
+                for (int x = 0; x <= columns; x++)
                 {
-                    column++;
-                    continue;
+                    if (black(y, x - 1) != black(y, x)) edges.Add(new[] { y * stride + x, (y + 1) * stride + x });
                 }
-
-                int runStart = column;
-                while (column < columns && cells[row, column]) column++;
-                int runLength = column - runStart;
-                int expandedWidth = Math.Max(runLength, slideWidth);
-                int expandedLane = runLength >= slideWidth
-                    ? runStart
-                    : Math.Max(0, Math.Min(
-                        columns - slideWidth,
-                        runStart - (slideWidth - runLength) / 2));
-                int anchorLane = expandedLane + (expandedWidth - slideWidth) / 2;
-                segments.Add(new ImageSlideSegment(
-                    anchorLane,
-                    expandedLane,
-                    expandedWidth,
-                    runStart,
-                    runLength));
             }
-            return segments;
-        }
-
-        private static List<ImageSlideMatch> MatchSegments(
-            List<ImageSlidePath> candidatePaths,
-            List<ImageSlideSegment> remainingSegments,
-            int timeRow,
-            int maximumLaneShift)
-        {
-            var matches = new List<ImageSlideMatch>();
-            while (candidatePaths.Count > 0 && remainingSegments.Count > 0)
+            for (int y = 0; y <= rows; y++)
             {
-                ImageSlidePath bestPath = null;
-                ImageSlideSegment bestSegment = null;
-                int bestDistance = int.MaxValue;
-                int bestCenterDistance = int.MaxValue;
-
-                foreach (var path in candidatePaths)
+                for (int x = 0; x < columns; x++)
                 {
-                    foreach (var segment in remainingSegments)
+                    if (black(y - 1, x) != black(y, x)) edges.Add(new[] { y * stride + x, y * stride + x + 1 });
+                }
+            }
+
+            var adjacency = new Dictionary<int, List<int>>();
+            for (int i = 0; i < edges.Count; i++)
+            {
+                foreach (int vertex in edges[i])
+                {
+                    List<int> list;
+                    if (!adjacency.TryGetValue(vertex, out list))
                     {
-                        int distance = GetLaneDistance(path.GetLastAssignment(), segment);
-                        if (distance > maximumLaneShift) continue;
-                        int centerDistance = GetCenterDistance(path.GetLastAssignment(), segment);
-                        if (distance > bestDistance) continue;
-                        if (distance == bestDistance && centerDistance >= bestCenterDistance) continue;
-                        bestDistance = distance;
-                        bestCenterDistance = centerDistance;
-                        bestPath = path;
-                        bestSegment = segment;
+                        list = new List<int>();
+                        adjacency.Add(vertex, list);
                     }
-                }
-
-                if (bestPath == null) break;
-                var assignment = new ImageSlideAssignment(timeRow, bestSegment);
-                bestPath.Assignments.Add(assignment);
-                matches.Add(new ImageSlideMatch(bestPath, assignment));
-                candidatePaths.Remove(bestPath);
-                remainingSegments.Remove(bestSegment);
-            }
-            return matches;
-        }
-
-        private static int GetLaneDistance(
-            ImageSlideAssignment previous,
-            ImageSlideSegment current)
-        {
-            return GetLaneDistance(
-                previous.SourceLane,
-                previous.SourceWidth,
-                current.SourceLane,
-                current.SourceWidth);
-        }
-
-        private static int GetLaneDistance(
-            ImageSlideAssignment previous,
-            ImageSlideAssignment current)
-        {
-            return GetLaneDistance(
-                previous.SourceLane,
-                previous.SourceWidth,
-                current.SourceLane,
-                current.SourceWidth);
-        }
-
-        private static int GetLaneDistance(
-            int firstLane,
-            int firstWidth,
-            int secondLane,
-            int secondWidth)
-        {
-            int firstRight = firstLane + firstWidth - 1;
-            int secondRight = secondLane + secondWidth - 1;
-            if (firstRight < secondLane) return secondLane - firstRight;
-            if (secondRight < firstLane) return firstLane - secondRight;
-            return 0;
-        }
-
-        private static int GetCenterDistance(
-            ImageSlideAssignment previous,
-            ImageSlideSegment current)
-        {
-            return Math.Abs(
-                previous.SourceLane * 2 + previous.SourceWidth
-                - current.SourceLane * 2 - current.SourceWidth);
-        }
-
-        private static int GetCenterDistance(
-            ImageSlideAssignment previous,
-            ImageSlideAssignment current)
-        {
-            return Math.Abs(
-                previous.SourceLane * 2 + previous.SourceWidth
-                - current.SourceLane * 2 - current.SourceWidth);
-        }
-
-        public static List<Slide> CreateSlides(
-            bool[,] cells,
-            int startTick,
-            int startLane,
-            int slideWidth)
-        {
-            if (cells == null) throw new ArgumentNullException("cells");
-            if (startTick < 0) throw new ArgumentOutOfRangeException("startTick");
-
-            var paths = BuildPaths(cells, slideWidth);
-            var pointCache = new Dictionary<ImageSlidePath, List<ImageSlideTimedPoint>>();
-            var slides = new List<Slide>();
-            int canvasWidth = cells.GetLength(1);
-            foreach (var path in paths)
-            {
-                var points = BuildTimedPoints(path, pointCache);
-                if (points.Count < 2) continue;
-
-                var slide = new Slide
-                {
-                    StartTick = startTick,
-                    CenterlineColorName = "Transparent"
-                };
-                slide.SetPosition(startLane, canvasWidth);
-
-                var fullWidthHead = new Slide.StepTap(slide)
-                {
-                    TickOffset = FittingTick,
-                    IsVisible = false
-                };
-                fullWidthHead.SetPosition(0, 0);
-                slide.StepNotes.Add(fullWidthHead);
-
-                for (int index = 0; index < points.Count; index++)
-                {
-                    var step = new Slide.StepTap(slide)
-                    {
-                        TickOffset = points[index].Tick + FittingTick * 2,
-                        IsVisible = index == points.Count - 1
-                    };
-                    step.SetPosition(
-                        points[index].Lane,
-                        points[index].Width - canvasWidth);
-                    slide.StepNotes.Add(step);
-                }
-                slides.Add(slide);
-            }
-            return slides;
-        }
-
-        private static List<ImageSlideTimedPoint> BuildTimedPoints(
-            ImageSlidePath path,
-            Dictionary<ImageSlidePath, List<ImageSlideTimedPoint>> cache)
-        {
-            List<ImageSlideTimedPoint> cached;
-            if (cache.TryGetValue(path, out cached)) return cached;
-
-            var points = new List<ImageSlideTimedPoint>();
-            var first = path.Assignments[0];
-            int firstTick = GetBoundaryTick(first.Row);
-            if (first.Row == 0)
-            {
-                AddPoint(points, 0, first.Lane, first.Width);
-            }
-            else
-            {
-                // Follow a connected donor (or the right edge) until the last
-                // five ticks, then turn into an otherwise isolated rectangle.
-                int turnTick = Math.Max(0, firstTick - 5);
-                if (path.Donor != null)
-                {
-                    var donorPoints = BuildTimedPoints(path.Donor, cache);
-                    foreach (var point in donorPoints.Where(point => point.Tick < turnTick))
-                    {
-                        AddPoint(points, point.Tick, point.Lane, point.Width);
-                    }
-                    var donorPoint = EvaluatePoint(donorPoints, turnTick);
-                    AddPoint(points, turnTick, donorPoint.Lane, donorPoint.Width);
-                }
-                else
-                {
-                    AddPoint(points, 0, path.SupportLane, path.SupportWidth);
-                    AddPoint(points, turnTick, path.SupportLane, path.SupportWidth);
-                }
-                AddPoint(points, firstTick, first.Lane, first.Width);
-            }
-
-            for (int index = 1; index < path.Assignments.Count; index++)
-            {
-                var previous = path.Assignments[index - 1];
-                var current = path.Assignments[index];
-                int currentTick = GetBoundaryTick(current.Row);
-
-                if (current.Row == previous.Row + 1)
-                {
-                    AddPoint(points, currentTick, current.Lane, current.Width);
-                }
-                else
-                {
-                    int previousEndTick = GetBoundaryTick(previous.Row + 1);
-                    int turnTick = Math.Max(previousEndTick, currentTick - 5);
-                    AddPoint(points, previousEndTick, previous.Lane, previous.Width);
-                    AddPoint(points, turnTick, previous.Lane, previous.Width);
-                    AddPoint(points, currentTick, current.Lane, current.Width);
+                    list.Add(i);
                 }
             }
 
-            var last = path.Assignments[path.Assignments.Count - 1];
-            if (path.MergeTargetPath != null
-                && path.MergeTarget != null
-                && path.MergeTarget.Row == last.Row + 1)
+            var used = new bool[edges.Count];
+            var polylines = new List<List<int>>();
+            // 先从鞍点出发走开放折线，再处理剩下的闭合环
+            foreach (var pair in adjacency.Where(p => p.Value.Count != 2).OrderBy(p => p.Key).ToList())
             {
-                AppendContinuationPoints(
-                    points,
-                    path.MergeTargetPath,
-                    path.MergeTarget.Row,
-                    new HashSet<ImageSlidePath> { path });
+                foreach (int edge in pair.Value)
+                {
+                    if (!used[edge]) polylines.Add(Walk(pair.Key, edge, edges, adjacency, used));
+                }
             }
-            else
+            for (int edge = 0; edge < edges.Count; edge++)
             {
-                AddPoint(points, GetBoundaryTick(last.Row + 1), last.Lane, last.Width);
+                if (!used[edge]) polylines.Add(Walk(edges[edge][0], edge, edges, adjacency, used));
             }
-            cached = RemoveRedundantPoints(points);
-            cache.Add(path, cached);
-            return cached;
+
+            var chains = new List<List<PointF>>();
+            foreach (var polyline in polylines)
+            {
+                var points = polyline.Select(v => new PointF(v % stride, v / stride)).ToList();
+                if (points.Count > 2 && points[0] == points[points.Count - 1]) points = RotateLoop(points);
+                chains.AddRange(SplitMonotone(Simplify(points)));
+            }
+            return chains;
         }
 
-        private static void AppendContinuationPoints(
-            List<ImageSlideTimedPoint> points,
-            ImageSlidePath path,
-            int firstRow,
-            HashSet<ImageSlidePath> visitedPaths)
+        private static List<int> Walk(int start, int firstEdge, List<int[]> edges, Dictionary<int, List<int>> adjacency, bool[] used)
         {
-            if (!visitedPaths.Add(path)) return;
-
-            var continuation = path.Assignments
-                .Where(assignment => assignment.Row >= firstRow)
-                .ToList();
-            if (continuation.Count == 0) return;
-
-            foreach (var assignment in continuation)
+            var result = new List<int> { start };
+            int current = start;
+            int edge = firstEdge;
+            while (true)
             {
-                AddPoint(
-                    points,
-                    GetBoundaryTick(assignment.Row),
-                    assignment.Lane,
-                    assignment.Width);
+                used[edge] = true;
+                current = edges[edge][0] == current ? edges[edge][1] : edges[edge][0];
+                result.Add(current);
+                var around = adjacency[current];
+                if (around.Count != 2) break;
+                int next = around[0] == edge ? around[1] : around[0];
+                if (used[next]) break;
+                edge = next;
             }
-
-            var last = continuation[continuation.Count - 1];
-            if (path.MergeTargetPath != null
-                && path.MergeTarget != null
-                && path.MergeTarget.Row == last.Row + 1)
-            {
-                AppendContinuationPoints(
-                    points,
-                    path.MergeTargetPath,
-                    path.MergeTarget.Row,
-                    visitedPaths);
-                return;
-            }
-
-            AddPoint(points, GetBoundaryTick(last.Row + 1), last.Lane, last.Width);
+            return result;
         }
 
-        private static int GetBoundaryTick(int row)
+        /// <summary>闭合环（首尾相同）改为从最上方（Y 最小，其次 X 最小）的顶点开始。</summary>
+        private static List<PointF> RotateLoop(List<PointF> loop)
         {
-            return checked(row * FittingTick);
-        }
-
-        private static ImageSlideTimedPoint EvaluatePoint(List<ImageSlideTimedPoint> points, int tick)
-        {
-            if (tick <= points[0].Tick) return points[0];
-            for (int index = 1; index < points.Count; index++)
+            var ring = loop.Take(loop.Count - 1).ToList();
+            int best = 0;
+            for (int i = 1; i < ring.Count; i++)
             {
-                if (tick > points[index].Tick) continue;
-                var previous = points[index - 1];
-                var current = points[index];
-                if (current.Tick == previous.Tick) return current;
-                double rate = (tick - previous.Tick) / (double)(current.Tick - previous.Tick);
-                int lane = (int)Math.Round(
-                    previous.Lane + (current.Lane - previous.Lane) * rate,
-                    MidpointRounding.AwayFromZero);
-                int width = (int)Math.Round(
-                    previous.Width + (current.Width - previous.Width) * rate,
-                    MidpointRounding.AwayFromZero);
-                return new ImageSlideTimedPoint(tick, lane, width);
+                if (ring[i].Y < ring[best].Y || (ring[i].Y == ring[best].Y && ring[i].X < ring[best].X)) best = i;
             }
-            return points[points.Count - 1];
+            var rotated = ring.Skip(best).Concat(ring.Take(best)).ToList();
+            rotated.Add(rotated[0]);
+            return rotated;
         }
 
-        private static void AddPoint(List<ImageSlideTimedPoint> points, int tick, int lane, int width)
-        {
-            if (points.Count > 0 && points[points.Count - 1].Tick == tick)
-            {
-                points[points.Count - 1] = new ImageSlideTimedPoint(tick, lane, width);
-                return;
-            }
-            points.Add(new ImageSlideTimedPoint(tick, lane, width));
-        }
-
-        private static List<ImageSlideTimedPoint> RemoveRedundantPoints(List<ImageSlideTimedPoint> points)
+        /// <summary>去掉共线的中间点。</summary>
+        private static List<PointF> Simplify(List<PointF> points)
         {
             if (points.Count < 3) return points;
-
-            var result = new List<ImageSlideTimedPoint> { points[0] };
-            for (int index = 1; index < points.Count - 1; index++)
+            var result = new List<PointF> { points[0] };
+            for (int i = 1; i < points.Count - 1; i++)
             {
-                if (points[index - 1].Lane == points[index].Lane
-                    && points[index].Lane == points[index + 1].Lane
-                    && points[index - 1].Width == points[index].Width
-                    && points[index].Width == points[index + 1].Width)
-                {
-                    continue;
-                }
-                result.Add(points[index]);
+                var a = result[result.Count - 1];
+                var b = points[i];
+                var c = points[i + 1];
+                bool collinear = (a.X == b.X && b.X == c.X) || (a.Y == b.Y && b.Y == c.Y);
+                if (!collinear) result.Add(b);
             }
             result.Add(points[points.Count - 1]);
             return result;
         }
-    }
 
-    internal sealed class ImageSlidePath
-    {
-        public List<ImageSlideAssignment> Assignments { get; private set; }
-        public ImageSlidePath Donor { get; set; }
-        public ImageSlideAssignment MergeTarget { get; set; }
-        public ImageSlidePath MergeTargetPath { get; set; }
-        public int SupportLane { get; private set; }
-        public int SupportWidth { get; private set; }
-
-        public bool UsesAuxiliary
+        /// <summary>按 Y 方向拆成单调段：竖边方向反转处断开，横边跟随前一段。</summary>
+        private static IEnumerable<List<PointF>> SplitMonotone(List<PointF> points)
         {
-            get
+            var chain = new List<PointF> { points[0] };
+            int direction = 0;
+            for (int i = 1; i < points.Count; i++)
             {
-                if (Assignments[0].Row > 0) return true;
-                return Assignments.Zip(Assignments.Skip(1), (previous, current) => current.Row - previous.Row)
-                    .Any(gap => gap > 1);
+                int dy = Math.Sign(points[i].Y - points[i - 1].Y);
+                if (dy != 0 && direction != 0 && dy != direction)
+                {
+                    yield return chain;
+                    chain = new List<PointF> { points[i - 1] };
+                }
+                if (dy != 0) direction = dy;
+                chain.Add(points[i]);
+            }
+            if (chain.Count >= 2) yield return chain;
+        }
+
+        public static List<Slide> CreateSlides(
+            bool[,] cells,
+            bool outline,
+            int startTick,
+            int tickPerRow,
+            int startLane,
+            int totalWidth,
+            int colorId,
+            int brightness)
+        {
+            if (cells == null) throw new ArgumentNullException("cells");
+            if (tickPerRow < 2) throw new ArgumentOutOfRangeException("tickPerRow");
+
+            int rows = cells.GetLength(0);
+            double laneScale = totalWidth / (double)cells.GetLength(1);
+            var slides = new List<Slide>();
+            foreach (var chain in BuildChains(cells, outline))
+            {
+                // 点阵坐标 → (tick, 半 lane 位置)；图像上方 = 较晚
+                var points = chain.Select(p => new TimedPoint(
+                    startTick + (int)Math.Round((rows - p.Y) * tickPerRow),
+                    RoundHalf(startLane + p.X * laneScale))).ToList();
+                if (points[0].Tick > points[points.Count - 1].Tick) points.Reverse();
+
+                // 横向的边（同一 tick）改成 1 tick 的斜线；位置也相同的重复点去掉
+                var timed = new List<TimedPoint>();
+                foreach (var point in points)
+                {
+                    if (timed.Count > 0)
+                    {
+                        var last = timed[timed.Count - 1];
+                        if (point.Tick <= last.Tick)
+                        {
+                            if (point.Position == last.Position) continue;
+                            timed.Add(new TimedPoint(last.Tick + 1, point.Position));
+                            continue;
+                        }
+                    }
+                    timed.Add(point);
+                }
+                if (timed.Count < 2) continue;
+                slides.Add(CreateSlide(timed, colorId, brightness));
+            }
+            return slides;
+        }
+
+        private static Slide CreateSlide(List<TimedPoint> points, int colorId, int brightness)
+        {
+            int startLane, startWidth;
+            ToLane(points[0].Position, out startLane, out startWidth);
+            var slide = new Slide
+            {
+                StartTick = points[0].Tick,
+                Variant = SlideVariant.Colorful,
+                ColorfulColorId = colorId,
+                ColorfulBrightness = brightness
+            };
+            slide.SetPosition(startLane, startWidth);
+            for (int i = 1; i < points.Count; i++)
+            {
+                int lane, width;
+                ToLane(points[i].Position, out lane, out width);
+                var step = new Slide.StepTap(slide)
+                {
+                    TickOffset = points[i].Tick - points[0].Tick,
+                    IsVisible = i == points.Count - 1
+                };
+                step.SetPosition(lane - startLane, width - startWidth);
+                slide.StepNotes.Add(step);
+            }
+            return slide;
+        }
+
+        /// <summary>取到半 lane，并留在 Slide 允许的范围内。</summary>
+        private static double RoundHalf(double position)
+        {
+            double rounded = Math.Round(position * 2, MidpointRounding.AwayFromZero) / 2;
+            return Math.Max(Constants.LaneMin + 0.5, Math.Min(Constants.LaneMaxExclusive - 0.5, rounded));
+        }
+
+        /// <summary>彩色线的位置是 Slide 的水平中心：整数位置用宽度 2，半 lane 位置用宽度 1。</summary>
+        private static void ToLane(double position, out int lane, out int width)
+        {
+            int twice = (int)Math.Round(position * 2);
+            if (twice % 2 == 0)
+            {
+                lane = twice / 2 - 1;
+                width = 2;
+            }
+            else
+            {
+                lane = (int)Math.Floor(position);
+                width = 1;
             }
         }
 
-        public ImageSlidePath(int supportLane, int supportWidth)
+        private struct TimedPoint
         {
-            SupportLane = supportLane;
-            SupportWidth = supportWidth;
-            Assignments = new List<ImageSlideAssignment>();
-        }
+            public readonly int Tick;
+            public readonly double Position;
 
-        public ImageSlideAssignment GetLastAssignment()
-        {
-            return Assignments[Assignments.Count - 1];
-        }
-    }
-
-    internal sealed class ImageSlideMatch
-    {
-        public ImageSlidePath Path { get; private set; }
-        public ImageSlideAssignment Assignment { get; private set; }
-
-        public ImageSlideMatch(ImageSlidePath path, ImageSlideAssignment assignment)
-        {
-            Path = path;
-            Assignment = assignment;
-        }
-    }
-
-    internal sealed class ImageSlideSegment
-    {
-        public int AnchorLane { get; private set; }
-        public int Lane { get; set; }
-        public int Width { get; set; }
-        public int SourceLane { get; private set; }
-        public int SourceWidth { get; private set; }
-
-        public ImageSlideSegment(
-            int anchorLane,
-            int lane,
-            int width,
-            int sourceLane,
-            int sourceWidth)
-        {
-            AnchorLane = anchorLane;
-            Lane = lane;
-            Width = width;
-            SourceLane = sourceLane;
-            SourceWidth = sourceWidth;
-        }
-    }
-
-    internal sealed class ImageSlideAssignment
-    {
-        public int Row { get; private set; }
-        public int AnchorLane { get; private set; }
-        public int Lane { get; private set; }
-        public int Width { get; private set; }
-        public int SourceLane { get; private set; }
-        public int SourceWidth { get; private set; }
-
-        public ImageSlideAssignment(int row, ImageSlideSegment segment)
-        {
-            Row = row;
-            AnchorLane = segment.AnchorLane;
-            Lane = segment.Lane;
-            Width = segment.Width;
-            SourceLane = segment.SourceLane;
-            SourceWidth = segment.SourceWidth;
-        }
-    }
-
-    internal struct ImageSlideTimedPoint
-    {
-        public int Tick { get; private set; }
-        public int Lane { get; private set; }
-        public int Width { get; private set; }
-
-        public ImageSlideTimedPoint(int tick, int lane, int width)
-        {
-            Tick = tick;
-            Lane = lane;
-            Width = width;
+            public TimedPoint(int tick, double position)
+            {
+                Tick = tick;
+                Position = position;
+            }
         }
     }
 
